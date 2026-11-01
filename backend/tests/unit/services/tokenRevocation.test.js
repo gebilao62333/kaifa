@@ -227,7 +227,7 @@ describe('services/tokenRevocation (审计 H-5)', () => {
 
     it('管理员令牌查 admin 键位并取 id', async () => {
       const redis = readyRedis();
-      redis.get.mockResolvedValue('2000');
+      redis.get.mockImplementation(async (key) => (key.startsWith('auth:blacklist:') ? null : '2000'));
 
       await expect(revocation.checkRevocation('t', { id: 3, iat: 100, type: 'admin' })).resolves.toMatchObject({
         revoked: true, reason: 'logged-out-everywhere'

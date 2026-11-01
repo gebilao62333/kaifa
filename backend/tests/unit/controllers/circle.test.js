@@ -11,16 +11,16 @@ jest.mock('../../../src/services', () => ({
     likePost: jest.fn(),
     commentPost: jest.fn(),
     getComments: jest.fn(),
-    getTags: jest.fn()
+    getTags: jest.fn(),
+    getTopicTagPool: jest.fn()
   },
   cosSignedUrlService: {
     resolveUrls: jest.fn(urls => Promise.resolve(urls || [])),
     getSignedAccessUrl: jest.fn(url => Promise.resolve(url))
-  },
-  levelService: { requireLevel: jest.fn() }
+  }
 }));
 
-const { circleService, levelService } = require('../../../src/services');
+const { circleService } = require('../../../src/services');
 
 // getAdminPosts 直接使用 models 查询，需 mock 避免连真实数据库
 jest.mock('../../../src/models', () => ({
@@ -77,31 +77,19 @@ describe('Controller - Circle', () => {
       );
     });
 
-    it('文字动态不需要图片权益等级', async () => {
+    it('文字动态可直接发布', async () => {
       circleService.createPost.mockResolvedValue({ id: 1 });
       const res = mockRes();
       await circleController.createPost(mockReq({ body: { content: '只发文字' } }), res);
-      expect(levelService.requireLevel).not.toHaveBeenCalled();
       expect(res.status).toHaveBeenCalledWith(201);
     });
 
-    it('带图片的动态先校验 Lv.15 发布图片权益', async () => {
+    it('带图片的动态全员开放（无等级门槛）', async () => {
       circleService.createPost.mockResolvedValue({ id: 2 });
       const res = mockRes();
       await circleController.createPost(mockReq({ body: { content: '看图', images: ['a.jpg', 'b.jpg'] } }), res);
-      expect(levelService.requireLevel).toHaveBeenCalledWith(100001, 'post_images');
+      expect(circleService.createPost).toHaveBeenCalled();
       expect(res.status).toHaveBeenCalledWith(201);
-    });
-
-    it('等级不足时发布图片返回 422 并且不落帖', async () => {
-      levelService.requireLevel.mockRejectedValue(
-        Object.assign(new Error('等级不足：解锁动态发布图片需要 Lv.15（当前 Lv.6）'), { code: 'LEVEL_NOT_ENOUGH', needLevel: 15 })
-      );
-      const res = mockRes();
-      await circleController.createPost(mockReq({ body: { content: '看图', images: ['a.jpg'] } }), res);
-      expect(circleService.createPost).not.toHaveBeenCalled();
-      expect(res.status).toHaveBeenCalledWith(422);
-      expect(res.json.mock.calls[0][0].message).toContain('Lv.15');
     });
 
     it('should create post with valid content', async () => {      const mockPost = { id: 1, content: '测试帖子' };
@@ -129,6 +117,19 @@ describe('Controller - Circle', () => {
       await circleController.createPost(req, res);
 
       expect(res.status).toHaveBeenCalledWith(500);
+    });
+
+    it('透传混合话题名给服务层（口号/爱好/游戏这些资料词没有标签 id）', async () => {
+      circleService.createPost.mockResolvedValue({ postId: 9 });
+      const res = mockRes();
+      await circleController.createPost(
+        mockReq({ body: { content: '上分', tagIds: [], topicNames: ['一起上分', '原神'] } }),
+        res
+      );
+      expect(circleService.createPost).toHaveBeenCalledWith(
+        100001, '上分', [], undefined, [], '', 0, '', 0, ['一起上分', '原神']
+      );
+      expect(res.status).toHaveBeenCalledWith(201);
     });
   });
 
@@ -169,18 +170,18 @@ describe('Controller - Circle', () => {
     it('should accept tag name for legacy clients（Square 仍传 tag 名称）', async () => {
       circleService.getPosts.mockResolvedValue({ list: [], total: 0 });
 
-      const req = mockReq({ query: { tag: '游戏陪玩', page: '2', pageSize: '10' } });
+      const req = mockReq({ query: { tag: '游戏搭子', page: '2', pageSize: '10' } });
       const res = mockRes();
 
       await circleController.getPosts(req, res);
 
-      expect(circleService.getPosts).toHaveBeenCalledWith(100001, '游戏陪玩', 2, 10);
+      expect(circleService.getPosts).toHaveBeenCalledWith(100001, '游戏搭子', 2, 10);
     });
 
     it('should prefer tagId over tag name', async () => {
       circleService.getPosts.mockResolvedValue({ list: [], total: 0 });
 
-      const req = mockReq({ query: { tagId: '5', tag: '游戏陪玩' } });
+      const req = mockReq({ query: { tagId: '5', tag: '游戏搭子' } });
       const res = mockRes();
 
       await circleController.getPosts(req, res);
@@ -348,6 +349,16 @@ describe('Controller - Circle', () => {
 
       expect(res.status).toHaveBeenCalledWith(403);
     });
+
+    it('maps missing-post comments to 404', async () => {
+      circleService.getComments.mockRejectedValue(new Error('帖子不存在'));
+      const req = mockReq({ query: { postId: '999999' } });
+      const res = mockRes();
+
+      await circleController.getComments(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(404);
+    });
   });
 
   // ==================== deletePost ====================
@@ -412,6 +423,30 @@ describe('Controller - Circle', () => {
       const res = mockRes();
 
       await circleController.getTags(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(500);
+    });
+  });
+
+  // ==================== getTopicTags ====================
+  describe('getTopicTags', () => {
+    it('should return mixed topic pool', async () => {
+      const pool = { slogans: [{ name: '一起上分', count: 3, id: null }], hobbies: [], games: [], tags: [] };
+      circleService.getTopicTagPool.mockResolvedValue(pool);
+      const res = mockRes();
+
+      await circleController.getTopicTags(mockReq(), res);
+
+      expect(circleService.getTopicTagPool).toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ data: pool }));
+    });
+
+    it('should handle error with 500', async () => {
+      circleService.getTopicTagPool.mockRejectedValue(new Error('数据库错误'));
+      const res = mockRes();
+
+      await circleController.getTopicTags(mockReq(), res);
 
       expect(res.status).toHaveBeenCalledWith(500);
     });

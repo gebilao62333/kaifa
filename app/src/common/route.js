@@ -24,7 +24,16 @@ const dynamicRoutes = ROUTES.filter((r) => r.path.indexOf(':') >= 0).map((r) => 
   return { route: r, keys, pattern }
 })
 
-function matchLegacy(path) {
+// 管理端 Banner 等历史配置仍使用旧版短路径，统一映射到现网路由，
+// 否则 resolve 失败会回落到 uni.navigateTo 并抛出「page is not found」未处理拒绝。
+const LEGACY_ALIASES = {
+  '/vip': '/vip-center',
+  '/games': '/game-index',
+  '/promo/new-user': '/invite-reward'
+}
+
+function matchLegacy(inputPath) {
+  const path = LEGACY_ALIASES[inputPath] || inputPath
   const exact = ROUTES.find((r) => r.path === path)
   if (exact) return { route: exact, params: {} }
   for (const item of dynamicRoutes) {
@@ -110,7 +119,12 @@ export function syncFromLocation() {
 
 function resolve(to) {
   if (typeof to === 'string') {
-    const [rawPath, rawQuery] = to.split('?')
+    const [rawPathPart, rawQuery] = to.split('?')
+    // 调用方可能传不带前导斜杠的旧路径（如 Home 快捷入口的 'companion-list?type=offline'）：
+    // 统一补 '/' 后再匹配，否则 resolve 失败会回落到 uni.navigateTo 相对路径并 404。
+    const rawPath = rawPathPart && rawPathPart !== '/' && !rawPathPart.startsWith('/')
+      ? '/' + rawPathPart
+      : rawPathPart
     const query = parseQuery(rawQuery ? '?' + rawQuery : '')
     // 根路径（MyReserve 等页面「回首页」会 push('/')）统一解析成 Home
     if (!rawPath || rawPath === '/') {
@@ -130,7 +144,9 @@ function resolve(to) {
       return { route: ROUTE_BY_NAME[to.name], params: Object.assign({}, to.params || {}), query: Object.assign({}, to.query || {}) }
     }
     if (typeof to.path === 'string') {
-      const targetPath = to.path
+      const targetPath = to.path && to.path !== '/' && !to.path.startsWith('/')
+        ? '/' + to.path
+        : to.path
       if (targetPath === '' || targetPath === '/') {
         return { route: ROUTE_BY_NAME.Home, params: Object.assign({}, to.params || {}), query: Object.assign({}, to.query || {}) }
       }
@@ -242,7 +258,14 @@ function canGoBack() {
 function navigate(to, mode) {
   const target = resolve(to)
   if (!target) {
-    if (typeof to === 'string' && to) uni.navigateTo({ url: to })
+    if (typeof to === 'string' && to) {
+      // 兜底也补前导斜杠：相对路径会被 uni 解析到当前 /pages/ 下，必然 404
+      // fail 回调必须提供，否则目标页面不存在时会抛出未处理的 Promise 拒绝
+      uni.navigateTo({
+        url: to.startsWith('/') ? to : '/' + to,
+        fail: () => { if (import.meta.env.DEV) console.warn('[router] 未注册的路由:', to) }
+      })
+    }
     return
   }
   if (!canAccess(target.route)) { goLogin(); return }
@@ -262,8 +285,19 @@ export const router = {
   replace(to) { navigate(to, 'redirectTo') },
   back(n) {
     try {
-      if (getCurrentPages().length > 1) uni.navigateBack({ delta: n || 1 })
-      else uni.reLaunch({ url: '/pages/Home' })
+      if (getCurrentPages().length > 1) {
+        uni.navigateBack({ delta: n || 1 })
+      } else {
+        // 直接打开/冷启动（无上一页）时回首页：uni.reLaunch 在 H5 下用 history.replaceState
+        // 改 URL，不会触发 popstate，导致 state.path 仍停留在 /login，GlobalUI 的 showNav
+        // 据此算成 false，底部导航消失。先 apply(Home) 立即修正，再在 success 里 syncFromLocation 兜底。
+        const home = ROUTE_BY_NAME.Home
+        if (home) apply(home, {}, {}, home.path)
+        uni.reLaunch({
+          url: '/pages/Home',
+          success: () => { if (isH5) syncFromLocation() }
+        })
+      }
     } catch (e) { uni.reLaunch({ url: '/pages/Home' }) }
   },
   go(n) {

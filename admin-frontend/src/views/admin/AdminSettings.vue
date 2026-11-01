@@ -40,7 +40,44 @@
           <span>分享功能</span>
           <div class="switch-toggle" :class="{ active: settings.shareEnabled }" @click="settings.shareEnabled = !settings.shareEnabled"></div>
         </label>
+        <label class="switch-item">
+          <span>支付宝支付</span>
+          <div class="switch-toggle" :class="{ active: settings.alipayEnabled }" @click="settings.alipayEnabled = !settings.alipayEnabled"></div>
+        </label>
+        <label class="switch-item">
+          <span>微信支付</span>
+          <div class="switch-toggle" :class="{ active: settings.wechatPayEnabled }" @click="settings.wechatPayEnabled = !settings.wechatPayEnabled"></div>
+        </label>
       </div>
+      <p class="form-hint">关闭后用户端充值页隐藏对应支付方式，后端也会拒绝该方式的支付请求；卡密充值不受影响。</p>
+    </div>
+    <div class="settings-card">
+      <h3>实名认证</h3>
+      <div class="switch-grid">
+        <label class="switch-item">
+          <span>开启实名认证</span>
+          <div class="switch-toggle" :class="{ active: settings.realNameEnabled }" @click="settings.realNameEnabled = !settings.realNameEnabled"></div>
+        </label>
+        <label class="switch-item">
+          <span>自动通过认证</span>
+          <div class="switch-toggle" :class="{ active: settings.realNameAutoApprove }" @click="settings.realNameAutoApprove = !settings.realNameAutoApprove"></div>
+        </label>
+      </div>
+      <p class="form-hint">关闭「开启实名认证」后用户端隐藏认证入口，后端同步拒绝提交请求；开启「自动通过认证」后提交即认证成功，无需人工审核（已认证记录可在「实名审核」中筛选「已认证」查看）。</p>
+    </div>
+    <div class="settings-card">
+      <h3>登录方式</h3>
+      <div class="switch-grid">
+        <label class="switch-item">
+          <span>微信登录</span>
+          <div class="switch-toggle" :class="{ active: settings.wechatLoginEnabled }" @click="settings.wechatLoginEnabled = !settings.wechatLoginEnabled"></div>
+        </label>
+        <label class="switch-item">
+          <span>QQ 登录</span>
+          <div class="switch-toggle" :class="{ active: settings.qqLoginEnabled }" @click="settings.qqLoginEnabled = !settings.qqLoginEnabled"></div>
+        </label>
+      </div>
+      <p class="form-hint">关闭后用户端登录页隐藏对应「第三方登录」按钮，后端同步拒绝该方式登录；两项都关闭时整块「其他登录方式」不再展示。</p>
     </div>
     <div class="settings-card" v-if="settings.shareEnabled">
       <h3>分享奖励设置</h3>
@@ -57,10 +94,10 @@
     <div class="settings-card">
       <h3>分账设置</h3>
       <div class="form-grid">
-        <label>陪玩订单陪玩师分成(%): <input v-model.number="orderCommissionPercent" type="number" step="1" min="0" max="100" /></label>
-        <label>预约完成陪玩师分成(%): <input v-model.number="reserveCommissionPercent" type="number" step="1" min="0" max="100" /></label>
+        <label>搭子订单搭子分成(%): <input v-model.number="orderCommissionPercent" type="number" step="1" min="0" max="100" /></label>
+        <label>预约完成搭子分成(%): <input v-model.number="reserveCommissionPercent" type="number" step="1" min="0" max="100" /></label>
       </div>
-      <p class="form-hint">陪玩师所得占订单/预约金额的百分比，其余归平台。订单默认 70%，预约默认 100%（全额给陪玩师）。</p>
+      <p class="form-hint">搭子所得占订单/预约金额的百分比，其余归平台。订单默认 70%，预约默认 100%（全额给搭子）。</p>
     </div>
     <button class="btn-primary save-btn" @click="saveSettings">保存设置</button>
   </div>
@@ -74,12 +111,15 @@ import { rateToPercent, percentToRate } from '../../common/common'
 const toast = useToast()
 
 const settings = ref({
-  siteName: 'eu搭子', siteDescription: '专业游戏陪玩平台',
+  siteName: 'eu搭子', siteDescription: '专业游戏搭子平台',
   contactPhone: '400-888-8888', contactEmail: 'admin@eudazi.com',
   userInitBalance: 0, withdrawMinAmount: 50, withdrawFeeRate: 0.02,
   registerEnabled: true, giftEnabled: true,
+  realNameEnabled: true, realNameAutoApprove: false,
   voiceChatEnabled: false, videoChatEnabled: false,
-  shareEnabled: true, shareRewardEnabled: false, shareRewardAmount: 0
+  shareEnabled: true, shareRewardEnabled: false, shareRewardAmount: 0,
+  wechatLoginEnabled: true, qqLoginEnabled: true,
+  alipayEnabled: true, wechatPayEnabled: true
 })
 
 // 分账比例以百分比(%)单独维护，保存时换算为后端使用的 0~1 小数

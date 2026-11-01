@@ -4,12 +4,10 @@ jest.mock('../../../src/models', () => ({
   UserPref: { findOne: jest.fn(), create: jest.fn() }
 }));
 jest.mock('../../../src/config/mysql', () => ({ transaction: jest.fn() }));
-jest.mock('../../../src/services/levelService', () => ({ requireLevel: jest.fn() }));
 
 const skinService = require('../../../src/services/skinService');
 const { User, UserPref } = require('../../../src/models');
 const sequelize = require('../../../src/config/mysql');
-const levelService = require('../../../src/services/levelService');
 
 const txn = () => {
   const t = {
@@ -21,9 +19,10 @@ const txn = () => {
   return t;
 };
 
-// 目录价：sf8 暗夜流光 8888 币 / VIP4；sf3 活力橙边 800 币；sf1 简约白边 免费
+// 目录价：sf8 暗夜流光 8888 币 / VIP 专属；sf3 活力橙边 800 币；sf1 简约白边 免费
+const VIP_ACTIVE = Math.floor(Date.now() / 1000) + 86400;
 const userOf = (overrides = {}) => ({
-  id: 100001, lv: 50, money: 20000, vip: 0, vip_lv: 0, vip_expire_time: 0, ...overrides
+  id: 100001, money: 20000, vip: 0, vip_expire_time: 0, ...overrides
 });
 const prefRow = (state, extra = {}) => ({
   data: JSON.stringify({ skinShop: state, ...extra }),
@@ -40,25 +39,17 @@ describe('Service - skinService（装扮服务端化）', () => {
     UserPref.create.mockResolvedValue({ id: 1 });
     User.findByPk.mockResolvedValue(userOf());
     User.decrement.mockResolvedValue([[null, 1]]);
-    levelService.requireLevel.mockResolvedValue({ id: 100001 });
   });
 
   describe('listForUser', () => {
     it('目录与价格来自服务端，未购买项 owned=false', async () => {
       const payload = await skinService.listForUser(100001);
-      expect(payload.items.length).toBe(26);
+      expect(payload.items.length).toBe(20);
       expect(findItem(payload, 'sf8').price).toBe(8888);
-      expect(findItem(payload, 'sf8').vipLevel).toBe(4);
+      expect(findItem(payload, 'sf8').vipOnly).toBe(true);
       expect(findItem(payload, 'sf8').owned).toBe(false);
       expect(findItem(payload, 'sf1').owned).toBe(true);
       expect(payload.balance).toBe(20000);
-    });
-
-    it('等级不足时 unlocked=false 且给出所需等级', async () => {
-      User.findByPk.mockResolvedValue(userOf({ lv: 12 }));
-      const payload = await skinService.listForUser(100001);
-      expect(payload.needLevel).toBe(45);
-      expect(payload.unlocked).toBe(false);
     });
 
     it('用户不存在直接报错', async () => {
@@ -69,7 +60,7 @@ describe('Service - skinService（装扮服务端化）', () => {
 
   describe('purchase', () => {
     it('扣款金额取服务端目录价，而不是客户端提交值', async () => {
-      User.findByPk.mockResolvedValue(userOf({ vip: 1, vip_lv: 4 }));
+      User.findByPk.mockResolvedValue(userOf({ vip: 1, vip_expire_time: VIP_ACTIVE }));
       const result = await skinService.purchase(100001, 'sf8');
       expect(User.decrement).toHaveBeenCalledWith('money', expect.objectContaining({ by: 8888 }));
       expect(result.charged).toBe(8888);
@@ -90,38 +81,29 @@ describe('Service - skinService（装扮服务端化）', () => {
       expect(written.skinShop.using).toEqual({ frame_sf3: true });
     });
 
-    it('任何购买都过 Lv.45 门槛（改造前 spend=0 会跳过）', async () => {
-      levelService.requireLevel.mockRejectedValue(Object.assign(
-        new Error('等级不足：解锁装扮商城需要 Lv.45（当前 Lv.3）'),
-        { code: 'LEVEL_NOT_ENOUGH', needLevel: 45 }
-      ));
-      await expect(skinService.purchase(100001, 'sf3')).rejects.toThrow('Lv.45');
-      expect(User.decrement).not.toHaveBeenCalled();
-      expect(UserPref.findOne).not.toHaveBeenCalled();
-    });
-
     it('目录外的 skinId 直接拒绝，不开事务', async () => {
       await expect(skinService.purchase(100001, 'admin_free_skin')).rejects.toThrow('装扮不存在或已下架');
       expect(sequelize.transaction).not.toHaveBeenCalled();
     });
 
     it('VIP 门槛在扣款之前判定', async () => {
-      User.findByPk.mockResolvedValue(userOf({ vip: 1, vip_lv: 2, vip_expire_time: 0 }));
+      User.findByPk.mockResolvedValue(userOf({ vip: 0 }));
       const error = await skinService.purchase(100001, 'sf8').catch((e) => e);
       expect(error.code).toBe('SKIN_VIP_REQUIRED');
+      expect(error.message).toBe('需要开通 VIP 才可购买');
       expect(User.decrement).not.toHaveBeenCalled();
     });
 
     it('VIP 到期后按非 VIP 处理', async () => {
       const expired = Math.floor(Date.now() / 1000) - 60;
-      User.findByPk.mockResolvedValue(userOf({ vip: 1, vip_lv: 4, vip_expire_time: expired }));
+      User.findByPk.mockResolvedValue(userOf({ vip: 1, vip_expire_time: expired }));
       const error = await skinService.purchase(100001, 'sf8').catch((e) => e);
       expect(error.code).toBe('SKIN_VIP_REQUIRED');
     });
 
     it('余额不足：条件扣减未命中则整体回滚且不写所有权', async () => {
-      // sf8 是 VIP4 专属，先垫上 VIP 再验证扣款失败路径（否则会先命中 SKIN_VIP_REQUIRED）
-      User.findByPk.mockResolvedValue(userOf({ vip: 1, vip_lv: 4 }));
+      // sf8 是 VIP 专属，先垫上 VIP 再验证扣款失败路径（否则会先命中 SKIN_VIP_REQUIRED）
+      User.findByPk.mockResolvedValue(userOf({ vip: 1, vip_expire_time: VIP_ACTIVE }));
       User.decrement.mockResolvedValue([[null, 0]]);
       const row = prefRow({ owned: {}, using: {} });
       UserPref.findOne.mockResolvedValue(row);
@@ -133,18 +115,17 @@ describe('Service - skinService（装扮服务端化）', () => {
 
     it('已拥有则幂等：不再扣款，只切换使用中', async () => {
       UserPref.findOne.mockResolvedValue(prefRow({ owned: { frame_sf8: true }, using: {} }, {}));
-      User.findByPk.mockResolvedValue(userOf({ vip: 1, vip_lv: 4 }));
+      User.findByPk.mockResolvedValue(userOf({ vip: 1, vip_expire_time: VIP_ACTIVE }));
       const result = await skinService.purchase(100001, 'sf8');
       expect(result.charged).toBe(0);
       expect(result.alreadyOwned).toBe(true);
       expect(User.decrement).not.toHaveBeenCalled();
     });
 
-    it('免费装扮：领取不扣款但仍需门槛', async () => {
+    it('免费装扮：领取不扣款且无 VIP 门槛', async () => {
       const result = await skinService.purchase(100001, 'sf1');
       expect(User.decrement).not.toHaveBeenCalled();
       expect(result.charged).toBe(0);
-      expect(levelService.requireLevel).toHaveBeenCalledWith(100001, 'skin_shop');
     });
   });
 
@@ -173,10 +154,10 @@ describe('Service - skinService（装扮服务端化）', () => {
   describe('sanitizeState', () => {
     it('丢弃目录外的伪造键与非使用中归属', () => {
       const state = skinService.sanitizeState({
-        owned: { frame_sf8: true, hacked_skin: true, badge_sb1: 1, frame_nope: true },
+        owned: { frame_sf8: true, hacked_skin: true, bubble_sbbl1: 1, frame_nope: true },
         using: { hacked_skin: true, frame_sf3: true }
       });
-      expect(state.owned).toEqual({ frame_sf8: true, badge_sb1: true });
+      expect(state.owned).toEqual({ frame_sf8: true, bubble_sbbl1: true });
       // using 里的 frame_sf3 并未拥有 → 一并丢弃
       expect(state.using).toEqual({});
     });

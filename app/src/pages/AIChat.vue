@@ -1,7 +1,10 @@
 <template>
   <view class="ai-chat-page">
     <view class="header">
-      <text class="back-btn" @click="goBack">←</text>
+      <view class="back-btn" aria-label="返回" @click="goBack">
+          <AppIcon name="chevron-left" :size="18" />
+          <text>返回</text>
+        </view>
       <view class="header-info">
         <text class="title">{{ chatUser.name }}</text>
         <text class="status" :class="{ online: chatUser.online_status === 1 }">
@@ -22,7 +25,7 @@
           :key="index"
           :class="['message-item', msg.isSelf ? 'self' : 'other']"
         >
-          <image mode="aspectFill" v-if="!msg.isSelf" class="avatar" :src="chatUser.avatar || defaultAvatar" alt="" />
+          <SafeImage mode="aspectFill" v-if="!msg.isSelf" class="avatar" :src="chatUser.avatar || defaultAvatar" :fallback="'AI'" />
           <view class="message-content">
             <view class="message-bubble">
               <text v-if="msg.isLoading" class="loading-dots">...</text>
@@ -30,7 +33,7 @@
             </view>
             <view class="message-time" v-if="msg.time">{{ formatTime(msg.time) }}</view>
           </view>
-          <image mode="aspectFill" v-if="msg.isSelf" class="avatar" :src="myAvatar" alt="" />
+          <SafeImage mode="aspectFill" v-if="msg.isSelf" class="avatar" :src="myAvatar" :fallback="'我'" />
         </view>
       </view>
     </view>
@@ -64,11 +67,11 @@
     <view class="more-menu" v-if="showMenu" @click="showMenu = false">
       <view class="menu-content" @click.stop>
         <view class="menu-item" @click="clearContext">
-          <text class="menu-icon">🗑️</text>
+          <AppIcon class="menu-icon" name="trash" :size="16" />
           <text>清除上下文</text>
         </view>
         <view class="menu-item" @click="refreshChat">
-          <text class="menu-icon">🔄</text>
+          <AppIcon class="menu-icon" name="refresh" :size="16" />
           <text>重新开始</text>
         </view>
       </view>
@@ -82,6 +85,8 @@ import { useRouter, useRoute } from '@/common/route'
 import { virtualUserService } from '../services/virtualUserService'
 import { DEFAULT_AVATAR } from '@/common/constants'
 import { useUserStore } from '../store/user-info'
+import AppIcon from '@/components/AppIcon.vue'
+import SafeImage from '@/components/SafeImage.vue'
 
 const router = useRouter()
 const route = useRoute()
@@ -295,7 +300,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   height: 100dvh;
-  background: #f5f5f5;
+  background: var(--surface-sunken, #f2f3f7);
 }
 
 .header {
@@ -303,14 +308,19 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   align-items: center;
   padding: 12px 16px;
-  background: #fff;
-  border-bottom: 1px solid #eee;
+  background: var(--surface, #fff);
+  border-bottom: 1px solid var(--divider);
 }
 
 .back-btn {
-  font-size: 20px;
+  font-size: var(--font-base);
   cursor: pointer;
-  width: 40px;
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: manipulation;
 }
 
 .header-info {
@@ -325,8 +335,8 @@ onBeforeUnmount(() => {
 }
 
 .status {
-  font-size: 11px;
-  color: #999;
+  font-size: 12px;
+  color: var(--text-muted);
 }
 
 .status.online {
@@ -334,19 +344,24 @@ onBeforeUnmount(() => {
 }
 
 .more-btn {
-  font-size: 20px;
+  font-size: var(--font-xl);
   cursor: pointer;
-  width: 40px;
-  text-align: right;
+  /* 会话操作热区 44×44 */
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: manipulation;
 }
 
 .offline-tip {
-  background: #fff7e6;
-  color: #d46b08;
+  background: var(--color-warning-soft, #fff7e6);
+  color: var(--color-warning, #d46b08);
   font-size: 12px;
   padding: 8px 16px;
   text-align: center;
-  border-bottom: 1px solid #ffe7ba;
+  border-bottom: 1px solid var(--color-warning-soft);
 }
 
 .messages-area {
@@ -386,7 +401,7 @@ onBeforeUnmount(() => {
 .message-bubble {
   padding: 10px 14px;
   border-radius: 12px;
-  font-size: 15px;
+  font-size: var(--font-base);
   line-height: 1.4;
   word-break: break-word;
 }
@@ -398,8 +413,8 @@ onBeforeUnmount(() => {
 }
 
 .message-item.other .message-bubble {
-  background: #fff;
-  color: #333;
+  background: var(--surface, #fff);
+  color: var(--text-primary);
   border-bottom-left-radius: 4px;
 }
 
@@ -413,7 +428,7 @@ onBeforeUnmount(() => {
 }
 
 .message-time {
-  font-size: 10px;
+  font-size: 12px;
   color: #bbb;
   margin-top: 4px;
   text-align: center;
@@ -424,8 +439,8 @@ onBeforeUnmount(() => {
 }
 
 .input-area {
-  background: #fff;
-  border-top: 1px solid #eee;
+  background: var(--surface, #fff);
+  border-top: 1px solid var(--divider);
   padding: 8px 12px;
 }
 
@@ -437,25 +452,31 @@ onBeforeUnmount(() => {
 }
 
 .quick-reply {
-  padding: 6px 12px;
-  background: #f0f0f0;
-  border-radius: 16px;
+  /* 胶囊统一缩小 20%（视觉与占位同步） */
+  zoom: var(--ui-scale);
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  background: var(--surface-sunken, #f0f0f0);
+  border-radius: 22px;
+  touch-action: manipulation;
   font-size: 13px;
   cursor: pointer;
 }
 
 .quick-reply:hover {
-  background: #e0e0e0;
+  background: var(--surface-sunken, #e0e0e0);
 }
 
 .quick-reply.disabled {
-  background: #f5f5f5;
+  background: var(--surface-sunken, #f2f3f7);
   color: #bbb;
   cursor: not-allowed;
 }
 
 .quick-reply.disabled:hover {
-  background: #f5f5f5;
+  background: var(--surface-sunken, #f2f3f7);
 }
 
 .input-row {
@@ -466,11 +487,12 @@ onBeforeUnmount(() => {
 
 .text-input {
   flex: 1;
-  height: 36px;
-  padding: 0 12px;
-  border: 1px solid #ddd;
-  border-radius: 18px;
-  font-size: 14px;
+  /* 输入热区 44px */
+  height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 22px;
+  font-size: var(--font-base);
   outline: none;
 }
 
@@ -479,13 +501,17 @@ onBeforeUnmount(() => {
 }
 
 .send-btn {
-  padding: 8px 16px;
+  /* 胶囊统一缩小 20%（视觉与占位同步） */
+  zoom: var(--ui-scale);
+  height: 44px;
+  padding: 0 18px;
   background: #007aff;
   color: #fff;
   border: none;
-  border-radius: 18px;
-  font-size: 14px;
+  border-radius: 22px;
+  font-size: var(--font-base);
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 .send-btn:disabled {
@@ -507,7 +533,7 @@ onBeforeUnmount(() => {
   position: absolute;
   top: 60px;
   right: 16px;
-  background: #fff;
+  background: var(--surface, #fff);
   border-radius: 8px;
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.15);
   overflow: hidden;
@@ -522,36 +548,15 @@ onBeforeUnmount(() => {
 }
 
 .menu-item:hover {
-  background: #f5f5f5;
+  background: var(--surface-sunken, #f2f3f7);
 }
 
-.menu-icon {
-  font-size: 16px;
-}
-
-/* PC 端与 ChatRoom 对齐：同宽居中、下拉菜单限宽 */
+/* PC 端与 ChatRoom 对齐：下拉菜单限宽 */
 @media (min-width: 768px) {
-  .ai-chat-page {
-    max-width: var(--layout-max-width-pc, 650px);
-    margin: 0 auto;
-    box-shadow: 0 0 40px rgba(0, 0, 0, 0.06);
-  }
-
   .more-menu {
     left: 50%;
     transform: translateX(-50%);
     width: 100%;
-    max-width: var(--layout-max-width-pc, 650px);
-  }
-}
-
-@media (min-width: 1024px) {
-  .ai-chat-page {
-    max-width: var(--layout-max-width-pc-lg, 720px);
-  }
-
-  .more-menu {
-    max-width: var(--layout-max-width-pc-lg, 720px);
   }
 }
 </style>

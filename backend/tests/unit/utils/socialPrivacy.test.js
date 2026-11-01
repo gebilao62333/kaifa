@@ -3,6 +3,7 @@ jest.mock('../../../src/models', () => ({
   ChatSession: { findOne: jest.fn() }
 }));
 
+const { Op } = require('sequelize');
 const { ChatLog, ChatSession } = require('../../../src/models');
 const {
   resolveSelfScope,
@@ -67,8 +68,10 @@ describe('utils/socialPrivacy - M-11 社交关系隐私', () => {
       await expect(hasChatRelationship(5, 6)).resolves.toBe(true);
       // 双向都查：Op.or 同时覆盖 (self,peer) 与 (peer,self)
       const where = ChatSession.findOne.mock.calls[0][0].where;
-      expect(JSON.stringify(where)).toContain('user_id');
-      expect(JSON.stringify(where)).toContain('virtual_user_id');
+      expect(where[Op.or]).toEqual(expect.arrayContaining([
+        { user_id: 5, virtual_user_id: 6 },
+        { user_id: 6, virtual_user_id: 5 }
+      ]));
     });
 
     it('存在聊天记录 = 有关系', async () => {

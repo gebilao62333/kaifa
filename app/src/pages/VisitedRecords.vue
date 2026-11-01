@@ -1,33 +1,46 @@
 <template>
   <PageLayout>
     <template #nav>
-      <text class="back-btn" @click="goBack">←</text>
-      <text class="nav-title">访客记录</text>
-      <text class="total">近30天 {{ visitorsList.length }} 人</text>
+      <NavBar title="访客记录">
+        <template #right>
+          <text class="total">近30天 {{ visitorsList.length }} 人</text>
+        </template>
+      </NavBar>
     </template>
 
-    <view class="visitors-list" v-if="visitorsList.length > 0">
-      <view class="visitor-item" v-for="(item, idx) in visitorsList" :key="idx" @click="viewProfile(item)">
-        <SafeImage :src="item.avatar" class="item-avatar" :fallback="item.nickName" mode="aspectFill" />
-        <view class="item-info">
-          <text class="item-name">{{ item.nickName }}</text>
-          <text class="item-time">{{ item.time }}</text>
-        </view>
-        <text class="item-tag" v-if="item.isFollowed">已关注</text>
-        <text class="item-tag follow" v-else @click.stop="followUser(item)">+ 关注</text>
-      </view>
-    </view>
+    <view class="content">
+      <StateBlock v-if="requesting && visitorsList.length === 0" state="loading" loading-text="加载访客记录..." />
 
-    <EmptyState v-else icon="👀" text="还没有访客记录" />
+      <view v-else-if="visitorsList.length > 0" class="visitors-list">
+        <view
+          class="visitor-item"
+          v-for="(item, idx) in visitorsList"
+          :key="idx"
+          role="button"
+          @click="viewProfile(item)"
+        >
+          <SafeImage :src="item.avatar" class="item-avatar" :fallback="item.nickName" mode="aspectFill" />
+          <view class="item-info">
+            <text class="item-name">{{ item.nickName }}</text>
+            <text class="item-time">{{ item.time }}</text>
+          </view>
+          <text class="item-tag" v-if="item.isFollowed">已关注</text>
+          <text class="item-tag follow" v-else role="button" @click.stop="followUser(item)">+ 关注</text>
+        </view>
+      </view>
+
+      <StateBlock v-else state="empty" empty-icon="eye" empty-text="还没有访客记录" fill />
+    </view>
   </PageLayout>
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { onMounted, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { useRouter } from '@/common/route'
 import PageLayout from '../components/PageLayout.vue'
-import EmptyState from '../components/EmptyState.vue'
+import NavBar from '../components/ui/NavBar.vue'
+import StateBlock from '../components/ui/StateBlock.vue'
 import authService from '../services/authService'
 import { DEFAULT_AVATAR } from '../common/constants'
 import SafeImage from '../components/SafeImage.vue'
@@ -35,6 +48,8 @@ import SafeImage from '../components/SafeImage.vue'
 const router = useRouter()
 
 const visitorsList = ref([])
+// 并发守卫：阻止 onMounted 首载与 onShow 静默刷新同时发起
+const requesting = ref(false)
 
 const formatTime = (ts) => {
   if (!ts) return ''
@@ -44,6 +59,8 @@ const formatTime = (ts) => {
 }
 
 const loadVisitors = async () => {
+  if (requesting.value) return
+  requesting.value = true
   try {
     const res = await authService.getVisitors()
     const rows = res?.data?.list || []
@@ -56,6 +73,8 @@ const loadVisitors = async () => {
     }))
   } catch (e) {
     console.error('加载访客记录失败:', e)
+  } finally {
+    requesting.value = false
   }
 }
 
@@ -75,10 +94,6 @@ onShow(() => {
   refreshOnShow()
 })
 
-const goBack = () => {
-  router.back()
-}
-
 const followUser = async (item) => {
   if (!item.id) return
   try {
@@ -94,75 +109,95 @@ const viewProfile = (user) => {
 </script>
 
 <style scoped>
-.back-btn {
-  font-size: 24px;
-  color: #fff;
-  cursor: pointer;
-}
-
-.nav-title {
-  flex: 1;
-  text-align: center;
-  font-size: 18px;
-  font-weight: bold;
-  color: white;
-}
-
-.total {
-  font-size: 13px;
-  color: rgba(255, 255, 255, 0.85);
+.content {
+  padding: var(--space-sm) var(--page-gutter) 0;
 }
 
 .visitors-list {
-  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
 }
 
 .visitor-item {
   display: flex;
   align-items: center;
-  padding: 16px 20px;
-  background: white;
-  border-radius: 0px;
-  margin-bottom: 12px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+  gap: var(--space-sm);
+  padding: var(--space-md);
+  background: var(--card-bg, #fff);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  cursor: pointer;
 }
 
 .item-avatar {
   width: 48px;
   height: 48px;
+  flex: none;
   border-radius: 50%;
   object-fit: cover;
-  margin-right: 12px;
 }
 
 .item-info {
   flex: 1;
+  min-width: 0;
 }
 
 .item-name {
-  font-size: 15px;
+  font-size: var(--font-base);
   font-weight: 600;
-  color: #333;
+  color: var(--text-primary);
   display: block;
   margin-bottom: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .item-time {
-  font-size: 12px;
-  color: #999;
+  font-size: var(--font-xs);
+  color: var(--text-muted);
 }
 
 .item-tag {
-  font-size: 12px;
-  padding: 6px 14px;
-  border-radius: 16px;
-  background: #f5f5f5;
-  color: #999;
+  flex: none;
+  font-size: var(--font-xs);
+  padding: 6px var(--space-sm);
+  border-radius: var(--radius-pill);
+  background: var(--surface-sunken, #f2f3f7);
+  color: var(--text-muted);
 }
 
+/* 未关注：主色渐变强调可行动作 */
 .item-tag.follow {
+  /* 关注胶囊热区 44px */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 var(--space-md);
   background: var(--gradient-primary);
-  color: white;
+  color: #fff;
+  font-weight: 500;
   cursor: pointer;
+  box-shadow: var(--shadow-primary-btn);
+  touch-action: manipulation;
+}
+
+.item-tag.follow:active {
+  opacity: 0.7;
+}
+
+.total {
+  flex: none;
+  font-size: var(--font-sm);
+  font-weight: 600;
+}
+
+/* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+@media (min-width: 768px) {
+  .content {
+    padding: var(--space-sm) 0 0;
+  }
 }
 </style>

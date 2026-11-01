@@ -3,18 +3,16 @@ const router = express.Router();
 const gamesController = require('../controllers/games');
 const { authMiddleware, optionalAuth, validate, LIMITS } = require('../middlewares');
 
-// 《未完成事项清单》B-13：陪玩订单/服务写接口统一入参校验
+// 《未完成事项清单》B-13：搭子订单/服务写接口统一入参校验
 const orderIdSchema = {
   required: ['orderId'],
   fields: { orderId: { type: 'integer', min: 1, max: LIMITS.ID_MAX } }
 };
-const pushOrderSchema = {
-  required: ['gameId'],
+const rejectOrderSchema = {
+  required: ['orderId'],
   fields: {
-    gameId: { type: 'integer', min: 1, max: LIMITS.ID_MAX },
-    targetUserId: { type: 'integer', min: 1, max: LIMITS.ID_MAX },
-    num: { type: 'integer', min: 1, max: 100 },
-    price: { type: 'number', min: 0.01, max: LIMITS.MONEY_MAX }
+    orderId: { type: 'integer', min: 1, max: LIMITS.ID_MAX },
+    reason: { type: 'string', maxLength: 200 }
   }
 };
 const cancelOrderSchema = {
@@ -67,17 +65,20 @@ const serviceIdSchema = {
 router.get('/categories', gamesController.getCategories);
 // U-18：线下服务目录（真实 gameId）
 router.get('/offline-services', gamesController.getOfflineServices);
-// 首页公开陪玩师列表（不依赖登录态，供未登录用户浏览）
+// 首页公开搭子列表（不依赖登录态，供未登录用户浏览）
 router.get('/companions', gamesController.getCompanions);
-// 公开搜索：未登录可搜陪玩师，服务层仍按隐私开关过滤
+// 公开搜索：未登录可搜搭子，服务层仍按隐私开关过滤
 router.get('/search', optionalAuth, gamesController.searchCompanions);
-router.post('/push', authMiddleware, validate(pushOrderSchema), gamesController.createOrder);
 // 派单大厅：待抢悬赏单
 router.get('/pool', authMiddleware, gamesController.getPool);
 router.post('/grab', authMiddleware, validate(orderIdSchema), gamesController.grabOrder);
-// 陪玩师端「我的服务」
+// 指定搭子订单：接单 / 拒单（拒单全额退款）
+router.post('/accept', authMiddleware, validate(orderIdSchema), gamesController.acceptOrder);
+router.post('/reject', authMiddleware, validate(rejectOrderSchema), gamesController.rejectOrder);
+// 搭子端「我的服务」
 router.get('/my-services', authMiddleware, gamesController.getMyServices);
 router.post('/toggle-service', authMiddleware, validate(serviceIdSchema), gamesController.toggleServiceStatus);
+router.post('/abandon-service', authMiddleware, validate(serviceIdSchema), gamesController.abandonService);
 router.post('/start', authMiddleware, validate(orderIdSchema), gamesController.startOrder);
 router.post('/complete', authMiddleware, validate(orderIdSchema), gamesController.completeOrder);
 router.post('/cancel', authMiddleware, validate(cancelOrderSchema), gamesController.cancelOrder);

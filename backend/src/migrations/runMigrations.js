@@ -46,6 +46,20 @@ const runMigrations = async () => {
   const { up: backfillRealNameUp } = require('./20261020000002_backfill_real_name_encryption');
   const { up: encryptMobileUp } = require('./20261020000003_encrypt_mobile');
   const { up: companionApplyFieldsUp } = require('./20261021120000_add_companion_apply_fields');
+  const { up: backfillMobileHashUp } = require('./20261022000000_backfill_mobile_hash');
+  const { up: adminOperationLogUp } = require('./20261023100000_add_admin_operation_log');
+  const { up: companionUserServiceUniqueUp } = require('./20261025000001_companion_profile_user_service_unique');
+  const { up: companionUserServiceGameUniqueUp } = require('./20261025000002_companion_profile_user_service_game_unique');
+  const { up: widenPostPrivatePasswordUp } = require('./20261025000003_widen_post_private_password');
+  const { up: simplifyVipDropLevelUp } = require('./20261026000001_simplify_vip_and_drop_level');
+  const { up: reserveOfflineLocationUp } = require('./20261026000002_add_reserve_offline_location');
+  const { up: chatMediaBurnPaidUp } = require('./20261027000001_add_chat_media_burn_paid');
+  const { up: vipPackageDescriptionUp } = require('./20261028000001_add_vip_package_description');
+  const { up: walletLogUp } = require('./20261028000002_add_wallet_log');
+  const { up: albumNameUp } = require('./20261030000001_add_album_photo_album_name');
+  const { up: demandDurationUp } = require('./20261030000002_widen_demand_duration_decimal');
+  const { up: demandDurationPrecisionUp } = require('./20261030000003_widen_demand_duration_precision');
+  const { up: demandEndDateUp } = require('./20261030000004_add_demand_end_date');
 
   let step = 0;
   const runStep = async (label, fn) => {
@@ -91,6 +105,20 @@ const runMigrations = async () => {
   await runStep('存量实名信息加密回填（xn_user.real_name/id_card/正反面照，B-8）', backfillRealNameUp);
   await runStep('手机号加密 + 盲索引（xn_user.mobile/mobile_hash，B-7）', encryptMobileUp);
   await runStep('补充陪玩师入驻资料字段（xn_companion_profile.city/skill_level/zone/position/play_type，P1-9）', companionApplyFieldsUp);
+  await runStep('回填 xn_user.mobile_hash（B-7 回归修复）', backfillMobileHashUp);
+  await runStep('新增管理端操作日志表（xn_admin_operation_log）', adminOperationLogUp);
+  await runStep('搭子档案唯一键改为 (user_id, service_type)（支持线上/线下双业务）', companionUserServiceUniqueUp);
+  await runStep('搭子档案唯一键升级为 (user_id, service_type, game_id)（支持同类型多服务）', companionUserServiceGameUniqueUp);
+  await runStep('放宽私密帖密码列宽（VARCHAR(32) → VARCHAR(255)，适配 bcrypt 60 字符哈希）', widenPostPrivatePasswordUp);
+  await runStep('用户体系二元化：删除 VIP 多级与成长等级历史列', simplifyVipDropLevelUp);
+  await runStep('预约表补线下服务地址字段（xn_reserve.offline_location）', reserveOfflineLocationUp);
+  await runStep('补图片/视频媒体发送字段与付费查看交易表（xn_chat_log.burn_after_read/pay_price/file_size/media_meta、xn_media_unlock）', chatMediaBurnPaidUp);
+  await runStep('补 VIP 套餐描述字段（xn_vip_package.description）', vipPackageDescriptionUp);
+  await runStep('新增钱包资金流水表（xn_wallet_log，提现扣款/退款账本，T-3 对账依据）', walletLogUp);
+  await runStep('补相册分组名字段（xn_album_photo.album_name）', albumNameUp);
+  await runStep('需求时长列放宽为 DECIMAL(4,1)（支持 0.5 小时粒度，xn_demand.duration）', demandDurationUp);
+  await runStep('需求时长列精度放宽为 DECIMAL(5,2)（支持分钟级时长，xn_demand.duration）', demandDurationPrecisionUp);
+  await runStep('需求表新增结束日期（跨天单，xn_demand.end_date）', demandEndDateUp);
 
   console.log('\n========== 数据库迁移完成 ==========');
 };

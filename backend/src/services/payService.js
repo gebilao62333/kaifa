@@ -1,6 +1,6 @@
 const { OrderChong, RechargePackage, Card, User } = require('../models');
 const { getTimestamp, generateOrderNo } = require('../utils/helper');
-const { CURRENCY_UNIT, validateGoldCoins } = require('../utils/currency');
+const { CURRENCY_UNIT, validateGoldCoins, convertToCoins } = require('../utils/currency');
 const logger = require('../utils/logger');
 const { Op } = require('sequelize');
 const crypto = require('crypto');
@@ -41,19 +41,32 @@ const getPackages = async () => {
   }));
 };
 
-const createOrder = async (userId, packageId, payType = 1) => {
-  const pkg = await RechargePackage.findByPk(packageId);
-  
-  if (!pkg || pkg.status !== 1) {
-    throw new Error('充值套餐不存在');
+const createOrder = async (userId, packageId, payType = 1, customAmount) => {
+  // packageId=0：不指定套餐（自定义金额），金额由客户端指定（元），按汇率换算金币、无赠币
+  let amount;
+  let coins;
+  if (Number(packageId) === 0) {
+    amount = Number(customAmount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new Error('请填写充值金额');
+    }
+    coins = convertToCoins(amount);
+  } else {
+    const pkg = await RechargePackage.findByPk(packageId);
+
+    if (!pkg || pkg.status !== 1) {
+      throw new Error('充值套餐不存在');
+    }
+    amount = Number(pkg.price);
+    coins = Number(pkg.coins) + Number(pkg.bonus_coins || 0);
   }
-  
+
   // 审计 M13：防重复下单——同一用户对同一金额在 2 分钟内的未支付订单直接复用，
   // 避免用户连点/网络重试在库里堆出一串待支付订单。
   const recentUnpaid = await OrderChong.findOne({
     where: {
       user_id: userId,
-      amount: Number(pkg.price),
+      amount,
       status: 0,
       create_time: { [Op.gte]: getTimestamp() - 120 }
     },
@@ -72,23 +85,23 @@ const createOrder = async (userId, packageId, payType = 1) => {
   }
 
   const orderNo = generateOrderNo();
-  
+
   // xn_order_chong 真实列为 amount(金额)/coins(到账金币，含赠送)，无 cid/money/gold_coins/currency
   const order = await OrderChong.create({
     user_id: userId,
     order_no: orderNo,
-    amount: Number(pkg.price),
-    coins: Number(pkg.coins) + Number(pkg.bonus_coins || 0),
+    amount,
+    coins,
     pay_type: payType,
     status: 0,
     create_time: getTimestamp()
   });
-  
+
   return {
     orderId: order.id,
     orderNo: order.order_no,
-    fiatAmount: Number(pkg.price),
-    goldCoins: pkg.coins + (pkg.bonus_coins || 0),
+    fiatAmount: amount,
+    goldCoins: coins,
     currencyUnit: CURRENCY_UNIT
   };
 };

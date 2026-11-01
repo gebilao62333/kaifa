@@ -46,16 +46,18 @@ const uploadVideo = async (req, res) => {
 };
 
 // 前端直传：返回 COS 预签名 PUT URL，前端据此直传，绕过后端文件流中转
+// COS 未配置属于正常部署形态（本地存储兜底），返回 200 + enabled:false，
+// 避免浏览器把 4xx 当网络错误刷红控制台
 const getUploadToken = async (req, res) => {
   try {
     const { type = 'file', ext = '' } = req.query;
     const token = await uploadService.getDirectUploadToken(type, ext);
 
     if (!token) {
-      return response.badRequest(res, 'COS未配置，无法直传');
+      return response.success(res, { enabled: false }, 'COS未配置');
     }
 
-    response.success(res, token, '获取上传凭证成功');
+    response.success(res, { enabled: true, ...token }, '获取上传凭证成功');
   } catch (error) {
     logger.error('获取上传凭证错误:', error);
     response.badRequest(res, error.message);

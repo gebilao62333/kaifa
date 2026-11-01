@@ -153,6 +153,7 @@ import { ref, onMounted } from 'vue'
 import adminService from '../../services/adminService'
 import { useAdminApi } from '../../composables/useAdminApi'
 import { useToast } from '../../composables/useToast'
+import { askConfirm } from '../../composables/useConfirm'
 const { getHost, getHeaders } = useAdminApi()
 const toast = useToast()
 
@@ -238,7 +239,7 @@ const toggleSplash = async (item, val) => {
 }
 
 const deleteSplash = async (id) => {
-  if (!confirm('确定删除该开屏弹窗？')) return
+  if (!(await askConfirm('确定删除该开屏弹窗？'))) return
   try {
     await adminService.deleteSplash(id)
     toast.success('已删除')
@@ -314,7 +315,7 @@ const toggleCarousel = async (item, val) => {
 }
 
 const deleteCarousel = async (id) => {
-  if (!confirm('确定删除该轮播图？')) return
+  if (!(await askConfirm('确定删除该轮播图？'))) return
   try {
     await adminService.deleteBanner(id)
     toast.success('已删除')

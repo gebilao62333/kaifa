@@ -1,20 +1,17 @@
 const { User } = require('../models');
 const { Op } = require('sequelize');
 const pii = require('../utils/pii');
-const levelService = require('./levelService');
 const { parseQuery, getTimestamp } = require('../utils/helper');
-const logger = require('../utils/logger');
 
 // 后台实名审核（《未完成事项清单》B-2）
 //
 // 改造前：C 端 submitRealName 提交后只把 real_name_status 置 1（审核中），
-// 后台没有任何审核入口 —— 状态永远停在 1，既不会被拒也不会通过，
-// 而 levelService.backfillExperience 只把 status===2 视为已认证，
-// 于是新用户永远拿不到 EXP_SOURCES.real_name_verified（100）经验。
+// 后台没有任何审核入口 —— 状态永远停在 1，既不会被拒也不会通过。
 //
-// 现在：后台可按用户审核（通过 → status=2 并发放实名经验；拒绝 → status=3），
-// 且「通过」用条件更新保证并发只生效一次 —— 经验只在 1/3 → 2 的状态迁移时发放，
-// 不存在重复审核重复加经验的路径（C 端已认证账号也不允许再次提交，见 controllers/user.js）。
+// 现在：后台可按用户审核（通过 → status=2；拒绝 → status=3），
+// 且「通过」用条件更新保证并发只生效一次 —— 不存在重复审核的路径
+// （C 端已认证账号也不允许再次提交，见 controllers/user.js）。
+// 用户体系二元化后，审核通过不再附带成长等级经验。
 
 // xn_user.real_name_status：0 未认证 / 1 审核中 / 2 已认证 / 3 已拒绝
 const REAL_NAME_STATUS = {
@@ -58,7 +55,6 @@ const toListItem = (user) => ({
   userId: user.id,
   nickname: user.nickname || '',
   avatar: user.avatar || '',
-  lv: Number(user.lv) || 1,
   realName: maskName(pii.decryptField(user.real_name)),
   idCard: maskIdCard(pii.decryptField(user.id_card)),
   status: Number(user.real_name_status) || 0,
@@ -88,7 +84,7 @@ const listRealNames = async ({ status, keyword, page, pageSize } = {}) => {
 
   const { count, rows } = await User.findAndCountAll({
     where,
-    attributes: ['id', 'nickname', 'avatar', 'lv', 'real_name', 'id_card', 'real_name_status', 'real_name_time'],
+    attributes: ['id', 'nickname', 'avatar', 'real_name', 'id_card', 'real_name_status', 'real_name_time'],
     order: [['real_name_time', 'DESC']],
     limit: safePageSize,
     offset
@@ -113,9 +109,9 @@ const getRealNameDetail = async (userId) => {
   return toDetail(user);
 };
 
-// 审核：通过 = 状态迁移 + 发放一次实名经验；拒绝 = 状态迁移。
-// 状态迁移用条件更新（WHERE real_name_status IN (1,3)），并发重复点击只有一个请求能命中，
-// 因此经验不会重复发放；已认证（2）再次审核返回冲突而不是静默加经验。
+// 审核：通过/拒绝都只是状态迁移（用户体系二元化后不再附带经验发放）。
+// 状态迁移用条件更新（WHERE real_name_status IN (1,3)），并发重复点击只有一个请求能命中；
+// 已认证（2）再次审核返回冲突而不是静默成功。
 const reviewRealName = async (userId, action) => {
   if (action !== 'approve' && action !== 'reject') {
     throw businessError(RESULT_CODES.INVALID_ACTION, '审核动作不合法');
@@ -147,24 +143,7 @@ const reviewRealName = async (userId, action) => {
     throw businessError(RESULT_CODES.ALREADY_VERIFIED, '该用户实名状态已变化，请刷新后重试');
   }
 
-  if (nextStatus !== REAL_NAME_STATUS.VERIFIED) {
-    return { userId: Number(userId), status: nextStatus, expGranted: false };
-  }
-
-  // 经验是审核通过的副作用：失败不回滚审核结果（状态已落库），只记录日志并如实返回
-  let exp = null;
-  try {
-    exp = await levelService.addExp(userId, 'real_name_verified');
-  } catch (error) {
-    logger.error('[实名审核] 发放实名经验失败:', error.message);
-  }
-
-  return {
-    userId: Number(userId),
-    status: nextStatus,
-    expGranted: Boolean(exp),
-    exp: exp ? { added: exp.added, lv: exp.lv, exp: exp.exp, leveledUp: exp.leveledUp } : null
-  };
+  return { userId: Number(userId), status: nextStatus };
 };
 
 module.exports = {

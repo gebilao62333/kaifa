@@ -6,6 +6,7 @@ const AlbumPhoto = sequelize.define('xn_album_photo', {
   user_id: { type: DataTypes.BIGINT, allowNull: false, comment: '用户ID' },
   image_url: { type: DataTypes.STRING(255), allowNull: false, comment: '图片URL' },
   description: { type: DataTypes.STRING(255), allowNull: true, comment: '图片描述' },
+  album_name: { type: DataTypes.STRING(50), defaultValue: '', comment: '相册名/分组名，空串=未分组' },
   privacy: { type: DataTypes.STRING(20), defaultValue: 'public', comment: '可见性 public/private/password/paid' },
   password: { type: DataTypes.STRING(50), allowNull: true, comment: '访问密码' },
   price: { type: DataTypes.DECIMAL(10, 2), defaultValue: 0, comment: '解锁价格（金币）' },

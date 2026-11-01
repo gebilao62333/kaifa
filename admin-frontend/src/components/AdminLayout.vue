@@ -25,6 +25,8 @@
         <router-view />
       </div>
     </main>
+    <!-- 全局确认弹窗：所有管理页统一用它替代原生 confirm() -->
+    <ConfirmDialog />
   </div>
 </template>
 
@@ -33,6 +35,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import adminService from '@/services/adminService'
 import { hasPermission, readStoredAdmin, writeStoredAdmin } from '@/common/adminPermission'
+import ConfirmDialog from './ConfirmDialog.vue'
 
 const route = useRoute()
 const router = useRouter()

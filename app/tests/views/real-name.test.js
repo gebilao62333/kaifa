@@ -69,4 +69,12 @@ describe('RealName 审核状态渲染', () => {
     expect(wrapper.find('.submit-btn').exists()).toBe(true)
     expect(wrapper.text()).not.toContain('认证成功')
   })
+
+  it('管理后台关闭实名认证时不展示表单，提示暂未开放', async () => {
+    auth.getRealNameStatus.mockResolvedValue({ data: { status: 0, enabled: false } })
+    const wrapper = await mountPage()
+
+    expect(wrapper.text()).toContain('实名认证暂未开放')
+    expect(wrapper.find('.submit-btn').exists()).toBe(false)
+  })
 })

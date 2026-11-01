@@ -1,81 +1,63 @@
 <template>
   <PageLayout>
     <template #nav>
-      <h2 class="nav-title">广场</h2>
-      <button class="publish-btn" @click="goPublish">+ 发布</button>
+      <!-- 底部 Tab 页不提供「返回」：这里是首页级入口，返回键无意义 -->
+      <NavBar title="广场" :back="false">
+        <template #right>
+          <button class="publish-btn" @click="goPublish">
+            <AppIcon name="plus" :size="14" class="publish-icon" />
+            <text class="publish-text">发布</text>
+          </button>
+        </template>
+      </NavBar>
     </template>
 
-    <view class="tag-filter" v-if="tagList.length > 0">
-      <view
-        class="tag-item"
-        :class="{ active: activeTag === '' }"
-        @click="switchTag('')"
-      >全部</view>
-      <view
-        v-for="tag in tagList"
-        :key="tag.tagId"
-        class="tag-item"
-        :class="{ active: activeTag === tag.tagName }"
-        @click="switchTag(tag.tagName)"
-      >{{ tag.tagName }}</view>
-    </view>
+    <view class="page-content">
+      <!-- 标签筛选：横滑 + 溢出渐隐由 ChipTabs 内部处理 -->
+      <ChipTabs
+        v-if="tagList.length > 0"
+        :items="tagOptions"
+        :model-value="activeTag"
+        @change="switchTag"
+      />
 
-    <view class="post-list" v-if="postList.length > 0">
-      <view
-        v-for="post in postList"
-        :key="post.postId || post.id"
-        class="post-card"
-        @click="goPostDetail(post)"
-      >
-        <view class="post-header">
-          <SafeImage :src="post.avatar || defaultAvatar" class="post-avatar" :fallback="post.nickName || '用户'" mode="aspectFill" />
-          <view class="post-user-info">
-            <text class="post-nickname">{{ post.nickName || post.nickname || '用户' }}</text>
-            <text class="post-time">{{ formatTime(post.createTime || post.createdAt) }}</text>
-          </view>
-          <text class="post-tag" v-if="post.tagName">{{ post.tagName }}</text>
-        </view>
-        <view class="post-content">{{ post.content }}</view>
-        <!-- 转发展示 -->
-        <view class="repost-card" v-if="post.repostId && post.repostContent" @click.stop="goPostDetail({ postId: post.repostId, id: post.repostId })">
-          <view class="repost-header">
-            <text class="repost-icon">🔄</text>
-            <text class="repost-nickname">{{ post.repostNickname || '原作者' }}</text>
-          </view>
-          <view class="repost-content">{{ post.repostContent }}</view>
-        </view>
-        <view class="post-images" v-if="post.images && post.images.length > 0">
-          <image
-              mode="aspectFill"
-            v-for="(img, idx) in post.images.slice(0, 3)"
-            :key="idx"
-            :src="img"
-            class="post-image"
-            :class="post.images.length === 1 ? 'single' : ''"
+      <view class="post-list">
+        <SkeletonBlock
+          v-if="loading && postList.length === 0"
+          :count="3"
+          :columns="1"
+          :height="140"
+          radius="var(--radius-lg)"
+        />
+
+        <template v-else>
+          <PostCard
+            v-for="post in postList"
+            :key="post.postId || post.id"
+            :post="post"
+            @click="goPostDetail"
+            @like="handleLike"
+            @share="openSharePopup"
           />
-          <view class="image-more" v-if="post.images.length > 3">+{{ post.images.length - 3 }}</view>
-        </view>
-        <view class="post-actions">
-          <text class="action-item" @click.stop="handleLike(post)">
-            <text>{{ post.isLiked ? '❤️' : '🤍' }}</text>
-            <text>{{ post.likes || 0 }}</text>
-          </text>
-          <text class="action-item">
-            <text>💬</text>
-            <text>{{ post.comments || 0 }}</text>
-          </text>
-          <text class="action-item" @click.stop="openSharePopup(post)">
-            <text>📤</text>
-            <text>{{ post.shares || 0 }}</text>
-          </text>
-        </view>
+
+          <!-- 首屏为空 / 筛选无结果：区分文案，避免一律提示「去发布」 -->
+          <StateBlock
+            v-if="postList.length === 0"
+            state="empty"
+            :empty-text="activeTag ? '该标签下暂无动态' : '暂无动态'"
+            :empty-hint="activeTag ? '换个标签看看吧' : ''"
+            :action-text="activeTag ? '' : '发布第一条动态'"
+            empty-icon="file-text"
+            @action="goPublish"
+          />
+
+          <view v-else class="list-footer">
+            <text v-if="loading" class="footer-text">加载中...</text>
+            <text v-else-if="!hasMore" class="footer-text">没有更多了</text>
+          </view>
+        </template>
       </view>
     </view>
-
-    <EmptyState v-else-if="!loading" text="暂无动态" actionText="发布第一条动态" @action="goPublish" />
-
-    <view class="loading-more" v-if="loading">加载中...</view>
-    <view class="no-more" v-if="!hasMore && postList.length > 0">没有更多了</view>
 
     <SharePopup
       :visible="shareVisible"
@@ -91,7 +73,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { onHide, onPageScroll, onReachBottom, onShow, onUnload } from '@dcloudio/uni-app'
 import { useRouter } from '@/common/route'
 import { useUserStore } from '../store/user-info'
@@ -104,24 +86,34 @@ import {
   setTabStateOwner
 } from '../common/tabState'
 import PageLayout from '../components/PageLayout.vue'
-import EmptyState from '../components/EmptyState.vue'
+import NavBar from '../components/ui/NavBar.vue'
+import AppIcon from '@/components/AppIcon.vue'
+import ChipTabs from '../components/ui/ChipTabs.vue'
+import PostCard from '../components/ui/PostCard.vue'
+import SkeletonBlock from '../components/ui/SkeletonBlock.vue'
+import StateBlock from '../components/ui/StateBlock.vue'
 import SharePopup from '../components/SharePopup.vue'
 import circleService from '../services/circleService'
-import { genAvatar } from '../utils/placeholder'
-import SafeImage from '../components/SafeImage.vue'
 import { isApp } from '../common/platform'
-import { formatTimeAgo } from '../common/time'
 
 const router = useRouter()
 
-const defaultAvatar = genAvatar('default')
 const activeTag = ref('')
 const tagList = ref([])
 const postList = ref([])
 const loading = ref(false)
+// 请求中标志：与 UI loading 解耦。silent 刷新不显示 loading，但仍需阻止并发请求，
+// 否则 onShow/onMounted 同时打 loadPosts 会让后发请求 abort 前一个（net::ERR_ABORTED）
+const requesting = ref(false)
 const page = ref(1)
 const hasMore = ref(true)
 const pageSize = 20
+
+// 标签下拉框选项：全部 + 后端标签；增删只改这里
+const tagOptions = computed(() => [
+  { value: '', label: '全部' },
+  ...tagList.value.map((tag) => ({ value: tag.tagName, label: tag.tagName }))
+])
 
 const userStore = useUserStore()
 const TAB_STATE_PATH = '/square'
@@ -161,7 +153,8 @@ onUnload(saveTabSnapshot)
 const loadTags = async () => {
   try {
     const res = await circleService.getTags()
-    if (res.code === 200 && res.data) {
+    // 切页/刷新会中止在途请求（net::ERR_ABORTED），此时 request 静默返回 null，不算失败
+    if (res && res.code === 200 && res.data) {
       tagList.value = res.data.list || res.data || []
     }
   } catch (e) {
@@ -170,22 +163,25 @@ const loadTags = async () => {
 }
 
 const loadPosts = async (reset = false, silent = false) => {
-  if (loading.value) return
+  if (requesting.value) return
   if (!hasMore.value && !reset) return
 
-  // silent=true：onShow 静默刷新，不闪 loading、不先清空列表（H5 首载/切换标签仍走原逻辑）
+  requesting.value = true
+  // silent=true：onShow 静默刷新，不闪 loading
   if (!silent) loading.value = true
   if (reset) {
     page.value = 1
     hasMore.value = true
-    if (!silent) postList.value = []
+    // 切换标签时不清空列表：保留旧数据直到接口返回整体替换，
+    // 否则页面高度骤降会让滚动条消失、内容宽度变化，导航栏看起来像在闪
   }
 
   try {
     const params = { page: page.value, pageSize }
     if (activeTag.value) params.tag = activeTag.value
     const res = await circleService.getPosts(params)
-    if (res.code === 200 && res.data) {
+    // 切页/刷新会中止在途请求（net::ERR_ABORTED），此时 request 静默返回 null，不算失败
+    if (res && res.code === 200 && res.data) {
       const list = res.data.list || res.data || []
       if (reset) {
         postList.value = list
@@ -198,6 +194,7 @@ const loadPosts = async (reset = false, silent = false) => {
   } catch (e) {
     console.error('加载帖子失败:', e)
   } finally {
+    requesting.value = false
     if (!silent) loading.value = false
     // 列表高度变化后重新测量页面总高度，App 端下一次滚动才能正确触发触底加载
     if (isApp) setTimeout(measurePageScrollHeight, 200)
@@ -205,7 +202,7 @@ const loadPosts = async (reset = false, silent = false) => {
 }
 
 const switchTag = (tag) => {
-  activeTag.value = tag
+  activeTag.value = tag ?? ''
   loadPosts(true)
 }
 
@@ -264,9 +261,6 @@ const onReposted = () => {
   if (post) post.shares = (post.shares || 0) + 1
 }
 
-// 后端 /api/circle/posts 的 createTime 是秒级时间戳，统一走 common/time 归一后再格式化
-const formatTime = (time) => formatTimeAgo(time, { fallback: 'locale' })
-
 const handleScroll = () => {
   const scrollTop = window.scrollY || document.documentElement.scrollTop
   // H5 侧滚动位置以 window 监听为准，供切 Tab 后恢复（App 侧走 onPageScroll）
@@ -321,7 +315,9 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
-  if (!isApp) window.removeEventListener('scroll', handleScroll)
+  if (!isApp) {
+    window.removeEventListener('scroll', handleScroll)
+  }
 })
 
 // 首次 onShow 跳过（onMounted 已首载）；从详情页返回时静默刷新列表
@@ -339,219 +335,78 @@ onShow(() => {
 </script>
 
 <style scoped>
-.nav-title {
-  flex: 1;
-  font-size: 20px;
-  font-weight: 700;
-  color: #fff;
-}
-
+/* 导航结构由 NavBar 提供，这里只保留「发布」主按钮的样式 */
 .publish-btn {
-  background-color: #fff;
-  color: var(--color-primary);
+  display: grid;
+  /* grid 默认单列会把图标与文字竖排，这里保持横向一排并居中 */
+  grid-auto-flow: column;
+  justify-content: center;
+  align-items: center;
+  gap: var(--space-2xs);
+  /* 主色渐变胶囊 + 白色文字，需覆盖 global.css 里导航胶囊的淡底主色方案 */
+  background: var(--gradient-primary) !important;
+  color: #fff !important;
   border: none;
-  padding: 8px 20px;
-  border-radius: 20px;
-  font-size: 14px;
+  /* 固定 40px 宽：左右留白收到 0，图标与「发布」两字恰好排满 */
+  width: 40px;
+  min-width: 40px !important;
+  padding: 7px 0;
+  /* 与首页「交友」统一的主按钮：渐变胶囊 + 白字 */
+  border-radius: 8px;
+  font-size: var(--font-sm);
+  font-weight: 500;
+  line-height: 1;
   cursor: pointer;
   white-space: nowrap;
+  box-shadow: var(--shadow-primary-btn, 0 4px 10px rgba(102, 126, 234, 0.28));
+  /* 左侧 auto 推到最右，右侧必须为 0 否则会被 uni-button 的默认 auto 拉离右边缘 */
+  margin-left: auto;
+  margin-right: 0;
+  flex-shrink: 0;
+  transition: transform var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard);
+}
+.publish-btn::after {
+  border: none;
 }
 
 .publish-btn:active {
-  transform: scale(0.95);
+  transform: scale(0.97);
+  box-shadow: 0 2px 6px rgba(102, 126, 234, 0.22);
 }
 
-.tag-filter {
-  display: flex;
-  gap: 8px;
-  padding: 12px 20px;
-  background: #fff;
-  overflow-x: auto;
-  white-space: nowrap;
-  -ms-overflow-style: none;
-  scrollbar-width: none;
-  margin-top: 12px;
-}
-
-.tag-filter::-webkit-scrollbar {
-  display: none;
-}
-
-.tag-item {
-  padding: 6px 16px;
-  border-radius: 20px;
-  font-size: 13px;
-  background: #f0f0f0;
-  color: #666;
-  cursor: pointer;
-  transition: all 0.2s;
+.publish-icon {
+  color: #fff;
   flex-shrink: 0;
 }
 
-.tag-item.active {
-  background: var(--gradient-primary);
-  color: #fff;
-}
-
+/* 内容壳口径（留白 / 模块间距）统一由 global.css 的 .page-content 提供 */
 .post-list {
-  padding: 0;
-  margin-top: 8px;
-}
-
-.post-card {
-  background: #fff;
-  padding: 16px 20px;
-  margin-bottom: 12px;
-  cursor: pointer;
-  transition: background 0.2s;
-  border-radius: 0px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
-}
-
-.post-card:active {
-  background: #fafafa;
-}
-
-.post-header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 12px;
-}
-
-.post-avatar {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  object-fit: cover;
-}
-
-.post-user-info {
   display: flex;
   flex-direction: column;
-  flex: 1;
 }
 
-.post-nickname {
-  font-size: 15px;
-  font-weight: 600;
-  color: #333;
+/* 广场页标签栏：四边留白收紧为 8px（仅作用于本页实例，不改 ChipTabs 通用样式） */
+.page-content .chip-tabs {
+  padding: var(--space-xs);
 }
 
-.post-time {
-  font-size: 12px;
-  color: #999;
-  margin-top: 2px;
+/* 广场页导航栏压缩为 30px（仅作用于本页，其他页面 NavBar 保持原高） */
+.page-nav .nav-bar {
+  height: 30px;
+  min-height: 30px;
+  width: 350px;
 }
 
-.post-tag {
-  font-size: 11px;
-  padding: 2px 8px;
-  border-radius: 10px;
-  background: rgba(102, 126, 234, 0.1);
-  color: var(--color-primary);
-}
-
-.post-content {
-  font-size: 15px;
-  line-height: 1.6;
-  color: #333;
-  margin-bottom: 12px;
-  display: -webkit-box;
-  -webkit-line-clamp: 4;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.post-images {
-  display: flex;
-  gap: 6px;
-  margin-bottom: 12px;
-  flex-wrap: wrap;
-}
-
-.post-image {
-  width: calc(33.33% - 4px);
-  aspect-ratio: 1;
-  object-fit: cover;
-  border-radius: 8px;
-}
-
-.post-image.single {
-  width: 50%;
-  max-width: 240px;
-}
-
-.image-more {
-  position: absolute;
-  bottom: 0;
-  right: 0;
-  background: rgba(0, 0, 0, 0.5);
-  color: #fff;
-  padding: 4px 8px;
-  border-radius: 4px;
-  font-size: 12px;
-}
-
-.post-actions {
-  display: flex;
-  gap: 24px;
-}
-
-.action-item {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 13px;
-  color: #999;
-  cursor: pointer;
-}
-
-/* 转发卡片 */
-.repost-card {
-  margin: 8px 0 12px;
-  padding: 12px;
-  background: #f8f9fa;
-  border-radius: 8px;
-  border-left: 3px solid #667eea;
-  cursor: pointer;
-}
-
-.repost-card:active {
-  background: #e9ecef;
-}
-
-.repost-header {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 6px;
-}
-
-.repost-icon {
-  font-size: 13px;
-}
-
-.repost-nickname {
-  font-size: 12px;
-  color: #667eea;
-  font-weight: 500;
-}
-
-.repost-content {
-  font-size: 13px;
-  color: #666;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.loading-more,
-.no-more {
+.list-footer {
+  padding: var(--space-md) 0 var(--space-xs);
   text-align: center;
-  padding: 16px;
-  color: #999;
-  font-size: 13px;
 }
+
+.footer-text {
+  font-size: var(--font-sm);
+  color: var(--text-muted);
+}
+
+/* 桌面端跟随首页新基准：内容通栏，横向留白归零（由 .page-content 统一下发） */
 </style>

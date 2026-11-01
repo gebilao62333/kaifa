@@ -86,6 +86,16 @@
             <label>拒绝原因</label>
             <textarea v-model="rejectReason" placeholder="请输入拒绝原因（可选）" rows="3"></textarea>
           </div>
+          <label class="force-refund">
+            <input type="checkbox" v-model="rejectForceRefund" />
+            <span>
+              该单确认已扣款，强制退款
+              <em>（账本上线前的旧单没有扣款流水，系统默认拦截以防多退；勾选前请先核对用户余额流水）</em>
+            </span>
+          </label>
+          <p class="force-refund-hint" v-if="rejectBlocked">
+            服务端提示：该单缺少扣款流水。若确认当初确实扣过款，请勾选上方选项后再次提交。
+          </p>
         </div>
         <div class="detail-footer">
           <button class="btn-cancel" @click="showReject = false">取消</button>
@@ -101,6 +111,7 @@ import { ref, onMounted } from 'vue'
 import adminService from '../../services/adminService'
 import { useAdminApi } from '../../composables/useAdminApi'
 import { useToast } from '../../composables/useToast'
+import { askConfirm } from '../../composables/useConfirm'
 const { page, pageSize, total, totalPages, filterStatus, formatTime } = useAdminApi()
 const toast = useToast()
 const list = ref([])
@@ -137,7 +148,7 @@ const viewDetail = async (w) => {
   }
 }
 const approve = async (w) => {
-  if (!confirm('确定通过该提现申请？')) return
+  if (!(await askConfirm('确定通过该提现申请？'))) return
   try {
     await adminService.approveWithdraw(w.id)
     toast.success('提现申请已通过')
@@ -147,14 +158,32 @@ const approve = async (w) => {
 const showReject = ref(false)
 const rejectItem = ref({})
 const rejectReason = ref('')
-const openReject = (w) => { rejectItem.value = w; rejectReason.value = ''; showReject.value = true }
+// T-3：无扣款流水的旧口径单需要管理员显式勾选才能退款，默认关闭
+const rejectForceRefund = ref(false)
+const rejectBlocked = ref(false)
+const openReject = (w) => {
+  rejectItem.value = w
+  rejectReason.value = ''
+  rejectForceRefund.value = false
+  rejectBlocked.value = false
+  showReject.value = true
+}
 const doReject = async () => {
   try {
-    await adminService.rejectWithdraw(rejectItem.value.id, rejectReason.value || '')
+    await adminService.rejectWithdraw(rejectItem.value.id, rejectReason.value || '', rejectForceRefund.value)
     toast.success('提现申请已拒绝')
     showReject.value = false
     loadList()
-  } catch (e) { toast.error('操作失败: ' + (e.message || '网络错误')) }
+  } catch (e) {
+    const message = e.message || '网络错误'
+    // 服务端的 T-3 拦截文案较长，直接展示并引导勾选强制退款，避免被「操作失败:」前缀淹没
+    if (message.includes('扣款流水')) {
+      rejectBlocked.value = true
+      toast.error(message)
+      return
+    }
+    toast.error('操作失败: ' + message)
+  }
 }
 onMounted(loadList)
 </script>
@@ -174,6 +203,10 @@ onMounted(loadList)
 .btn-sm.warn { color: #fa8c16; border-color: #fa8c16; }
 .pagination { display: flex; align-items: center; gap: 12px; justify-content: center; padding: 16px; font-size: 13px; color: #666; }
 .pagination button { padding: 6px 12px; border: 1px solid #d9d9d9; border-radius: 4px; background: #fff; cursor: pointer; }
+.force-refund { display: flex; gap: 8px; align-items: flex-start; margin-top: 12px; padding: 10px 12px; background: #fff7e6; border: 1px solid #ffe0a3; border-radius: 6px; font-size: 13px; color: #874d00; cursor: pointer; }
+.force-refund input { margin-top: 2px; }
+.force-refund em { display: block; margin-top: 4px; font-style: normal; font-size: 12px; color: #ad6800; line-height: 1.5; }
+.force-refund-hint { margin-top: 8px; font-size: 12px; color: #ff4d4f; line-height: 1.5; }
 .pagination button:disabled { opacity: 0.5; cursor: not-allowed; }
 .loading-wrap { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 60px; color: #999; gap: 12px; }
 .spinner { width: 32px; height: 32px; border: 3px solid #f0f0f0; border-top-color: #1890ff; border-radius: 50%; animation: spin 0.8s linear infinite; }

@@ -1,51 +1,55 @@
 <template>
   <PageLayout>
     <template #nav>
-      <text class="back-btn" @click="goBack">←</text>
-      <text class="nav-title">支出明细</text>
-      <text class="total expense">今日 -{{ formatAmount(todayExpense) }} 金币</text>
+      <NavBar title="支出明细">
+        <template #right>
+          <text class="total">今日 -{{ formatAmount(todayExpense) }} 金币</text>
+        </template>
+      </NavBar>
     </template>
 
-  <view class="summary-card">
-    <view class="summary-item">
-      <text class="summary-label">支出总额</text>
-      <text class="summary-value expense">-{{ formatAmount(totalExpense) }} 金币</text>
-    </view>
-      <view class="summary-divider"></view>
-      <view class="summary-item">
-        <text class="summary-label">支出笔数</text>
-        <text class="summary-value">{{ totalCount }} 笔</text>
-      </view>
-    </view>
+    <view class="content">
+      <SummaryCard :items="summaryItems" />
 
-    <view class="records-list">
-      <view class="record-card" v-for="item in records" :key="item.id">
-        <view class="record-icon-wrap" :style="{ background: item.bgColor }">
-          <text class="record-icon">{{ item.icon }}</text>
+      <StateBlock
+        v-if="loading && records.length === 0"
+        state="loading"
+        loading-text="加载支出明细..."
+      />
+
+      <template v-else>
+        <view v-if="records.length > 0" class="records-list">
+          <RecordCard
+            v-for="item in records"
+            :key="item.id"
+            :icon="item.icon"
+            :icon-bg="item.bgColor"
+            :title="item.title"
+            :desc="item.desc"
+            :time="item.time"
+          >
+            <text class="record-amount expense">-{{ formatAmount(item.amount) }} 金币</text>
+          </RecordCard>
         </view>
-        <view class="record-info">
-          <text class="record-title">{{ item.title }}</text>
-          <text class="record-desc">{{ item.desc }}</text>
-          <text class="record-time">{{ item.time }}</text>
-        </view>
-        <text class="record-amount expense">-{{ formatAmount(item.amount) }} 金币</text>
-      </view>
+
+        <StateBlock v-else state="empty" empty-icon="banknote" empty-text="暂无支出记录" />
+
+        <LoadMoreRow v-if="records.length > 0" :state="loadState" @load-more="loadMore" />
+      </template>
     </view>
-
-    <EmptyState v-if="records.length === 0 && !loading" icon="💸" text="暂无支出记录" />
-
-    <view class="load-more" v-if="loadingMore">加载中...</view>
-    <view class="load-more" v-else-if="hasMore" @click="loadMore">加载更多</view>
-    <view class="load-more no-more" v-else-if="records.length > 0">没有更多了</view>
   </PageLayout>
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { onReachBottom, onShow } from '@dcloudio/uni-app'
 import { useRouter } from '@/common/route'
 import PageLayout from '../components/PageLayout.vue'
-import EmptyState from '../components/EmptyState.vue'
+import NavBar from '../components/ui/NavBar.vue'
+import SummaryCard from '../components/ui/SummaryCard.vue'
+import RecordCard from '../components/ui/RecordCard.vue'
+import LoadMoreRow from '../components/ui/LoadMoreRow.vue'
+import StateBlock from '../components/ui/StateBlock.vue'
 import walletService from '../services/walletService'
 import { isLoggedIn } from '@/common/common'
 import { toast } from '../composables/useToast'
@@ -64,9 +68,17 @@ const hasMore = ref(false)
 const loading = ref(false)
 const loadingMore = ref(false)
 
-const formatAmount = (val) => {
-  return Number(val || 0).toFixed(2)
-}
+const formatAmount = (val) => Number(val || 0).toFixed(2)
+
+const summaryItems = computed(() => [
+  { label: '支出总额', value: `-${formatAmount(totalExpense.value)} 金币`, tone: 'expense' },
+  { label: '支出笔数', value: `${totalCount.value} 笔`, tone: '' }
+])
+
+const loadState = computed(() => {
+  if (loadingMore.value) return 'loading'
+  return hasMore.value ? 'more' : 'done'
+})
 
 const loadPage = async (reset = false) => {
   const targetPage = reset ? 1 : currentPage.value
@@ -130,146 +142,50 @@ onShow(() => {
 onReachBottom(() => {
   loadMore()
 })
-
-const goBack = () => {
-  router.back()
-}
 </script>
 
 <style scoped>
-.back-btn {
-  font-size: 24px;
-  color: #fff;
-  cursor: pointer;
-}
-
-.nav-title {
-  flex: 1;
-  text-align: center;
-  font-size: 18px;
-  font-weight: bold;
-  color: white;
-}
-
-.total.expense {
-  color: #ef4444;
-  font-weight: 600;
-  font-size: 15px;
-}
-
-.summary-card {
+.content {
   display: flex;
-  align-items: center;
-  background: #fff;
-  margin: 12px 0 0;
-  padding: 20px;
-  border-radius: 0px;
-  box-shadow: 0 2px 12px rgba(0,0,0,0.04);
-}
-
-.summary-item {
-  flex: 1;
-  text-align: center;
-}
-
-.summary-label {
-  font-size: 12px;
-  color: #999;
-  display: block;
-  margin-bottom: 6px;
-}
-
-.summary-value {
-  font-size: 22px;
-  font-weight: 700;
-  color: #333;
-}
-
-.summary-value.expense {
-  color: #ef4444;
-}
-
-.summary-divider {
-  width: 1px;
-  height: 40px;
-  background: #f0f0f0;
-  margin: 0 16px;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--page-gutter) 0;
 }
 
 .records-list {
-  padding: 0 12px;
-}
-
-.record-card {
   display: flex;
-  align-items: center;
-  background: #fff;
-  border-radius: 0px;
-  padding: 16px 20px;
-  margin: 12px 20px 0;
-  box-shadow: 0 2px 12px rgba(0,0,0,0.04);
-}
-
-.record-icon-wrap {
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-right: 14px;
-  flex-shrink: 0;
-}
-
-.record-icon {
-  font-size: 22px;
-}
-
-.record-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.record-title {
-  font-size: 15px;
-  font-weight: 600;
-  color: #333;
-  display: block;
-  margin-bottom: 2px;
-}
-
-.record-desc {
-  font-size: 12px;
-  color: #999;
-  display: block;
-  margin-bottom: 2px;
-}
-
-.record-time {
-  font-size: 11px;
-  color: #ccc;
+  flex-direction: column;
+  gap: var(--space-sm);
 }
 
 .record-amount {
-  font-size: 18px;
+  font-size: var(--font-xl);
   font-weight: 700;
-  flex-shrink: 0;
-  margin-left: 12px;
+  flex: none;
+  white-space: nowrap;
 }
 
 .record-amount.expense {
-  color: #ef4444;
-}
-.load-more {
-  text-align: center;
-  padding: 16px;
-  color: var(--color-primary);
-  font-size: 14px;
-  cursor: pointer;
+  color: var(--color-danger);
 }
 
-.load-more.no-more {
-  color: #ccc;
-  cursor: default;
+.total {
+  font-size: var(--font-sm);
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+/* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+@media (min-width: 768px) {
+  .content {
+    padding: var(--space-sm) 0 0;
+  }
+}
+
+/* 320 窄屏：导航右侧「今日 -xx 金币」会与居中标题叠在一起，窄屏隐藏 */
+@media (max-width: 359px) {
+  .total {
+    display: none;
+  }
 }
 </style>

@@ -1,9 +1,7 @@
 <template>
   <PageLayout>
     <template #nav>
-      <text class="back-btn" @click="goBack">←</text>
-      <text class="nav-title">虚拟人</text>
-      <text class="placeholder"></text>
+      <NavBar title="虚拟人" />
     </template>
 
     <view class="search-bar">
@@ -22,7 +20,7 @@
         :class="['tab-item', { active: activeTab === tab.key }]"
         @click="switchTab(tab.key)"
       >
-        <text class="tab-icon">{{ tab.icon }}</text>
+        <AppIcon class="tab-icon" :name="tab.icon" :size="20" />
         <text class="tab-label">{{ tab.label }}</text>
       </view>
     </view>
@@ -35,38 +33,45 @@
         @click="startChat(user)"
       >
         <view class="avatar-wrap">
-          <image mode="aspectFill" class="avatar" :src="user.avatar || defaultAvatar" alt="" />
-          <view class="online-dot" :class="{ online: user.online_status === 1 }"></view>
+          <SafeImage mode="aspectFill" class="avatar" :src="user.avatar || defaultAvatar" :fallback="user.name || '虚拟人'" lazy />
+          <view class="online-dot" v-if="user.online_status === 1"></view>
         </view>
         <view class="user-info">
           <view class="name-row">
             <text class="nickname">{{ user.name }}</text>
-            <text class="gender-tag" v-if="user.gender">{{ genderText(user.gender) }}</text>
-            <text class="age-tag" v-if="user.age">{{ user.age }}岁</text>
+            <text
+              v-if="user.gender === 1 || user.gender === 2"
+              class="gender-tag"
+              :class="user.gender === 1 ? 'male' : 'female'"
+            >
+              <AppIcon :name="user.gender === 1 ? 'mars' : 'venus'" :size="12" />
+            </text>
             <text class="recommend-tag" v-if="user.is_recommend === 1">推荐</text>
           </view>
-          <view class="region-row" v-if="user.region">
-            <text class="region-text">📍 {{ user.region }}</text>
+          <view class="tags-row">
+            <text class="tag" v-if="user.age">{{ user.age }}岁</text>
+            <text class="tag" v-if="user.region">{{ user.region }}</text>
+          </view>
+          <view class="meta-row">
+            <text class="status-text" :class="{ online: user.online_status === 1 }">
+              {{ user.online_status === 1 ? '在线' : '离线' }}
+            </text>
             <text class="price-text" v-if="user.price_per_hour">¥{{ user.price_per_hour }}/小时</text>
           </view>
-          <view class="desc-row" v-if="user.intro">
-            <text class="desc-text">{{ user.intro }}</text>
-          </view>
         </view>
-        <view class="action-btn">
-          <text class="chat-icon">💬</text>
-        </view>
+        <button class="chat-btn" @click.stop="startChat(user)">聊天</button>
       </view>
 
-      <view class="loading-state" v-if="loading">
-        <view class="loading-text">加载中...</view>
-      </view>
+      <StateBlock v-if="loading" state="loading" loading-text="加载中..." />
 
-      <view class="empty-state" v-if="!loading && filteredUsers.length === 0">
-        <view class="empty-icon">🤖</view>
-        <view class="empty-text">暂无虚拟人</view>
-        <view class="empty-hint">稍后再来看看吧</view>
-      </view>
+      <StateBlock
+        v-if="!loading && filteredUsers.length === 0"
+        state="empty"
+        empty-icon="bot"
+        empty-text="暂无虚拟人"
+        empty-hint="稍后再来看看吧"
+        fill
+      />
     </view>
   </PageLayout>
 </template>
@@ -78,6 +83,10 @@ import { useRouter } from '@/common/route'
 import { virtualUserService } from '../services/virtualUserService'
 import { genAvatar } from '../utils/placeholder'
 import PageLayout from '../components/PageLayout.vue'
+import NavBar from '../components/ui/NavBar.vue'
+import StateBlock from '../components/ui/StateBlock.vue'
+import AppIcon from '@/components/AppIcon.vue'
+import SafeImage from '@/components/SafeImage.vue'
 
 const router = useRouter()
 const activeTab = ref('all')
@@ -87,15 +96,10 @@ const allUsers = ref([])
 const defaultAvatar = genAvatar('default')
 
 const categoryTabs = [
-  { key: 'all', label: '全部', icon: '🤖' },
-  { key: 'online', label: '在线', icon: '🟢' },
-  { key: 'recommend', label: '推荐', icon: '⭐' }
+  { key: 'all', label: '全部', icon: 'users' },
+  { key: 'online', label: '在线', icon: 'status-dot' },
+  { key: 'recommend', label: '推荐', icon: 'star-filled' }
 ]
-
-const genderText = (gender) => {
-  const genderMap = { 0: '保密', 1: '男', 2: '女' }
-  return genderMap[gender] || '保密'
-}
 
 const filteredUsers = computed(() => {
   let users = allUsers.value
@@ -143,10 +147,6 @@ const handleSearch = () => {
   // Search is handled by computed property
 }
 
-const goBack = () => {
-  router.back()
-}
-
 const startChat = (user) => {
   router.push(`/ai-chat/${user.id}`)
 }
@@ -172,36 +172,19 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.back-btn {
-  font-size: 20px;
-  cursor: pointer;
-  color: white;
-}
-
-.nav-title {
-  flex: 1;
-  text-align: center;
-  font-size: 17px;
-  font-weight: 500;
-  color: white;
-}
-
-.placeholder {
-  width: 40px;
-}
-
 .search-bar {
-  padding: 12px 16px;
-  background: #fff;
+  padding: var(--space-sm);
+  background: var(--surface, #fff);
 }
 
 .search-input {
   width: 100%;
-  height: 36px;
-  padding: 0 12px;
-  border: 1px solid #ddd;
-  border-radius: 18px;
-  font-size: 14px;
+  /* 输入框热区 44px：低于 44px 时手指点中边缘会落到空白区 */
+  height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 22px;
+  font-size: var(--font-base);
   outline: none;
   box-sizing: border-box;
 }
@@ -212,129 +195,164 @@ onMounted(() => {
 
 .category-tabs {
   display: flex;
-  padding: 8px 12px;
-  background: #fff;
-  gap: 8px;
+  background: var(--surface, #fff);
+  padding: 8px 12px 0;
   overflow-x: auto;
+  overflow-y: hidden;
+  gap: 8px;
+  height: 70px;
 }
 
 .tab-item {
+  flex-shrink: 0;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  padding: 6px 12px;
-  border-radius: 16px;
-  background: #f0f0f0;
-  font-size: 13px;
-  white-space: nowrap;
+  gap: 4px;
+  padding: 8px 16px 12px;
   cursor: pointer;
+  border-bottom: 3px solid transparent;
   transition: all 0.2s;
 }
 
 .tab-item.active {
-  background: #007aff;
-  color: #fff;
+  border-bottom-color: var(--color-primary);
 }
 
-.tab-icon {
-  margin-right: 4px;
+.tab-item.active .tab-label {
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
+.tab-label {
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
 }
 
 .user-list {
-  background: #fff;
-  margin-top: 8px;
+  padding: var(--page-gutter);
 }
 
 .user-item {
   display: flex;
   align-items: center;
-  padding: 12px 16px;
-  border-bottom: 1px solid #f0f0f0;
+  padding: var(--space-md);
+  background: var(--card-bg, #fff);
+  border: var(--card-border, 1px solid var(--border));
+  border-radius: 12px;
+  margin-bottom: 12px;
   cursor: pointer;
+  transition: all 0.2s;
 }
 
-.user-item.no-border {
-  border-bottom: none;
+.user-item:active {
+  transform: scale(0.97);
+  background: var(--surface-sunken, #f9f9f9);
 }
 
 .avatar-wrap {
   position: relative;
-  margin-right: 12px;
+  flex-shrink: 0;
+  margin-right: 14px;
 }
 
 .avatar {
-  width: 50px;
-  height: 50px;
-  border-radius: 50%;
+  width: 54px;
+  height: 54px;
+  border-radius: 12px;
   object-fit: cover;
 }
 
 .online-dot {
   position: absolute;
-  bottom: 2px;
-  right: 2px;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: #ccc;
-  border: 2px solid #fff;
-}
-
-.online-dot.online {
+  bottom: 1px;
+  right: 1px;
+  width: 12px;
+  height: 12px;
   background: #4cd964;
+  border-radius: 50%;
+  border: 2px solid white;
 }
 
 .user-info {
   flex: 1;
-  overflow: hidden;
+  min-width: 0;
 }
 
 .name-row {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-bottom: 4px;
+  margin-bottom: 6px;
 }
 
 .nickname {
-  font-size: 15px;
-  font-weight: 500;
-  color: #333;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .gender-tag {
-  font-size: 10px;
-  padding: 2px 6px;
+  font-size: 12px;
+  padding: 1px 5px;
   border-radius: 4px;
-  background: #e3f2fd;
-  color: #2196f3;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
 }
 
-.age-tag {
-  font-size: 10px;
-  padding: 2px 6px;
-  border-radius: 4px;
-  background: #f0f0f0;
-  color: #666;
+.gender-tag.male {
+  background: rgba(102, 126, 234, 0.15);
+  color: var(--color-primary);
+}
+
+.gender-tag.female {
+  background: rgba(245, 87, 108, 0.15);
+  color: #f5576c;
 }
 
 .recommend-tag {
-  font-size: 10px;
-  padding: 2px 6px;
+  font-size: 12px;
+  color: var(--color-warning);
+  background: rgba(245, 158, 11, 0.12);
+  padding: 1px 6px;
   border-radius: 4px;
-  background: #fff3e0;
-  color: #ff9800;
+  font-weight: 600;
 }
 
-.region-row {
+.tags-row {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 4px;
+  flex-wrap: wrap;
+}
+
+.tag {
+  font-size: 12px;
+  color: var(--color-primary);
+  background: var(--bg-primary-soft);
+  padding: 2px 8px;
+  border-radius: 10px;
+}
+
+.meta-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 4px;
+  gap: 10px;
 }
 
-.region-text {
+.status-text {
   font-size: 12px;
-  color: #666;
+  color: var(--text-secondary);
+}
+
+.status-text.online {
+  color: #4cd964;
 }
 
 .price-text {
@@ -343,24 +361,27 @@ onMounted(() => {
   font-weight: 500;
 }
 
-.desc-row {
-  overflow: hidden;
+.chat-btn {
+  /* 胶囊统一缩小 20%（视觉与占位同步） */
+  zoom: var(--ui-scale);
+  flex-shrink: 0;
+  width: 64px;
+  /* 主操作热区 44px */
+  height: 44px;
+  background: var(--gradient-primary);
+  border: none;
+  border-radius: 22px;
+  color: white;
+  font-size: var(--font-base);
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s;
+  margin-left: 10px;
+  touch-action: manipulation;
 }
 
-.desc-text {
-  font-size: 12px;
-  color: #999;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.action-btn {
-  margin-left: 12px;
-}
-
-.chat-icon {
-  font-size: 24px;
+.chat-btn:active {
+  transform: scale(0.97);
 }
 
 .loading-state,
@@ -372,17 +393,58 @@ onMounted(() => {
 .loading-text,
 .empty-text {
   font-size: 14px;
-  color: #999;
+  color: var(--text-muted);
 }
 
 .empty-icon {
-  font-size: 48px;
   margin-bottom: 12px;
+  color: var(--text-muted);
 }
 
 .empty-hint {
   font-size: 12px;
   color: #bbb;
   margin-top: 8px;
+}
+
+/* 桌面端内容向内收，避免贴容器边缘 */
+@media (min-width: 768px) {
+  .search-bar {
+    padding: 12px 8px;
+  }
+
+  .category-tabs {
+    padding: 8px 8px 0;
+  }
+
+  .user-list {
+    padding: 12px 0;
+  }
+
+  .user-item {
+    padding: var(--space-md);
+  }
+}
+
+/* 移动端动作按钮统一 13px */
+@media (max-width: 767px) {
+  .chat-btn {
+    font-size: var(--font-sm);
+  }
+}
+
+/* 320 窄屏：虚拟人昵称较长时改两行完整展示，避免「测试虚拟用户2」被截断 */
+@media (max-width: 359px) {
+  .nickname {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    font-size: 14px;
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    line-height: 1.3;
+  }
 }
 </style>

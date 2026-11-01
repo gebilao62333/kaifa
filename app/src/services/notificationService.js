@@ -101,7 +101,7 @@ export const notificationService = {
     return this.add({
       type: NOTIFICATION_TYPES.RESERVE,
       title: '预约通知',
-      content: `${reserveInfo.companionName || '陪玩师'}的预约${statusText[reserveInfo.status] || '已更新'}`,
+      content: `${reserveInfo.companionName || '搭子'}的预约${statusText[reserveInfo.status] || '已更新'}`,
       reserveId: reserveInfo.reserveId
     })
   },

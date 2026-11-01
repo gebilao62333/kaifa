@@ -130,6 +130,30 @@ const getPriorityUserIds = async (userIds = []) => {
   }
 };
 
+// 批量判断「对他人是否可见在线」：showOnline 开启且未开启隐身/隐藏在线。
+// 列表场景与在线状态计算共用，一次读回 UserPref，避免逐用户查询。
+const getOnlineVisibilityForUsers = async (userIds = []) => {
+  const ids = [...new Set((Array.isArray(userIds) ? userIds : []).map(Number).filter((id) => Number.isSafeInteger(id) && id > 0))];
+  const result = {};
+  ids.forEach((id) => { result[id] = true; });
+  if (ids.length === 0) return result;
+  try {
+    const rows = await UserPref.findAll({
+      where: { user_id: { [Op.in]: ids } },
+      attributes: ['user_id', 'data']
+    });
+    for (const row of rows || []) {
+      const data = parsePrefData(row);
+      const privacy = normalizePrivacy(data.privacy);
+      const stealth = normalizeStealth(data.stealthSettings);
+      result[row.user_id] = privacy.showOnline && !stealth.stealth && !stealth.hideOnline;
+    }
+  } catch (error) {
+    logger.warn('[隐私] 批量读取在线可见性失败，按公开处理:', error.message);
+  }
+  return result;
+};
+
 module.exports = {
   PRIVACY_DEFAULTS,
   STEALTH_DEFAULTS,
@@ -138,5 +162,6 @@ module.exports = {
   normalizeStealth,
   getPrivacyPrefs,
   getPrivacyPrefsForUsers,
+  getOnlineVisibilityForUsers,
   getStealthSettings
 };

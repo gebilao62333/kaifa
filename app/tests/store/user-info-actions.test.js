@@ -74,10 +74,7 @@ describe('User Store - actions', () => {
     store.setUserInfo({
       userId: 9,
       nickname: '昵称',
-      lv: 3,
-      vip_lv: 2,
       money: '12.5',
-      score: '7',
       fans_num: 5,
       follow_num: 4,
       like_num: 3,
@@ -89,10 +86,7 @@ describe('User Store - actions', () => {
     expect(store.profile).toMatchObject({
       userId: 9,
       nickName: '昵称',
-      level: 3,
-      vipLevel: 2,
       balance: 12.5,
-      score: 7,
       fansCount: 5,
       followCount: 4,
       likeCount: 3,
@@ -131,11 +125,8 @@ describe('User Store - actions', () => {
     expect(store.userId).toBe(0)
     expect(store.nickName).toBe('')
     expect(store.avatar).toBeTruthy()
-    expect(store.level).toBe(0)
     expect(store.vip).toBe(0)
-    expect(store.vipLevel).toBe(0)
     expect(store.balance).toBe(0)
-    expect(store.score).toBe(0)
     expect(store.gender).toBe('unknown')
     expect(store.region).toBe('')
     expect(store.signature).toBe('')
@@ -145,12 +136,11 @@ describe('User Store - actions', () => {
 
   it('getters 反映 profile 数据', () => {
     store.token = 't'
-    store.setUserInfo({ userId: 3, vip: 1, balance: '5', score: '6', fans_num: 2, follow_num: 1, like_num: 4 })
+    store.setUserInfo({ userId: 3, vip: 1, vipExpireTime: Math.floor(Date.now() / 1000) + 3600, balance: '5', fans_num: 2, follow_num: 1, like_num: 4 })
     store.setConfigInfo({ isHomeSearchOpen: 1 })
     expect(store.isLogin).toBe(true)
     expect(store.isVip).toBe(true)
     expect(store.balance).toBe(5)
-    expect(store.score).toBe(6)
     expect(store.fansCount).toBe(2)
     expect(store.followCount).toBe(1)
     expect(store.likeCount).toBe(4)
@@ -348,11 +338,6 @@ describe('User Store - actions', () => {
     expect(store.profile.balance).toBe(0)
   })
 
-  it('setScore 在无 profile 时创建对象', () => {
-    store.setScore('8')
-    expect(store.profile.score).toBe(8)
-  })
-
   it('setConfigInfo 与 setStatusBarHeight', () => {
     store.setConfigInfo({ a: 1 })
     expect(store.configInfo).toEqual({ a: 1 })
@@ -415,12 +400,11 @@ describe('User Store - actions', () => {
     expect(store.token).toBe('valid')
   })
 
-  it('initFromStorage 修正脏 balance/score', () => {
+  it('initFromStorage 修正脏 balance', () => {
     localStorage.setItem('token', 'valid')
-    store.profile = { balance: { bad: 1 }, score: 'abc' }
+    store.profile = { balance: { bad: 1 } }
     store.initFromStorage()
     expect(store.profile.balance).toBe(0)
-    expect(store.profile.score).toBe(0)
   })
 
   it('initFromStorage 对 undefined/null 字符串做清理', () => {

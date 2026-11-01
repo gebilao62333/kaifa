@@ -1,10 +1,15 @@
 <template>
   <view class="login-page">
+    <!-- 右上角关闭：有上一页就返回，直接打开/冷启动时回首页（游客可浏览首页） -->
+    <view class="login-close" hover-class="login-close--hover" role="button" aria-label="关闭登录页" @click="handleClose">
+      <AppIcon name="x" :size="20" class="login-close-icon" />
+    </view>
+
     <view class="login-container">
       <view class="login-header">
-        <view class="logo">🎮</view>
+        <view class="logo"><AppIcon name="gamepad" :size="60" /></view>
         <view class="title">eu搭子</view>
-        <view class="subtitle">连接游戏玩家与陪玩师</view>
+        <view class="subtitle">连接游戏玩家与搭子</view>
       </view>
 
       <view class="login-tabs">
@@ -13,57 +18,43 @@
       </view>
 
       <view v-show="loginMode === 'password'" class="login-form">
-        <view class="form-group">
-          <label class="form-label">手机号</label>
-          <input 
-            v-model="phone" 
-            type="tel" 
-            class="form-input" 
-            placeholder="请输入手机号"
-          />
-        </view>
+        <FormField label="手机号">
+          <input v-model="phone" type="tel" class="form-input" placeholder="请输入手机号" />
+        </FormField>
 
-        <view class="form-group">
-          <label class="form-label">密码</label>
-          <input 
-            v-model="password" 
-            type="password" 
-            class="form-input" 
-            placeholder="请输入密码"
-          />
-        </view>
+        <FormField label="密码">
+          <input v-model="password" type="password" class="form-input" placeholder="请输入密码" />
+        </FormField>
 
         <button type="button" @click="handleLogin" class="login-btn" :disabled="isLoading || retryCooldown > 0">
-          {{ retryCooldown > 0 ? retryCooldown + 's 后可重试' : (isLoading ? '登录中...' : '登 录') }}
+          {{ retryCooldown > 0 ? retryCooldown + 's 后可重试' : (isLoading ? '登录中…' : '登 录') }}
         </button>
       </view>
 
       <view v-show="loginMode === 'code'" class="login-form">
-        <view class="form-group">
-          <label class="form-label">手机号</label>
+        <FormField label="手机号">
           <input v-model="codePhone" type="tel" class="form-input" placeholder="请输入手机号" />
-        </view>
+        </FormField>
 
-        <view class="form-group">
-          <label class="form-label">验证码</label>
+        <FormField label="验证码">
           <view class="code-row">
             <input v-model="codeValue" type="text" class="form-input" placeholder="请输入验证码" />
             <button type="button" class="code-btn" :disabled="loginCodeSending" @click="sendLoginCode">
               {{ loginCodeSending ? loginCountdown + 's' : '获取验证码' }}
             </button>
           </view>
-        </view>
+        </FormField>
 
         <button type="button" @click="handleCodeLogin" class="login-btn" :disabled="isLoading">
-          {{ isLoading ? '登录中...' : '登 录' }}
+          {{ isLoading ? '登录中…' : '登 录' }}
         </button>
       </view>
 
-      <view class="third-login">
+      <view v-if="showThirdLogin" class="third-login">
         <view class="third-divider"><text>其他登录方式</text></view>
         <view class="third-btns">
-          <button type="button" class="third-btn wechat" :disabled="isLoading" @click="handleThirdLogin('wechat')">微信登录</button>
-          <button type="button" class="third-btn qq" :disabled="isLoading" @click="handleThirdLogin('qq')">QQ 登录</button>
+          <button v-if="wechatLoginEnabled" type="button" class="third-btn wechat" :disabled="isLoading" @click="handleThirdLogin('wechat')">微信登录</button>
+          <button v-if="qqLoginEnabled" type="button" class="third-btn qq" :disabled="isLoading" @click="handleThirdLogin('qq')">QQ 登录</button>
         </view>
       </view>
 
@@ -73,75 +64,54 @@
       </view>
     </view>
 
-    <Teleport to="body">
-      <transition name="modal">
-        <view v-if="showRegister" class="modal-overlay" @click.self="showRegister = false">
-          <view class="modal-box">
-            <view class="modal-header">
-              <text class="modal-title">注册账号</text>
-              <text class="modal-close" @click="showRegister = false">✕</text>
-            </view>
-            <view class="modal-body">
-              <view class="form-group">
-                <label class="form-label">手机号</label>
-                <input v-model="regPhone" type="text" class="form-input" placeholder="请输入手机号" />
-              </view>
-              <view class="form-group">
-                <label class="form-label">验证码</label>
-                <view class="code-row">
-                  <input v-model="regCode" type="text" class="form-input" placeholder="请输入验证码" />
-                  <button class="code-btn" :disabled="codeSending" @click="sendCode">{{ codeCountdown > 0 ? codeCountdown + 's' : (codeSending ? '发送中' : '获取验证码') }}</button>
-                </view>
-              </view>
-              <view class="form-group">
-                <label class="form-label">设置密码</label>
-                <input v-model="regPwd" type="password" class="form-input" placeholder="请设置6-16位密码" />
-              </view>
-              <button class="submit-btn" @click="handleRegister">注册</button>
-            </view>
-          </view>
+    <CenterModal v-model="showRegister" title="注册账号">
+      <FormField label="手机号">
+        <input v-model="regPhone" type="text" class="form-input" placeholder="请输入手机号" />
+      </FormField>
+      <FormField label="验证码">
+        <view class="code-row">
+          <input v-model="regCode" type="text" class="form-input" placeholder="请输入验证码" />
+          <button class="code-btn" :disabled="codeSending" @click="sendCode">{{ codeCountdown > 0 ? codeCountdown + 's' : (codeSending ? '发送中…' : '获取验证码') }}</button>
         </view>
-      </transition>
+      </FormField>
+      <FormField label="设置密码">
+        <input v-model="regPwd" type="password" class="form-input" placeholder="请输入密码（6-16位）" />
+      </FormField>
+      <FormField label="邀请码" hint="邀请码必填，共8位">
+        <input v-model="regInviteCode" type="text" class="form-input" placeholder="请输入邀请码" maxlength="8" />
+      </FormField>
+      <button class="submit-btn" @click="handleRegister">注册</button>
+    </CenterModal>
 
-      <transition name="modal">
-        <view v-if="showForgot" class="modal-overlay" @click.self="showForgot = false">
-          <view class="modal-box">
-            <view class="modal-header">
-              <text class="modal-title">找回密码</text>
-              <text class="modal-close" @click="showForgot = false">✕</text>
-            </view>
-            <view class="modal-body">
-              <view class="form-group">
-                <label class="form-label">手机号</label>
-                <input v-model="forgotPhone" type="text" class="form-input" placeholder="请输入注册手机号" />
-              </view>
-              <view class="form-group">
-                <label class="form-label">验证码</label>
-                <view class="code-row">
-                  <input v-model="forgotCode" type="text" class="form-input" placeholder="请输入验证码" />
-                  <button class="code-btn" :disabled="codeSending" @click="sendCode">{{ codeCountdown > 0 ? codeCountdown + 's' : (codeSending ? '发送中' : '获取验证码') }}</button>
-                </view>
-              </view>
-              <view class="form-group">
-                <label class="form-label">新密码</label>
-                <input v-model="forgotPwd" type="password" class="form-input" placeholder="请设置新密码" />
-              </view>
-              <button class="submit-btn" @click="handleResetPwd">重置密码</button>
-            </view>
-          </view>
+    <CenterModal v-model="showForgot" title="找回密码">
+      <FormField label="手机号">
+        <input v-model="forgotPhone" type="text" class="form-input" placeholder="请输入注册手机号" />
+      </FormField>
+      <FormField label="验证码">
+        <view class="code-row">
+          <input v-model="forgotCode" type="text" class="form-input" placeholder="请输入验证码" />
+          <button class="code-btn" :disabled="codeSending" @click="sendCode">{{ codeCountdown > 0 ? codeCountdown + 's' : (codeSending ? '发送中…' : '获取验证码') }}</button>
         </view>
-      </transition>
-    </Teleport>
+      </FormField>
+      <FormField label="新密码">
+        <input v-model="forgotPwd" type="password" class="form-input" placeholder="请输入新密码（6-16位）" />
+      </FormField>
+      <button class="submit-btn" @click="handleResetPwd">重置密码</button>
+    </CenterModal>
   </view>
 </template>
 
 <script setup>
-import { ref, nextTick, onMounted } from 'vue'
+import { ref, computed, nextTick, onMounted } from 'vue'
 import { useRouter, canResolve } from '@/common/route'
 import { isApp } from '../common/platform'
 import { useUserStore } from '../store/user-info'
 import { toast } from '../composables/useToast'
 import { RequestError } from '../common/common'
+import AppIcon from '@/components/AppIcon.vue'
+import CenterModal from '../components/ui/CenterModal.vue'
+import FormField from '../components/ui/FormField.vue'
+import configService from '../services/configService'
 
 const router = useRouter()
 
@@ -159,14 +129,24 @@ const readLoginRedirect = () => {
 
 const userStore = useUserStore()
 
+// 右上角「关闭」：有上一页就返回；直接打开/冷启动（无页面栈）时回首页，游客可浏览首页
+const handleClose = () => {
+  router.back()
+}
+
 const phone = ref('')
 const password = ref('')
 const isLoading = ref(false)
 const showRegister = ref(false)
 const showForgot = ref(false)
+// 第三方登录开关（管理后台「系统设置」可关闭）：默认开启，配置读取失败时保持默认展示
+const wechatLoginEnabled = ref(true)
+const qqLoginEnabled = ref(true)
+const showThirdLogin = computed(() => wechatLoginEnabled.value || qqLoginEnabled.value)
 const regPhone = ref('')
 const regCode = ref('')
 const regPwd = ref('')
+const regInviteCode = ref('')
 const forgotPhone = ref('')
 const forgotCode = ref('')
 const forgotPwd = ref('')
@@ -252,12 +232,12 @@ const sendLoginCode = async () => {
         }
       }, 1000)
     } else {
-      toast.error(result.message || '发送失败')
+      toast.error(result.message || '发送失败，请稍后重试')
       loginCodeSending.value = false
     }
   } catch (error) {
     console.error('发送登录验证码失败:', error)
-    toast.error('发送失败，请重试')
+    toast.error('发送失败，请稍后重试')
     loginCodeSending.value = false
   }
 }
@@ -280,7 +260,7 @@ const handleCodeLogin = async () => {
       toast.error('验证码错误或已过期')
       return
     }
-    toast.error(error.message || '登录失败，请重试')
+    toast.error(error.message || '登录失败，请稍后重试')
   } finally {
     isLoading.value = false
   }
@@ -308,8 +288,15 @@ const requestAppAuth = (provider) => new Promise((resolve) => {
 
 // 第三方登录：H5 依赖平台授权回调带回的 openId（?provider=wechat&openId=xxx），
 // App 端先尝试拉起平台授权。拿不到授权信息时只提示、不伪造登录。
+const isThirdLoginEnabled = (provider) => (provider === 'qq' ? qqLoginEnabled.value : wechatLoginEnabled.value)
+
 const handleThirdLogin = async (provider) => {
   if (isLoading.value) return
+  // 管理后台关闭后即使按钮被旧缓存渲染出来也不允许发起登录（后端同样会拒绝）
+  if (!isThirdLoginEnabled(provider)) {
+    toast.info('该登录方式已关闭')
+    return
+  }
   const q = router.currentRoute.value.query || {}
   const fromProvider = q.provider
   let openId = q.openId || q.openid || ''
@@ -456,7 +443,7 @@ const handleLogin = async () => {
         return
       }
     }
-    toast.error(error.message || '登录失败，请重试')
+    toast.error(error.message || '登录失败，请稍后重试')
   } finally {
     isLoading.value = false
   }
@@ -500,13 +487,13 @@ const sendCode = async () => {
         }
       }, 1000)
     } else {
-      toast.error(result.message || '发送失败')
+      toast.error(result.message || '发送失败，请稍后重试')
       codeSending.value = false
       if (result.retryAfterSec) startCodeCooldown(result.retryAfterSec)
     }
   } catch (error) {
     console.error('发送验证码失败:', error)
-    toast.error(error.message || '发送失败，请重试')
+    toast.error(error.message || '发送失败，请稍后重试')
     codeSending.value = false
     if (error.retryAfterSec) startCodeCooldown(error.retryAfterSec)
   }
@@ -549,6 +536,18 @@ const handleRegister = async () => {
     return
   }
 
+  // 仅允许邀请码注册：邀请码必填且必须是 8 位字母数字
+  const inviteCode = regInviteCode.value.trim().toUpperCase()
+  if (!inviteCode) {
+    toast.warning('请输入邀请码')
+    return
+  }
+
+  if (!/^[A-Z0-9]{8}$/.test(inviteCode)) {
+    toast.warning('邀请码格式不正确（8位字母数字）')
+    return
+  }
+
   // 密码强度提示（可选）
   const hasNumber = /\d/.test(regPwd.value)
   const hasLetter = /[a-zA-Z]/.test(regPwd.value)
@@ -557,7 +556,7 @@ const handleRegister = async () => {
   }
 
   try {
-    const result = await userStore.register(regPhone.value, regPwd.value, regCode.value)
+    const result = await userStore.register(regPhone.value, regPwd.value, regCode.value, inviteCode)
     
     if (result.success) {
       toast.success('注册成功')
@@ -576,7 +575,7 @@ const handleRegister = async () => {
     }
   } catch (error) {
     console.error('注册失败:', error)
-    toast.error('注册失败，请重试')
+    toast.error('注册失败，请稍后重试')
   }
 }
 
@@ -629,12 +628,26 @@ const handleResetPwd = async () => {
     }
   } catch (error) {
     console.error('重置密码失败:', error)
-    toast.error('重置失败，请重试')
+    toast.error('重置失败，请稍后重试')
+  }
+}
+
+// 登录方式开关由管理后台控制：关闭的渠道隐藏按钮，全部关闭时整块「其他登录方式」隐藏
+const loadLoginConfig = async () => {
+  try {
+    const res = await configService.getLoginConfig()
+    if (res && res.code === 200 && res.data) {
+      if (res.data.wechatLoginEnabled === false) wechatLoginEnabled.value = false
+      if (res.data.qqLoginEnabled === false) qqLoginEnabled.value = false
+    }
+  } catch (e) {
+    // 配置读取失败时保持默认展示；按钮可见也不代表能登录，后端会拒绝已关闭的渠道
   }
 }
 
 // 已登录用户不应停留在登录页（退出登录会先清 token，不会误跳）
 onMounted(() => {
+  loadLoginConfig()
   if (userStore.token) {
     try { router.replace('/home') } catch (e) { /* 交由路由守卫兜底 */ }
   }
@@ -644,20 +657,64 @@ onMounted(() => {
 <style scoped>
 .login-page {
   min-height: 100dvh;
+  height: 100dvh;
   background: var(--gradient-primary);
+  display: flex;
+  align-items: stretch;
+  justify-content: stretch;
+  /* 铺满可视区：去掉默认内边距；!important 覆盖 global.css PC 端对 .login-page 的 padding !important */
+  padding: 0 !important;
+}
+
+.login-close {
+  position: fixed;
+  top: 14px;
+  top: calc(var(--status-bar-height, 0px) + 14px);
+  right: 16px;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background-color: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
+  z-index: 20;
+  cursor: pointer;
+  transition: transform 0.2s, background-color 0.2s;
+}
+
+.login-close--hover {
+  background-color: #ffffff;
+  transform: scale(0.94);
+}
+
+.login-close-icon {
+  color: #555;
 }
 
 .login-container {
   width: 100%;
-  max-width: 360px;
-  background-color: #fff;
-  border-radius: 0px;
-  padding: 40px 30px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+  max-width: none;
+  min-height: 100dvh;
+  background-color: var(--surface, #fff);
+  border-radius: 0;
+  padding: 48px 24px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+/* 全屏适配：卡片铺满可视区，内部内容在宽屏下限宽居中，避免输入框被过度拉伸 */
+.login-header,
+.login-tabs,
+.login-form,
+.login-links {
+  width: 100%;
+  max-width: 460px;
+  margin-left: auto;
+  margin-right: auto;
 }
 
 .login-header {
@@ -666,20 +723,20 @@ onMounted(() => {
 }
 
 .logo {
-  font-size: 60px;
+  color: var(--text-primary);
   margin-bottom: 15px;
 }
 
 .title {
-  font-size: 28px;
+  font-size: 18px;
   font-weight: 700;
-  color: #333;
+  color: var(--text-primary);
   margin-bottom: 8px;
 }
 
 .subtitle {
-  font-size: 14px;
-  color: #999;
+  font-size: 12px;
+  color: var(--text-muted);
 }
 
 .login-form {
@@ -688,26 +745,16 @@ onMounted(() => {
   gap: 20px;
 }
 
-.form-group {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.form-label {
-  font-size: 14px;
-  font-weight: 600;
-  color: #333;
-}
-
+/* 弹层与字段结构由 CenterModal / FormField 提供，这里只保留业务控件样式 */
 .form-input {
   width: 100%;
   height: 48px;
-  padding: 0 15px;
-  border: 1px solid #e0e0e0;
-  border-radius: 12px;
-  font-size: 15px;
-  transition: all 0.3s;
+  padding: 0 var(--space-md);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  font-size: 12px;
+  transition: border-color var(--duration-base) var(--ease-standard),
+    box-shadow var(--duration-base) var(--ease-standard);
   box-sizing: border-box;
 }
 
@@ -718,109 +765,54 @@ onMounted(() => {
 }
 
 .form-input::placeholder {
-  color: #ccc;
+  color: var(--text-hint);
 }
 
 .login-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 100%;
   height: 50px;
+  margin-top: var(--space-xs);
+  padding: 0;
   background: var(--gradient-primary);
   color: #fff;
   border: none;
-  border-radius: 12px;
-  font-size: 16px;
+  border-radius: var(--radius-md);
+  font-size: var(--font-lg);
   font-weight: 600;
+  text-align: center;
+  line-height: 50px;
   cursor: pointer;
-  transition: all 0.3s;
-  margin-top: 10px;
-}
-
-.login-btn:hover:not(:disabled) {
-  transform: translateY(-2px);
-  box-shadow: 0 5px 20px rgba(102, 126, 234, 0.4);
+  box-shadow: var(--shadow-primary-btn);
+  transition: transform var(--duration-fast) var(--ease-standard);
 }
 
 .login-btn:disabled {
-  opacity: 0.7;
+  opacity: 0.5;
   cursor: not-allowed;
+  box-shadow: none;
 }
 
 .login-links {
   display: flex;
   justify-content: space-between;
-  margin-top: 25px;
-  padding-top: 20px;
-  border-top: 1px solid #f0f0f0;
+  margin-top: var(--space-md);
+  padding-top: var(--space-md);
+  border-top: 1px solid var(--divider);
 }
 
 .link {
-  font-size: 14px;
+  font-size: 12px;
   color: var(--color-primary);
   cursor: pointer;
 }
 
-.link:hover {
-  text-decoration: underline;
-}
-
-.modal-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background: rgba(0, 0, 0, 0.5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
-  padding: 20px;
-}
-
-.modal-box {
-  background: #fff;
-  border-radius: 20px;
-  width: 100%;
-  max-width: 380px;
-  overflow: hidden;
-}
-
-.modal-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 20px 24px 0;
-}
-
-.modal-title {
-  font-size: 18px;
-  font-weight: 700;
-  color: #333;
-}
-
-.modal-close {
-  font-size: 20px;
-  color: #999;
-  cursor: pointer;
-  width: 32px;
-  height: 32px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  transition: all 0.2s;
-}
-
-.modal-close:hover {
-  background: #f5f5f5;
-  color: #333;
-}
-
-.modal-body {
-  padding: 24px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+/* 登录主表单：标签与输入框文字随全站统一为 10px */
+.login-form :deep(.form-label),
+.login-form :deep(.uni-input-input) {
+  font-size: 10px !important;
 }
 
 .code-row {
@@ -834,13 +826,17 @@ onMounted(() => {
 
 .code-btn {
   flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   height: 48px;
   padding: 0 16px;
-  background: #f0f0f0;
-  border: 1px solid #e0e0e0;
+  background: var(--surface-sunken, #f0f0f0);
+  border: 1px solid var(--border);
   border-radius: 12px;
   font-size: 13px;
-  color: #666;
+  line-height: 1;
+  color: var(--text-secondary);
   cursor: pointer;
   white-space: nowrap;
   transition: all 0.2s;
@@ -855,36 +851,9 @@ onMounted(() => {
   cursor: not-allowed;
 }
 
-.code-tip {
-  margin-top: 8px;
-  padding: 8px 12px;
-  background: #f0fdf4;
-  border: 1px solid #86efac;
-  border-radius: 8px;
-  font-size: 13px;
-  color: #166534;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
 
-.code-tip strong {
-  font-size: 16px;
-  letter-spacing: 2px;
-  color: #15803d;
-}
 
-.code-tip-action {
-  margin-left: auto;
-  font-size: 12px;
-  color: #2563eb;
-  cursor: pointer;
-  text-decoration: underline;
-}
 
-.code-tip-action:hover {
-  color: #1d4ed8;
-}
 
 .submit-btn {
   width: 100%;
@@ -905,37 +874,33 @@ onMounted(() => {
   box-shadow: 0 4px 15px rgba(102, 126, 234, 0.3);
 }
 
-.modal-enter-active,
-.modal-leave-active {
-  transition: opacity 0.25s ease;
-}
-
-.modal-enter-active .modal-box,
-.modal-leave-active .modal-box {
-  transition: transform 0.25s ease;
-}
-
-.modal-enter-from,
-.modal-leave-to {
-  opacity: 0;
-}
-
 /* PC端登录页面优化 */
 @media (min-width: 768px) {
   .login-page {
-    padding: 40px 20px;
+    padding: 0 !important;
+    /* 两侧与全站页面底色一致，不露渐变。
+       跟随 --bg-page 令牌：写死 #f5f5f7 会让深色模式下的 PC 登录页变成亮灰底 */
+    background: var(--bg-page);
+    /* 桌面端 uni-app 壳固定 1200px，100dvh 只等于浏览器视口高度，底部会留空 */
+    min-height: 100%;
+    height: 100%;
   }
-  
+
+  /* 白色卡片收敛到与 PageLayout 一致的内容列（800px 画布居中） */
   .login-container {
-    max-width: 400px;
-    padding: 36px 32px;
-    border-radius: 24px;
+    max-width: var(--layout-max-width-pc, 650px);
+    margin: 0 auto;
+    padding: 64px 32px;
+    border-radius: 0;
+    min-height: 100%;
+    height: 100%;
   }
-  
-  .logo {
-    font-size: 52px;
+
+  /* 关闭按钮收敛到内容列内：右缘对齐内容列的右缘 */
+  .login-close {
+    right: calc(50% - var(--layout-max-width-pc, 650px) / 2 + 16px);
   }
-  
+
   .title {
     font-size: 24px;
   }
@@ -951,7 +916,7 @@ onMounted(() => {
   
   .login-btn {
     height: 48px;
-    font-size: 15px;
+    font-size: var(--font-base);
     border-radius: 14px;
   }
   
@@ -959,31 +924,30 @@ onMounted(() => {
     margin-top: 20px;
     padding-top: 16px;
   }
-  
-  .modal-box {
-    max-width: 400px;
+}
+
+@media (min-width: 1024px) {
+  .login-container {
+    max-width: var(--layout-max-width-pc-lg, 800px);
+  }
+
+  .login-close {
+    right: calc(50% - var(--layout-max-width-pc-lg, 800px) / 2 + 16px);
   }
 }
 
-.modal-enter-from .modal-box {
-  transform: scale(0.9);
-}
-
-.modal-leave-to .modal-box {
-  transform: scale(0.9);
-}
-.login-tabs { display: flex; gap: 20px; margin-bottom: 20px; justify-content: center; }
-.login-tab { font-size: 15px; color: #999; padding-bottom: 6px; cursor: pointer; border-bottom: 2px solid transparent; transition: all .2s; }
+.login-tabs { display: flex; gap: var(--space-md); margin-bottom: var(--space-md); justify-content: center; }
+.login-tab { font-size: 12px; color: var(--text-muted); padding-bottom: 6px; cursor: pointer; border-bottom: 2px solid transparent; transition: all .2s; }
 .login-tab.active { color: var(--color-primary, #667eea); border-bottom-color: var(--color-primary, #667eea); font-weight: 600; }
 .third-login { margin-top: 20px; }
 .third-divider { display: flex; align-items: center; color: #bbb; font-size: 12px; margin: 12px 0; }
 .third-divider::before, .third-divider::after { content: ''; flex: 1; height: 1px; background: #eee; }
 .third-divider text { padding: 0 12px; }
 .third-btns { display: flex; gap: 12px; }
-.third-btn { flex: 1; height: 44px; line-height: 44px; padding: 0; margin: 0; border-radius: 10px; border: 1px solid #eee; background: #fff; font-size: 14px; cursor: pointer; transition: all .2s; }
+.third-btn { flex: 1; height: 44px; line-height: 44px; padding: 0; margin: 0; border-radius: 10px; border: 1px solid var(--divider); background: var(--surface, #fff); font-size: 14px; cursor: pointer; transition: all .2s; }
 .third-btn::after { border: none; }
-.third-btn:active { transform: scale(0.98); }
-.third-btn:disabled { opacity: 0.6; }
+.third-btn:active { transform: scale(0.97); }
+.third-btn:disabled { opacity: 0.5; }
 .third-btn.wechat { color: #07c160; border-color: #07c160; }
 .third-btn.qq { color: #12b7f5; border-color: #12b7f5; }
 </style>

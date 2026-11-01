@@ -1,7 +1,6 @@
 jest.mock('../../../src/services', () => ({
   authService: { getUserInfo: jest.fn() },
   smsService: {},
-  levelService: {},
   skinService: {}
 }));
 jest.mock('../../../src/models', () => ({

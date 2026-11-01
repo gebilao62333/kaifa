@@ -1,40 +1,55 @@
 <template>
   <PageLayout>
     <template #nav>
-      <text class="back-btn" @click="goBack">←</text>
-      <text class="nav-title">获赞记录</text>
-      <text class="total">总计 {{ totalLikes }}</text>
+      <NavBar title="获赞记录">
+        <template #right>
+          <text class="total">总计 {{ totalLikes }}</text>
+        </template>
+      </NavBar>
     </template>
 
-    <view class="likes-list" v-if="likesList.length > 0">
-      <view class="like-item" v-for="(item, idx) in likesList" :key="idx" @click="viewProfile(item)">
-        <image mode="aspectFill" :src="item.avatar" class="item-avatar" />
-        <view class="item-info">
-          <text class="item-name">{{ item.nickName }}</text>
-          <text class="item-time">{{ item.time }}</text>
-        </view>
-        <text class="item-content">{{ item.content }}</text>
-      </view>
-    </view>
+    <view class="content">
+      <StateBlock v-if="requesting && likesList.length === 0" state="loading" loading-text="加载获赞记录..." />
 
-    <EmptyState v-else icon="❤️" text="还没有人赞过你" />
+      <view v-else-if="likesList.length > 0" class="likes-list">
+        <view class="like-item" v-for="(item, idx) in likesList" :key="idx" role="button" @click="viewProfile(item)">
+          <SafeImage
+            mode="aspectFill"
+            :src="item.avatar"
+            :fallback="item.nickName || '用户'"
+            class="item-avatar"
+            lazy
+          />
+          <view class="item-info">
+            <text class="item-name">{{ item.nickName }}</text>
+            <text class="item-time">{{ item.time }}</text>
+          </view>
+          <text class="item-content">{{ item.content }}</text>
+        </view>
+      </view>
+
+      <StateBlock v-else state="empty" empty-icon="heart-filled" empty-text="还没有人赞过你" fill />
+    </view>
   </PageLayout>
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { onMounted, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { useRouter } from '@/common/route'
 import PageLayout from '../components/PageLayout.vue'
-import EmptyState from '../components/EmptyState.vue'
+import NavBar from '../components/ui/NavBar.vue'
+import StateBlock from '../components/ui/StateBlock.vue'
+import SafeImage from '../components/SafeImage.vue'
 import authService from '../services/authService'
 import { DEFAULT_AVATAR } from '../common/constants'
 
 const router = useRouter()
 
 const totalLikes = ref(0)
-
 const likesList = ref([])
+// 并发守卫：阻止 onMounted 首载与 onShow 静默刷新同时发起
+const requesting = ref(false)
 
 const formatTime = (ts) => {
   if (!ts) return ''
@@ -44,6 +59,8 @@ const formatTime = (ts) => {
 }
 
 const loadLikes = async () => {
+  if (requesting.value) return
+  requesting.value = true
   try {
     const res = await authService.getLikes()
     const rows = res?.data?.list || []
@@ -57,6 +74,8 @@ const loadLikes = async () => {
     totalLikes.value = res?.data?.total ?? likesList.value.length
   } catch (e) {
     console.error('加载点赞记录失败:', e)
+  } finally {
+    requesting.value = false
   }
 }
 
@@ -76,10 +95,6 @@ onShow(() => {
   refreshOnShow()
 })
 
-const goBack = () => {
-  router.back()
-}
-
 const viewProfile = (user) => {
   if (!user?.id) return
   router.push({ name: 'UserProfile', params: { id: user.id } })
@@ -87,71 +102,77 @@ const viewProfile = (user) => {
 </script>
 
 <style scoped>
-.back-btn {
-  font-size: 24px;
-  color: #fff;
-  cursor: pointer;
-}
-
-.nav-title {
-  flex: 1;
-  text-align: center;
-  font-size: 18px;
-  font-weight: bold;
-  color: white;
-}
-
-.total {
-  font-size: 14px;
-  color: rgba(255, 255, 255, 0.85);
+.content {
+  padding: var(--space-sm) var(--page-gutter) 0;
 }
 
 .likes-list {
-  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
 }
 
 .like-item {
   display: flex;
   align-items: center;
-  padding: 16px 20px;
-  background: white;
-  border-radius: 0px;
-  margin-bottom: 12px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+  gap: var(--space-sm);
+  padding: var(--space-md);
+  background: var(--card-bg, #fff);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  cursor: pointer;
 }
 
 .item-avatar {
   width: 48px;
   height: 48px;
+  flex: none;
   border-radius: 50%;
   object-fit: cover;
-  margin-right: 12px;
 }
 
 .item-info {
   flex: 1;
+  min-width: 0;
 }
 
 .item-name {
-  font-size: 15px;
+  font-size: var(--font-base);
   font-weight: 600;
-  color: #333;
+  color: var(--text-primary);
   display: block;
   margin-bottom: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .item-time {
-  font-size: 12px;
-  color: #999;
+  font-size: var(--font-xs);
+  color: var(--text-muted);
 }
 
 .item-content {
-  font-size: 13px;
-  color: #666;
+  flex: none;
+  font-size: var(--font-sm);
+  color: var(--text-secondary);
   text-align: right;
   max-width: 150px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.total {
+  flex: none;
+  font-size: var(--font-sm);
+  font-weight: 600;
+}
+
+/* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+@media (min-width: 768px) {
+  .content {
+    padding: var(--space-sm) 0 0;
+  }
 }
 </style>

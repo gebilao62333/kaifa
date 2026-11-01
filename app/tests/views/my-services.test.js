@@ -31,7 +31,7 @@ const offlineService = {
   serviceType: 'offline',
   voiceIntro: 'https://cos.example.com/v.webm',
   voiceTime: 18,
-  tags: ['线下陪伴'],
+  tags: ['线下搭子'],
   status: 2,
   orderCount: 3,
   rating: 4.8,
@@ -55,10 +55,10 @@ describe('MyServices 编辑沿用服务自身类型与语音时长', () => {
     toast.error.mockReset()
   })
 
-  it('线下服务的编辑弹窗使用「币/次」单位', async () => {
+  it('线下服务的编辑弹窗使用「金币/次」单位', async () => {
     const wrapper = await openEditModal()
     const labels = wrapper.findAll('.form-label').map(l => l.text())
-    expect(labels.some(t => t.includes('设置价格(币/次)'))).toBe(true)
+    expect(labels.some(t => t.includes('设置价格（金币/次）'))).toBe(true)
     expect(labels.some(t => t.includes('技能等级'))).toBe(false)
   })
 
@@ -137,12 +137,11 @@ describe('MyServices 编辑沿用服务自身类型与语音时长', () => {
     }))
   })
 
-  it('审核状态按 status 展示：1 审核中 / 2 已通过 / 0 有申请未通过 / 0 无申请可编辑', async () => {
+  it('审核状态按后台 status 展示：1 审核中 / 2 开通成功 / 3 已暂停', async () => {
     const cases = [
       { status: { status: 1, gameId: 2 }, text: '审核中' },
-      { status: { status: 2, gameId: 2 }, text: '已通过' },
-      { status: { status: 0, gameId: 2 }, text: '未通过' },
-      { status: { status: 0 }, text: '可编辑' }
+      { status: { status: 2, gameId: 2 }, text: '开通成功' },
+      { status: { status: 3, gameId: 2 }, text: '已暂停' }
     ]
     for (const item of cases) {
       games.getApplyStatus.mockResolvedValue({ data: item.status })
@@ -151,6 +150,44 @@ describe('MyServices 编辑沿用服务自身类型与语音时长', () => {
       expect(wrapper.find('.apply-status-bar').text()).toContain(item.text)
       wrapper.unmount()
     }
+  })
+
+  it('status=0 不通过由服务卡片承担展示，不再渲染状态条', async () => {
+    games.getApplyStatus.mockResolvedValue({ data: { status: 0, hasApplied: true, gameId: 2 } })
+    const wrapper = mount(MyServices)
+    await flushPromises()
+    expect(wrapper.find('.apply-status-bar').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('未提交过申请时不显示状态条', async () => {
+    games.getApplyStatus.mockResolvedValue({ data: { status: 0, hasApplied: false } })
+    const wrapper = mount(MyServices)
+    await flushPromises()
+    expect(wrapper.find('.apply-status-bar').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('线上/线下双业务并行申请时，各自状态独立同屏展示且审核中带动态标识', async () => {
+    games.getApplyStatus.mockImplementation((type) => Promise.resolve({
+      data: type === 'offline'
+        ? { status: 1, hasApplied: true, gameId: 6, serviceType: 'offline' }
+        : { status: 2, hasApplied: true, gameId: 2, serviceType: 'online' }
+    }))
+    const wrapper = mount(MyServices)
+    await flushPromises()
+
+    const bars = wrapper.findAll('.apply-status-bar')
+    expect(bars).toHaveLength(2)
+    expect(bars[0].text()).toContain('线上搭子')
+    expect(bars[0].text()).toContain('开通成功')
+    expect(bars[1].text()).toContain('线下搭子')
+    expect(bars[1].text()).toContain('审核中')
+    // 审核中的条目带动态加载标识与业务标签
+    const pendingBar = wrapper.find('.apply-status-bar.is-pending')
+    expect(pendingBar.exists()).toBe(true)
+    expect(pendingBar.find('.apply-status-spinner').exists()).toBe(true)
+    wrapper.unmount()
   })
 
   it('审核状态接口失败时静默，不显示状态条也不影响服务列表', async () => {
@@ -173,5 +210,44 @@ describe('MyServices 编辑沿用服务自身类型与语音时长', () => {
     await wrapper.find('.submit-btn').trigger('click')
     await flushPromises()
     expect(games.applyCompanion.mock.calls[0][0].icon).toBe('https://cos/me.png')
+  })
+})
+
+describe('MyServices 状态条点击筛选已开通服务', () => {
+  const onlineService = { ...offlineService, serviceId: 8, serviceType: 'online', gameName: '英雄联盟' }
+
+  beforeEach(() => {
+    games.getMyServices.mockReset().mockResolvedValue({ data: { list: [onlineService, offlineService] } })
+    // 线上/线下均为开通成功 → 顶部出现两条可点击状态条
+    games.getApplyStatus.mockReset().mockResolvedValue({ data: { status: 2, gameId: 2 } })
+    toast.success.mockReset()
+    toast.error.mockReset()
+  })
+
+  it('点击状态条只显示对应类型服务，切换/再点行为正确', async () => {
+    const wrapper = mount(MyServices)
+    await flushPromises()
+
+    // 未筛选：两条服务都在（列表固定两列田字格，不再切类）
+    expect(wrapper.findAll('.service-card')).toHaveLength(2)
+    const bars = wrapper.findAll('.apply-status-bar')
+    expect(bars).toHaveLength(2)
+    expect(bars[0].text()).toContain('线上搭子')
+
+    // 点「线上搭子」：只剩线上服务，状态条带选中态
+    await bars[0].trigger('click')
+    expect(wrapper.findAll('.service-card')).toHaveLength(1)
+    expect(wrapper.find('.service-card .name').text()).toContain('英雄联盟')
+    expect(wrapper.findAll('.apply-status-bar')[0].classes()).toContain('is-selected')
+
+    // 改点「线下搭子」：切换筛选而非取消
+    await wrapper.findAll('.apply-status-bar')[1].trigger('click')
+    expect(wrapper.findAll('.service-card')).toHaveLength(1)
+    expect(wrapper.find('.service-card .name').text()).toContain('王者荣耀')
+
+    // 再点同一状态条：取消筛选恢复全部
+    await wrapper.findAll('.apply-status-bar')[1].trigger('click')
+    expect(wrapper.findAll('.service-card')).toHaveLength(2)
+    expect(wrapper.find('.apply-status-bar.is-selected').exists()).toBe(false)
   })
 })

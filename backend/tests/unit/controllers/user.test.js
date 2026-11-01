@@ -19,12 +19,6 @@ jest.mock('../../../src/services', () => ({
     maskMobile: jest.fn((m) => String(m)),
     SMS_SCENES: ['login', 'register', 'reset']
   },
-  levelService: {
-    getInfo: jest.fn(),
-    checkIn: jest.fn(),
-    requireLevel: jest.fn(),
-    canUse: jest.fn()
-  },
   // 审计 H-6：装扮目录/所有权/扣款改由 skinService 负责，控制器只做参数与错误映射
   skinService: {
     STATE_KEY: 'skinShop',
@@ -42,6 +36,11 @@ jest.mock('../../../src/services/mobileChangeService', () => ({
   sendChangeCode: jest.fn(),
   changeMobile: jest.fn(),
   isBusinessError: jest.fn((error) => !!(error && error.isBusinessError))
+}));
+
+// 第三方登录开关：控制器直接 require settingsService 具体文件，需单独 mock
+jest.mock('../../../src/services/settingsService', () => ({
+  getBooleanSetting: jest.fn()
 }));
 
 jest.mock('../../../src/models', () => ({
@@ -71,11 +70,12 @@ jest.mock('../../../src/config/jwt', () => ({
   TOKEN_TYPES: { ACCESS: 'access', REFRESH: 'refresh', ADMIN: 'admin', ADMIN_REFRESH: 'admin_refresh' }
 }));
 
-const { authService, smsService, levelService, skinService } = require('../../../src/services');
+const { authService, smsService, skinService } = require('../../../src/services');
 const mobileChangeService = require('../../../src/services/mobileChangeService');
 const sequelize = require('../../../src/config/mysql');
 const { User, Post, PostLike, UserFollow, UserVisit, UserPref } = require('../../../src/models');
 const tokenRevocation = require('../../../src/services/tokenRevocation');
+const settingsService = require('../../../src/services/settingsService');
 const { verifyToken } = require('../../../src/config/jwt');
 
 const mockReq = (overrides = {}) => ({ userId: 100001, body: {}, query: {}, params: {}, ...overrides });
@@ -144,32 +144,43 @@ describe('Controller - User', () => {
 
     it('rejects invalid phone', async () => {
       const res = mockRes();
-      await userController.register(mockReq({ body: { phone: '123', password: 'abcdef', code: '1' } }), res);
+      await userController.register(mockReq({ body: { phone: '123', password: 'abcdef', code: '1', inviteCode: 'ABCD1234' } }), res);
       expect(res.status).toHaveBeenCalledWith(400);
     });
 
     it('rejects invalid password length', async () => {
       const res = mockRes();
-      await userController.register(mockReq({ body: { phone: '13800000000', password: 'abc', code: '1' } }), res);
+      await userController.register(mockReq({ body: { phone: '13800000000', password: 'abc', code: '1', inviteCode: 'ABCD1234' } }), res);
       expect(res.status).toHaveBeenCalledWith(400);
 
       const res2 = mockRes();
-      await userController.register(mockReq({ body: { phone: '13800000000', password: 'abcdefghijklmnopq', code: '1' } }), res2);
+      await userController.register(mockReq({ body: { phone: '13800000000', password: 'abcdefghijklmnopq', code: '1', inviteCode: 'ABCD1234' } }), res2);
       expect(res2.status).toHaveBeenCalledWith(400);
+    });
+
+    it('rejects missing or malformed invite code', async () => {
+      const missing = mockRes();
+      await userController.register(mockReq({ body: { phone: '13800000000', password: 'abcdef', code: '1' } }), missing);
+      expect(missing.status).toHaveBeenCalledWith(400);
+
+      const malformed = mockRes();
+      await userController.register(mockReq({ body: { phone: '13800000000', password: 'abcdef', code: '1', inviteCode: 'abc' } }), malformed);
+      expect(malformed.status).toHaveBeenCalledWith(400);
+      expect(authService.register).not.toHaveBeenCalled();
     });
 
     it('registers successfully', async () => {
       authService.register.mockResolvedValue({ token: 't' });
       const res = mockRes();
-      await userController.register(mockReq({ body: { phone: '13800000000', password: 'abcdef', code: '1' } }), res);
-      expect(authService.register).toHaveBeenCalledWith('13800000000', 'abcdef', '用户0000', '1');
+      await userController.register(mockReq({ body: { phone: '13800000000', password: 'abcdef', code: '1', inviteCode: 'ABCD1234' } }), res);
+      expect(authService.register).toHaveBeenCalledWith('13800000000', 'abcdef', '用户0000', '1', 'app', 'ABCD1234');
       expect(res.status).toHaveBeenCalledWith(201);
     });
 
     it('maps error to 422', async () => {
       authService.register.mockRejectedValue(new Error('已注册'));
       const res = mockRes();
-      await userController.register(mockReq({ body: { phone: '13800000000', password: 'abcdef', code: '1' } }), res);
+      await userController.register(mockReq({ body: { phone: '13800000000', password: 'abcdef', code: '1', inviteCode: 'ABCD1234' } }), res);
       expect(res.status).toHaveBeenCalledWith(422);
     });
   });
@@ -447,6 +458,14 @@ describe('Controller - User', () => {
       expect(err.status).toHaveBeenCalledWith(500);
     });
 
+    it('getUserInfo maps a missing user to 404', async () => {
+      authService.getUserInfo.mockRejectedValue(new Error('用户不存在'));
+      const res = mockRes();
+      await userController.getUserInfo(mockReq({ query: { userId: '999999' } }), res);
+
+      expect(res.status).toHaveBeenCalledWith(404);
+    });
+
     it('updateUserInfo succeeds and maps error', async () => {
       authService.updateUserInfo.mockResolvedValue(true);
       const ok = mockRes();
@@ -458,6 +477,14 @@ describe('Controller - User', () => {
       const err = mockRes();
       await userController.updateUserInfo(mockReq(), err);
       expect(err.status).toHaveBeenCalledWith(500);
+    });
+
+    // BUG-03 / SEC-06：超长昵称在入口拦截为 400，不落库、不暴露列名
+    it('updateUserInfo rejects an overlong nickname with 400', async () => {
+      const res = mockRes();
+      await userController.updateUserInfo(mockReq({ body: { nickname: 'X'.repeat(500) } }), res);
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(authService.updateUserInfo).not.toHaveBeenCalled();
     });
   });
 
@@ -493,6 +520,11 @@ describe('Controller - User', () => {
   });
 
   describe('loginMobile / loginThird', () => {
+    beforeEach(() => {
+      // 默认第三方登录开关为开启，避免未显式 mock 的用例被 403
+      settingsService.getBooleanSetting.mockResolvedValue(true);
+    });
+
     it('loginMobile rejects missing fields', async () => {
       const res = mockRes();
       await userController.loginMobile(mockReq({ body: {} }), res);
@@ -532,6 +564,34 @@ describe('Controller - User', () => {
       await userController.loginThird(mockReq({ body: { type: 'wx', code: 'c' } }), err);
       expect(err.status).toHaveBeenCalledWith(422);
     });
+
+    it('loginThird 对应开关关闭时返回 403，且不调用认证服务', async () => {
+      settingsService.getBooleanSetting.mockImplementation(async (key) => key !== 'wechatLoginEnabled');
+      const res = mockRes();
+      await userController.loginThird(mockReq({ body: { type: 'wechat', code: 'c' } }), res);
+      expect(settingsService.getBooleanSetting).toHaveBeenCalledWith('wechatLoginEnabled', true);
+      expect(authService.loginWithThird).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(403);
+    });
+
+    it('loginThird 兼容 C 端 provider/openId 字段，并同样受开关约束', async () => {
+      settingsService.getBooleanSetting.mockImplementation(async (key) => key !== 'qqLoginEnabled');
+      const res = mockRes();
+      await userController.loginThird(mockReq({ body: { provider: 'qq', openId: 'open-id' } }), res);
+      expect(settingsService.getBooleanSetting).toHaveBeenCalledWith('qqLoginEnabled', true);
+      expect(authService.loginWithThird).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(403);
+    });
+
+    it('loginThird 按渠道读取各自开关：QQ 关闭不影响微信', async () => {
+      settingsService.getBooleanSetting.mockImplementation(async (key) => key !== 'qqLoginEnabled');
+      authService.loginWithThird.mockResolvedValue({ token: 't' });
+      const res = mockRes();
+      await userController.loginThird(mockReq({ body: { type: 'wechat', code: 'c' } }), res);
+      expect(settingsService.getBooleanSetting).toHaveBeenCalledWith('wechatLoginEnabled', true);
+      expect(authService.loginWithThird).toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(200);
+    });
   });
 
   describe('follow / list endpoints', () => {
@@ -561,7 +621,7 @@ describe('Controller - User', () => {
 
     it('getFans maps followers', async () => {
       UserFollow.findAndCountAll.mockResolvedValue({ count: 1, rows: [{ follower_id: 5 }] });
-      User.findByPk.mockResolvedValue({ id: 5, nickname: 'n', avatar: 'a', lv: 3 });
+      User.findByPk.mockResolvedValue({ id: 5, nickname: 'n', avatar: 'a' });
       UserFollow.findOne.mockResolvedValue({ id: 1 });
       const res = mockRes();
       await userController.getFans(mockReq({ query: { page: '1', pageSize: '10' } }), res);
@@ -569,7 +629,7 @@ describe('Controller - User', () => {
       expect(res.status).toHaveBeenCalledWith(200);
       const data = res.json.mock.calls[0][0].data;
       expect(data.total).toBe(1);
-      expect(data.list[0]).toEqual({ userId: 5, nickname: 'n', avatar: 'a', level: 3, isFollow: true });
+      expect(data.list[0]).toEqual({ userId: 5, nickname: 'n', avatar: 'a', isFollow: true });
     });
 
     it('getFans handles missing users and errors', async () => {
@@ -592,7 +652,7 @@ describe('Controller - User', () => {
       await userController.getFollows(mockReq({ query: { userId: '100001' } }), res);
 
       expect(res.status).toHaveBeenCalledWith(200);
-      expect(res.json.mock.calls[0][0].data.list[0]).toEqual({ userId: undefined, nickname: '', avatar: '', level: 1, isFollow: false });
+      expect(res.json.mock.calls[0][0].data.list[0]).toEqual({ userId: undefined, nickname: '', avatar: '', isFollow: false });
     });
 
     it('getFollows maps error to 500', async () => {
@@ -752,6 +812,19 @@ describe('Controller - User', () => {
   });
 
   describe('real name', () => {
+    beforeEach(() => {
+      // 默认：实名总开关开启、未开启自动通过
+      settingsService.getBooleanSetting.mockImplementation(async (key) => key === 'realNameEnabled');
+    });
+
+    it('submitRealName 总开关关闭时返回 403，且不写库', async () => {
+      settingsService.getBooleanSetting.mockImplementation(async (key) => key !== 'realNameEnabled');
+      const res = mockRes();
+      await userController.submitRealName(mockReq({ body: { realName: '张三', idCard: '110101199001011234', front: 'f', back: 'b' } }), res);
+      expect(res.status).toHaveBeenCalledWith(403);
+      expect(User.findByPk).not.toHaveBeenCalled();
+    });
+
     it('submitRealName rejects missing fields and invalid id card', async () => {
       const missing = mockRes();
       await userController.submitRealName(mockReq({ body: {} }), missing);
@@ -774,8 +847,18 @@ describe('Controller - User', () => {
       User.findByPk.mockResolvedValue({ id: 100001, update });
       const res = mockRes();
       await userController.submitRealName(mockReq({ body: { realName: '张三', idCard: '110101199001011234', front: 'f', back: 'b' } }), res);
-      expect(update).toHaveBeenCalled();
+      expect(update).toHaveBeenCalledWith(expect.objectContaining({ real_name_status: 1 }));
       expect(res.status).toHaveBeenCalledWith(200);
+    });
+
+    it('submitRealName 自动通过时直接置已认证并回传状态', async () => {
+      settingsService.getBooleanSetting.mockImplementation(async (key) => key === 'realNameEnabled' || key === 'realNameAutoApprove');
+      const update = jest.fn().mockResolvedValue(true);
+      User.findByPk.mockResolvedValue({ id: 100001, real_name_status: 0, update });
+      const res = mockRes();
+      await userController.submitRealName(mockReq({ body: { realName: '张三', idCard: '110101199001011234', front: 'f', back: 'b' } }), res);
+      expect(update).toHaveBeenCalledWith(expect.objectContaining({ real_name_status: 2 }));
+      expect(res.json.mock.calls[0][0].data).toMatchObject({ status: 2, autoApproved: true });
     });
 
     it('getRealNameStatus masks data and handles missing user', async () => {
@@ -789,6 +872,8 @@ describe('Controller - User', () => {
       expect(data.realName).toBe('**丰');
       expect(data.idCard).toBe('110***********1234');
       expect(data.time).toBe(123);
+      expect(data.enabled).toBe(true);
+      expect(data.autoApprove).toBe(false);
 
       User.findByPk.mockResolvedValue(null);
       const missing = mockRes();
@@ -801,7 +886,7 @@ describe('Controller - User', () => {
       const ok = mockRes();
       await userController.getRealNameStatus(mockReq(), ok);
       const data = ok.json.mock.calls[0][0].data;
-      expect(data).toEqual({ status: 0, realName: '', idCard: '', time: 0 });
+      expect(data).toEqual({ status: 0, realName: '', idCard: '', time: 0, enabled: true, autoApprove: false });
 
       User.findByPk.mockRejectedValue(new Error('bad'));
       const err = mockRes();
@@ -1032,14 +1117,14 @@ describe('Controller - User', () => {
   });
 
   describe('skin shop endpoints（审计 H-6）', () => {
-    const skin = { id: 'sf8', type: 'frame', name: '暗夜流光', price: 8888, vipLevel: 4 };
+    const skin = { id: 'sf8', type: 'frame', name: '暗夜流光', price: 8888, vipOnly: true };
 
     it('listSkins 返回服务端目录与用户状态', async () => {
-      skinService.listForUser.mockResolvedValue({ balance: 500, items: [], unlocked: false, needLevel: 45 });
+      skinService.listForUser.mockResolvedValue({ balance: 500, types: ['frame'], items: [] });
       const res = mockRes();
       await userController.listSkins(mockReq(), res);
       expect(skinService.listForUser).toHaveBeenCalledWith(100001);
-      expect(res.json.mock.calls[0][0].data).toEqual({ balance: 500, items: [], unlocked: false, needLevel: 45 });
+      expect(res.json.mock.calls[0][0].data).toEqual({ balance: 500, types: ['frame'], items: [] });
     });
 
     it('listSkins 异常回 500', async () => {
@@ -1062,7 +1147,7 @@ describe('Controller - User', () => {
       await userController.purchaseSkin(mockReq({ body: { skinId: 'sf8' } }), res);
       expect(skinService.purchase).toHaveBeenCalledWith(100001, 'sf8');
       expect(res.json.mock.calls[0][0].data).toEqual({
-        skin: { id: 'sf8', type: 'frame', name: '暗夜流光', price: 8888, vipLevel: 4 },
+        skin: { id: 'sf8', type: 'frame', name: '暗夜流光', price: 8888, vipOnly: true },
         charged: 8888,
         alreadyOwned: false,
         balance: 112
@@ -1072,7 +1157,7 @@ describe('Controller - User', () => {
 
     it('purchaseSkin 免费装扮回「已获得」且 charged=0', async () => {
       skinService.purchase.mockResolvedValue({
-        skin: { id: 'sf1', type: 'frame', name: '简约白边', price: 0, vipLevel: 0 },
+        skin: { id: 'sf1', type: 'frame', name: '简约白边', price: 0, vipOnly: false },
         charged: 0,
         alreadyOwned: false,
         balance: 100
@@ -1090,17 +1175,6 @@ describe('Controller - User', () => {
       expect(res.status).toHaveBeenCalledWith(422);
       expect(res.json.mock.calls[0][0].message).toBe('金币不足，请先充值');
       expect(res.json.mock.calls[0][0].errors.skin).toEqual(['INSUFFICIENT_BALANCE']);
-    });
-
-    it('purchaseSkin 把等级不足转 422 并保留 Lv 提示', async () => {
-      skinService.purchase.mockRejectedValue(Object.assign(
-        new Error('等级不足：解锁装扮商城需要 Lv.45（当前 Lv.3）'),
-        { code: 'LEVEL_NOT_ENOUGH', needLevel: 45 }
-      ));
-      const res = mockRes();
-      await userController.purchaseSkin(mockReq({ body: { skinId: 'sf8' } }), res);
-      expect(res.status).toHaveBeenCalledWith(422);
-      expect(res.json.mock.calls[0][0].errors.level[0]).toContain('Lv.45');
     });
 
     it('purchaseSkin 未预期错误回 500 且不泄露内部信息', async () => {
@@ -1139,7 +1213,7 @@ describe('Controller - User', () => {
     });
 
     it('purchaseSkin 需要 VIP 时 422', async () => {
-      skinService.purchase.mockRejectedValue(Object.assign(new Error('需要 VIP4 及以上才可购买'), { code: 'SKIN_VIP_REQUIRED' }));
+      skinService.purchase.mockRejectedValue(Object.assign(new Error('需要开通 VIP 才可购买'), { code: 'SKIN_VIP_REQUIRED' }));
       skinService.isBusinessError.mockReturnValueOnce(true);
       const res = mockRes();
       await userController.purchaseSkin(mockReq({ body: { skinId: 'sf8' } }), res);
@@ -1148,97 +1222,94 @@ describe('Controller - User', () => {
     });
   });
 
-  describe('level endpoints and benefit gates', () => {
-    const gateError = () => Object.assign(
-      new Error('等级不足：解锁在线状态隐身需要 Lv.10（当前 Lv.3）'),
-      { code: 'LEVEL_NOT_ENOUGH', needLevel: 10 }
-    );
-    const gatedBenefits = () => levelService.requireLevel.mock.calls.map(c => c[1]);
+  describe('VIP benefit gates（用户体系二元化）', () => {
+    const vipUser = () => ({ id: 100001, vip: 1, vip_expire_time: Math.floor(Date.now() / 1000) + 86400 });
+    const normalUser = () => ({ id: 100001, vip: 0, vip_expire_time: 0 });
 
-    beforeEach(() => {
-      // clearAllMocks 不会移除其他用例设过的 mockRejectedValue，门槛实现必须逐用例复位
-      levelService.requireLevel.mockReset();
-    });
-
-    it('updateUserInfo only gates the signature when a value is written', async () => {
-      await userController.updateUserInfo(mockReq({ body: { dec: '  ' } }), mockRes());
-      expect(levelService.requireLevel).not.toHaveBeenCalled();
-
-      await userController.updateUserInfo(mockReq({ body: { dec: '新人求带' } }), mockRes());
-      expect(levelService.requireLevel).toHaveBeenCalledWith(100001, 'signature');
-    });
-
-    it('updateUserInfo maps a failed gate to 422', async () => {
-      levelService.requireLevel.mockRejectedValue(gateError());
+    it('updateUserInfo 写个性签名不再设门槛（全员开放）', async () => {
+      User.findByPk.mockResolvedValue(normalUser());
       const res = mockRes();
       await userController.updateUserInfo(mockReq({ body: { dec: '新人求带' } }), res);
-      expect(res.status).toHaveBeenCalledWith(422);
-      expect(res.json.mock.calls[0][0].message).toContain('Lv.10');
+      expect(authService.updateUserInfo).toHaveBeenCalled();
     });
 
-    it('savePref gates only the benefits the request actually turns on', async () => {
-      await userController.savePref(mockReq({ body: { data: { stealthSettings: { stealth: false } } } }), mockRes());
-      expect(levelService.requireLevel).not.toHaveBeenCalled();
-
+    it('savePref 对非 VIP 开启隐身访问回 422', async () => {
+      User.findByPk.mockResolvedValue(normalUser());
+      const res = mockRes();
       await userController.savePref(
-        mockReq({ body: { data: { stealthSettings: { stealth: true }, selectedBadge: 'gold' } } }),
-        mockRes()
+        mockReq({ body: { data: { stealthSettings: { stealth: true } } } }),
+        res
       );
-      expect(gatedBenefits()).toEqual(['stealth_visit', 'identity_badge']);
+      expect(res.status).toHaveBeenCalledWith(422);
+      expect(res.json.mock.calls[0][0].message).toContain('开通 VIP 后可使用该权益');
+    });
 
-      levelService.requireLevel.mockClear();
-      await userController.savePref(mockReq({ body: { data: { skinShop: { owned: {} } } } }), mockRes());
-      expect(levelService.requireLevel).not.toHaveBeenCalled();
+    it('savePref 对 VIP 开启隐身访问放行', async () => {
+      User.findByPk.mockResolvedValue(vipUser());
+      UserPref.findOne.mockResolvedValue(null);
+      UserPref.create.mockResolvedValue({ id: 1 });
+      const res = mockRes();
+      await userController.savePref(
+        mockReq({ body: { data: { stealthSettings: { stealth: true } } } }),
+        res
+      );
+      expect(res.status).toHaveBeenCalledWith(200);
+    });
 
-      // 审计 H-6：带 spend 的偏好请求直接被拒，门槛判定改由 /api/user/skins/purchase 负责
-      levelService.requireLevel.mockClear();
+    it('savePref 对非 VIP 提交优先匹配设置回 422', async () => {
+      User.findByPk.mockResolvedValue(normalUser());
+      const res = mockRes();
+      await userController.savePref(
+        mockReq({ body: { data: { priorityMatchingSettings: { priorityPush: true } } } }),
+        res
+      );
+      expect(res.status).toHaveBeenCalledWith(422);
+    });
+
+    it('savePref 关闭优先匹配不触发 VIP 门槛（普通用户也能关闭）', async () => {
+      UserPref.findOne.mockResolvedValue(null);
+      UserPref.create.mockResolvedValue({ id: 1 });
+
+      const offRes = mockRes();
+      await userController.savePref(
+        mockReq({ body: { data: { priorityMatchingSettings: { priorityPush: false } } } }),
+        offRes
+      );
+      expect(offRes.status).toHaveBeenCalledWith(200);
+      expect(User.findByPk).not.toHaveBeenCalled();
+    });
+
+    it('savePref 带空 priorityMatchingSettings 对象不触发 VIP 门槛', async () => {
+      UserPref.findOne.mockResolvedValue(null);
+      UserPref.create.mockResolvedValue({ id: 1 });
+
+      const emptyRes = mockRes();
+      await userController.savePref(mockReq({ body: { data: { priorityMatchingSettings: {} } } }), emptyRes);
+      expect(emptyRes.status).toHaveBeenCalledWith(200);
+    });
+
+    it('savePref 关闭隐身或纯保存普通偏好不触发 VIP 门槛', async () => {
+      UserPref.findOne.mockResolvedValue(null);
+      UserPref.create.mockResolvedValue({ id: 1 });
+
+      const offRes = mockRes();
+      await userController.savePref(mockReq({ body: { data: { stealthSettings: { stealth: false } } } }), offRes);
+      expect(offRes.status).toHaveBeenCalledWith(200);
+
+      const normalRes = mockRes();
+      await userController.savePref(mockReq({ body: { data: { skinShop: { owned: {} } } } }), normalRes);
+      expect(normalRes.status).toHaveBeenCalledWith(200);
+      expect(User.findByPk).not.toHaveBeenCalled();
+    });
+
+    it('savePref 带 spend 的请求直接 422，不进入 VIP 门槛判定', async () => {
       const rejected = mockRes();
       await userController.savePref(
-        mockReq({ body: { data: { skinShop: { owned: {} }, priorityMatchingSettings: { priorityPush: true } }, spend: 10 } }),
+        mockReq({ body: { data: { priorityMatchingSettings: { priorityPush: true } }, spend: 10 } }),
         rejected
       );
       expect(rejected.status).toHaveBeenCalledWith(422);
-      expect(levelService.requireLevel).not.toHaveBeenCalled();
-    });
-
-    it('savePref returns the server level reason on a failed gate', async () => {
-      levelService.requireLevel.mockRejectedValue(gateError());
-      const res = mockRes();
-      await userController.savePref(mockReq({ body: { data: { priorityMatchingSettings: {} } } }), res);
-      expect(res.status).toHaveBeenCalledWith(422);
-      expect(res.json.mock.calls[0][0].errors.level[0]).toContain('Lv.10');
-    });
-
-    it('getLevelInfo returns the level payload', async () => {
-      levelService.getInfo.mockResolvedValue({ lv: 12, exp: 300 });
-      const res = mockRes();
-      await userController.getLevelInfo(mockReq(), res);
-      expect(levelService.getInfo).toHaveBeenCalledWith(100001);
-      expect(res.json.mock.calls[0][0].data).toEqual({ lv: 12, exp: 300 });
-    });
-
-    it('getLevelInfo maps errors to 500', async () => {
-      levelService.getInfo.mockRejectedValue(new Error('db fail'));
-      const res = mockRes();
-      await userController.getLevelInfo(mockReq(), res);
-      expect(res.status).toHaveBeenCalledWith(500);
-    });
-
-    it('checkIn maps 今日已签到 to 422 and other failures to 500', async () => {
-      levelService.checkIn.mockRejectedValue(new Error('今日已签到'));
-      const dup = mockRes();
-      await userController.checkIn(mockReq(), dup);
-      expect(dup.status).toHaveBeenCalledWith(422);
-
-      levelService.checkIn.mockResolvedValue({ lv: 4, exp: 10 });
-      const ok = mockRes();
-      await userController.checkIn(mockReq(), ok);
-      expect(ok.status).toHaveBeenCalledWith(200);
-
-      levelService.checkIn.mockRejectedValue(new Error('db fail'));
-      const bad = mockRes();
-      await userController.checkIn(mockReq(), bad);
-      expect(bad.status).toHaveBeenCalledWith(500);
+      expect(User.findByPk).not.toHaveBeenCalled();
     });
   });
 });

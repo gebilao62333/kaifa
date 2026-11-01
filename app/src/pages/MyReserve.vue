@@ -1,18 +1,17 @@
 <template>
   <PageLayout>
     <template #nav>
-      <text class="back-btn" @click="goBack">←</text>
-      <text class="nav-title">我的预约</text>
-      <text class="placeholder"></text>
+      <NavBar title="我的预约" />
     </template>
 
+    <view class="page-body">
     <!-- C-2：同一页面区分「我发起的」与「我收到的」，接单方流程不再缺失 -->
     <view class="role-switch">
       <button class="role-btn" :class="{ active: role === 'user' }" @click="switchRole('user')">我发起的</button>
       <button class="role-btn" :class="{ active: role === 'companion' }" @click="switchRole('companion')">我收到的</button>
     </view>
 
-    <view class="tabs">
+    <view class="tabs" role="tablist">
       <view
         v-for="tab in tabs"
         :key="tab.value"
@@ -22,46 +21,13 @@
       >{{ tab.label }}</view>
     </view>
 
-    <!-- C-2：陪玩师可约时段管理（后端 /api/reserve/slots* 已就绪） -->
-    <view class="slots-panel" v-if="role === 'companion'">
-      <view class="slots-header">
-        <text class="slots-title">可约时段</text>
-        <text class="slots-hint">只有开启的时段，用户才能预约</text>
-      </view>
-      <view class="slots-form">
-        <!-- App 原生端没有 browser date/time input，统一用 uni picker（H5/App 通用） -->
-        <picker mode="date" :value="slotDate" @change="onSlotDateChange">
-          <view class="slots-input">{{ slotDate || '选择日期' }}</view>
-        </picker>
-        <picker mode="time" :value="slotTime" @change="onSlotTimeChange">
-          <view class="slots-input">{{ slotTime || '选择时间' }}</view>
-        </picker>
-        <button class="slots-add" :disabled="slotSaving || !slotDate || !slotTime" @click="addSlot">
-          {{ slotSaving ? '保存中...' : '添加时段' }}
-        </button>
-      </view>
-      <view class="slots-list" v-if="slotList.length > 0">
-        <view
-          v-for="slot in slotList"
-          :key="slot.slotId"
-          class="slot-chip"
-          :class="{ disabled: slot.status === 2, booked: slot.status === 1 }"
-        >
-          {{ slot.time }}
-          <em v-if="slot.status === 1">已预约</em>
-          <button v-else class="slot-toggle" @click="toggleSlot(slot)">{{ slot.status === 2 ? '开启' : '关闭' }}</button>
-        </view>
-      </view>
-      <view class="slots-empty" v-else>当天还没有设置可约时段</view>
-    </view>
-
     <view class="content">
       <view class="order-list" v-if="filteredOrders.length > 0">
         <view class="order-card" v-for="(order, index) in filteredOrders" :key="index" @click="viewOrderDetail(order)">
           <view class="order-header">
             <view class="order-type" :style="{ background: getTypeColor(order.status) }">
-              <text class="type-icon">🎮</text>
-              {{ order.gameName || '陪玩预约' }}
+              <AppIcon name="gamepad" :size="14" class="type-icon" />
+              {{ order.gameName || '搭子预约' }}
             </view>
             <view class="order-status" :style="{ color: getStatusColor(order.status) }">{{ statusText(order.status) }}</view>
           </view>
@@ -70,11 +36,11 @@
             <view class="order-info">
               <view class="order-name">{{ order.companionName }}</view>
               <view class="order-game">
-                <text class="game-icon">🎮</text>
-                {{ order.gameName || '陪玩服务' }}
+                <AppIcon name="gamepad" :size="16" class="game-icon" />
+                {{ order.gameName || '搭子服务' }}
               </view>
-              <view class="order-detail">📅 {{ order.date }} {{ order.time }}</view>
-              <view class="order-detail">🆔 预约号 {{ order.reserveId }}</view>
+              <view class="order-detail"><AppIcon name="calendar" :size="13" class="detail-icon" /> {{ order.date }} {{ order.time }}</view>
+              <view class="order-detail"><AppIcon name="id-card" :size="13" class="detail-icon" /> 预约号 {{ order.reserveId }}</view>
             </view>
           </view>
           <view class="order-footer">
@@ -95,53 +61,67 @@
         </view>
       </view>
 
-      <view class="empty-state" v-else>
-        <view class="empty-icon">📋</view>
-        <view class="empty-text">暂无预约记录</view>
-        <view class="empty-hint">{{ role === 'companion' ? '还没有人预约你，先去「我的服务」开启接单吧' : '快去预约陪玩师吧' }}</view>
-        <button class="empty-btn" @click="goHome">去首页</button>
-      </view>
+      <StateBlock
+        v-else
+        state="empty"
+        empty-icon="clipboard"
+        empty-text="暂无预约记录"
+        :empty-hint="role === 'companion' ? '还没有人预约你，先去「我的服务」开启接单吧' : '快去预约搭子吧'"
+        action-text="去首页"
+        @action="goHome"
+      />
+    </view>
     </view>
 
-    <view class="modal detail-modal" v-if="showDetail" @click.self="showDetail = false">
-      <view class="modal-content">
+    <CenterModal
+      :model-value="showDetail"
+      :teleport="false"
+      overlay-class="modal detail-modal"
+      box-class="modal-content"
+      max-width="420px"
+      @update:model-value="showDetail = $event"
+    >
+      <template #header>
         <view class="detail-header">
           <view class="detail-avatar" :style="{ background: 'url(' + currentOrder?.companionAvatar + ') center/cover' }"></view>
           <view class="detail-info">
             <view class="detail-name">{{ currentOrder?.companionName }}</view>
-            <view class="detail-game">{{ currentOrder?.gameName || '陪玩服务' }}</view>
+            <view class="detail-game">{{ currentOrder?.gameName || '搭子服务' }}</view>
           </view>
-          <text class="detail-loading" v-if="detailLoading">加载中...</text>
-          <text class="detail-close" @click="showDetail = false">✕</text>
+          <text class="detail-loading" v-if="detailLoading">加载中…</text>
+          <text class="detail-close" role="button" aria-label="关闭" @click="showDetail = false">
+            <AppIcon name="x" :size="20" />
+          </text>
         </view>
-        <view class="detail-body" v-if="currentOrder">
-          <view class="detail-item">
-            <view class="detail-label">预约状态</view>
-            <view class="detail-value" :style="{ color: getStatusColor(currentOrder.status) }">{{ statusText(currentOrder.status) }}</view>
-          </view>
-          <view class="detail-item">
-            <view class="detail-label">{{ role === 'companion' ? '预约用户' : '陪玩师' }}</view>
-            <view class="detail-value">{{ currentOrder.companionName }}</view>
-          </view>
-          <view class="detail-item">
-            <view class="detail-label">服务项目</view>
-            <view class="detail-value">{{ currentOrder.gameName || '陪玩服务' }}</view>
-          </view>
-          <view class="detail-item">
-            <view class="detail-label">预约时间</view>
-            <view class="detail-value">{{ currentOrder.date }} {{ currentOrder.time }}</view>
-          </view>
-          <view class="detail-item">
-            <view class="detail-label">预约号</view>
-            <view class="detail-value">{{ currentOrder.reserveId }}</view>
-          </view>
-          <view class="detail-item">
-            <view class="detail-label">下单时间</view>
-            <view class="detail-value">{{ formatTime(currentOrder.createTime) }}</view>
-          </view>
+      </template>
+
+      <view class="detail-body" v-if="currentOrder">
+        <view class="detail-item">
+          <view class="detail-label">预约状态</view>
+          <view class="detail-value" :style="{ color: getStatusColor(currentOrder.status) }">{{ statusText(currentOrder.status) }}</view>
+        </view>
+        <view class="detail-item">
+          <view class="detail-label">{{ role === 'companion' ? '预约用户' : '搭子' }}</view>
+          <view class="detail-value">{{ currentOrder.companionName }}</view>
+        </view>
+        <view class="detail-item">
+          <view class="detail-label">服务项目</view>
+          <view class="detail-value">{{ currentOrder.gameName || '搭子服务' }}</view>
+        </view>
+        <view class="detail-item">
+          <view class="detail-label">预约时间</view>
+          <view class="detail-value">{{ currentOrder.date }} {{ currentOrder.time }}</view>
+        </view>
+        <view class="detail-item">
+          <view class="detail-label">预约号</view>
+          <view class="detail-value">{{ currentOrder.reserveId }}</view>
+        </view>
+        <view class="detail-item">
+          <view class="detail-label">下单时间</view>
+          <view class="detail-value">{{ formatTime(currentOrder.createTime) }}</view>
         </view>
       </view>
-    </view>
+    </CenterModal>
   </PageLayout>
 </template>
 
@@ -150,13 +130,15 @@ import { ref, computed, onMounted } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { useRouter } from '@/common/route'
 import PageLayout from '../components/PageLayout.vue'
+import NavBar from '../components/ui/NavBar.vue'
+import StateBlock from '../components/ui/StateBlock.vue'
+import CenterModal from '../components/ui/CenterModal.vue'
+import AppIcon from '@/components/AppIcon.vue'
 import reserveService from '../services/reserveService'
 import { toast } from '../composables/useToast'
-import { useUserStore } from '../store/user-info'
 import SafeImage from '../components/SafeImage.vue'
 
 const router = useRouter()
-const userStore = useUserStore()
 
 // C-2：role=user 看「我发起的」，role=companion 看「我收到的」（后端 /api/reserve/list?role=）
 const role = ref('user')
@@ -175,7 +157,6 @@ const tabs = [
 
 const currentTab = ref(0)
 const orders = ref([])
-const loading = ref(false)
 const showDetail = ref(false)
 const currentOrder = ref(null)
 const detailLoading = ref(false)
@@ -193,10 +174,11 @@ const formatTime = (ts) => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-// silent 仅抑制失败 toast：本页没有用 loading 渲染骨架，静默刷新照旧占用并发锁
+// silent 仅抑制失败 toast；请求序号保证「最新一次切换生效」：快速切换 role/tab 时旧响应直接丢弃，
+// 不再用 loading 并发锁（旧实现在首载在途时切「我收到的」会整次丢请求，列表停留在「我发起的」）
+let loadSeq = 0
 const loadOrders = async (silent = false) => {
-  if (loading.value) return
-  loading.value = true
+  const seq = ++loadSeq
   try {
     const res = await reserveService.getReserveList({
       status: currentTab.value,
@@ -204,11 +186,10 @@ const loadOrders = async (silent = false) => {
       page: 1,
       pageSize: 50
     })
+    if (seq !== loadSeq) return
     orders.value = res.data?.list || []
   } catch (err) {
-    if (!silent) toast.error(err.message || '加载预约记录失败')
-  } finally {
-    loading.value = false
+    if (seq === loadSeq && !silent) toast.error(err.message || '加载预约记录失败')
   }
 }
 
@@ -217,7 +198,6 @@ const switchRole = (value) => {
   role.value = value
   currentTab.value = 0
   loadOrders()
-  if (value === 'companion') loadSlots()
 }
 
 const switchTab = (value) => {
@@ -245,15 +225,30 @@ const confirmAction = (message) => new Promise((resolve) => {
   resolve(false)
 })
 
-const askRejectReason = () => new Promise((resolve) => {
+// 取消预约的退款口径与后端一致：≥24h 全退、≥12h 退 50%、<12h 不退
+const calcCancelRefund = (order) => {
+  const price = Number(order && order.price) || 0
+  if (!price || !order.date || !order.time) return { rate: 0, amount: 0, known: false }
+  const target = new Date(`${order.date}T${order.time}`).getTime()
+  if (!Number.isFinite(target)) return { rate: 0, amount: 0, known: false }
+  const hours = (target - Date.now()) / 3600000
+  const rate = hours >= 24 ? 1 : (hours >= 12 ? 0.5 : 0)
+  return { rate, amount: Math.round(price * rate * 100) / 100, known: true }
+}
+
+const askRejectReason = (order) => new Promise((resolve) => {
+  const amount = Number(order && order.price) || 0
+  const hint = amount > 0
+    ? `拒绝后将全额退回用户 ${amount} 金币。`
+    : '拒绝后该预约将关闭。'
   if (typeof window !== 'undefined' && typeof window.prompt === 'function') {
-    resolve(window.prompt('请输入拒绝原因（可留空）', ''))
+    resolve(window.prompt(`${hint}\n请输入拒绝原因（可留空）`, ''))
     return
   }
   if (typeof uni !== 'undefined' && uni.showModal) {
     uni.showModal({
       title: '拒绝预约',
-      content: '确定拒绝该预约吗？',
+      content: `确定拒绝该预约吗？${hint}`,
       success: (res) => resolve(res.confirm ? '' : null),
       fail: () => resolve(null)
     })
@@ -269,27 +264,28 @@ const confirmOrder = async (order) => {
     toast.success('已接受预约')
     loadOrders()
   } catch (err) {
-    toast.error(err.message || '接受失败')
+    toast.error(err.message || '接受失败，请稍后重试')
     loadOrders()
   }
 }
 
 const rejectOrder = async (order) => {
-  const reason = await askRejectReason()
+  const reason = await askRejectReason(order)
   if (reason === null) return
+  const amount = Number(order && order.price) || 0
   try {
     await reserveService.rejectReserve(order.reserveId, reason)
-    toast.success('已拒绝预约')
+    toast.success(amount > 0 ? `已拒绝预约，${amount} 金币已退回` : '已拒绝预约')
     loadOrders()
   } catch (err) {
-    toast.error(err.message || '拒绝失败')
+    toast.error(err.message || '拒绝失败，请稍后重试')
     loadOrders()
   }
 }
 
 // C-2 用户侧：确认服务已完成后结算（后端 complete 仅允许 status=1）
 const completeOrder = async (order) => {
-  if (!(await confirmAction('确认服务已完成？完成后将结算给陪玩师'))) return
+  if (!(await confirmAction('确定服务已完成吗？完成后将结算给搭子。'))) return
   try {
     await reserveService.completeReserve(order.reserveId)
     toast.success('预约已完成')
@@ -300,69 +296,17 @@ const completeOrder = async (order) => {
   }
 }
 
-// ===== C-2 可约时段管理 =====
-const todayStr = () => {
-  const d = new Date()
-  const pad = n => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-}
-
-const slotDate = ref(todayStr())
-const slotTime = ref('20:00')
-const slotList = ref([])
-const slotSaving = ref(false)
-
-// App 端 picker 回调；H5 同样适用
-const onSlotDateChange = (e) => {
-  slotDate.value = e.detail.value
-  loadSlots()
-}
-const onSlotTimeChange = (e) => {
-  slotTime.value = e.detail.value
-}
-
-// app 的 user store 用 getter 暴露 userId（state.profile.userId）
-const myUserId = () => Number(userStore.userId) || 0
-
-const loadSlots = async () => {
-  const companionId = myUserId()
-  if (!companionId) return
-  try {
-    const res = await reserveService.getSlots({ companionId, date: slotDate.value, includeDisabled: true })
-    slotList.value = res.data?.list || res.data || []
-  } catch (err) {
-    slotList.value = []
-  }
-}
-
-const addSlot = async () => {
-  if (slotSaving.value || !slotDate.value || !slotTime.value) return
-  slotSaving.value = true
-  try {
-    await reserveService.batchCreateSlots([{ date: slotDate.value, time: slotTime.value }])
-    toast.success('时段已添加')
-    await loadSlots()
-  } catch (err) {
-    toast.error(err.message || '添加失败')
-  } finally {
-    slotSaving.value = false
-  }
-}
-
-const toggleSlot = async (slot) => {
-  try {
-    await reserveService.toggleSlot(slot.slotId)
-    await loadSlots()
-  } catch (err) {
-    toast.error(err.message || '切换失败')
-  }
-}
-
 const cancelOrder = async (order) => {
-  if (!(await confirmAction('确定要取消这个预约吗？'))) return
+  const refund = calcCancelRefund(order)
+  const refundText = refund.known
+    ? (refund.amount > 0
+      ? `按规则本次可退 ${refund.amount} 金币（≥24h 全退，≥12h 退 50%，<12h 不退）。`
+      : '距预约开始不足 12 小时，按规则不可退款。')
+    : '退款金额以服务端结算为准。'
+  if (!(await confirmAction(`确定要取消这个预约吗？${refundText}`))) return
   try {
     await reserveService.cancelReserve(order.reserveId)
-    toast.success('预约已取消')
+    toast.success(refund.amount > 0 ? `预约已取消，${refund.amount} 金币已退回` : '预约已取消')
     loadOrders()
   } catch (err) {
     toast.error(err.message || '取消失败')
@@ -370,7 +314,7 @@ const cancelOrder = async (order) => {
 }
 
 const contactUser = (order) => {
-  // 「我发起的」联系陪玩师；「我收到的」联系预约用户（后端列表同时返回 userId 与 companionId）。
+  // 「我发起的」联系搭子；「我收到的」联系预约用户（后端列表同时返回 userId 与 companionId）。
   // 历史实现固定用 companionId，接单方点「联系对方」会进入自己与自己的会话。
   const peerId = role.value === 'companion'
     ? (order.userId || order.user_id)
@@ -432,15 +376,13 @@ const goHome = () => {
   router.push('/')
 }
 
-// 返回预约页时静默刷新当前视角；接单方连同时段一起刷新
+// 返回预约页时静默刷新当前视角
 const refreshOnShow = () => {
   loadOrders(true)
-  if (role.value === 'companion') loadSlots()
 }
 
 onMounted(() => {
   loadOrders()
-  // 用户默认在「我发起的」；切到「我收到的」时才加载时段管理
 })
 // 首次 onShow 由 onMounted 首载，后续 onShow（返回本页）才静默刷新
 let __firstShow = true
@@ -454,206 +396,141 @@ onShow(() => {
 </script>
 
 <style scoped>
-.back-btn,
-.placeholder {
-  width: 40px;
-  font-size: 20px;
-  color: white;
-  cursor: pointer;
+/* 我的预约页返回按钮单独设为 30×30，不影响其他页面 */
+:deep(.back-btn) {
+  width: 30px !important;
+  height: 30px !important;
+  min-width: 30px !important;
+  min-height: 30px !important;
 }
 
-.nav-title {
-  flex: 1;
-  text-align: center;
-  font-size: 18px;
-  font-weight: bold;
-  color: white;
+/* 本页空态纵向留白收紧到 8px（仅作用于我的预约页的 StateBlock） */
+.state-block :deep(.empty-state) {
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+
+.page-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--page-gutter) 0;
 }
 
 /* C-2：角色切换 + 可约时段管理 */
 .role-switch {
   display: flex;
-  gap: 8px;
-  padding: 10px 16px;
-  background: white;
-  border-bottom: 1px solid #f0f0f0;
+  gap: var(--space-2xs);
+  padding: var(--space-2xs);
+  background: var(--surface-sunken, #f2f3f7);
+  border-radius: var(--radius-md);
 }
 
 .role-btn {
   flex: 1;
-  padding: 8px 0;
-  border: 1px solid var(--color-primary);
-  border-radius: 18px;
-  background: #fff;
-  color: var(--color-primary);
-  font-size: 14px;
+  /* 角色切换热区 40px */
+  height: 40px;
+  padding-top: 16px;
+  padding-bottom: 16px;
+  line-height: 1;
+  border: none;
+  touch-action: manipulation;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--font-sm);
   cursor: pointer;
+  transition: background-color var(--duration-base) var(--ease-standard),
+    color var(--duration-base) var(--ease-standard),
+    box-shadow var(--duration-base) var(--ease-standard);
 }
 
 .role-btn.active {
-  background: var(--gradient-primary);
-  color: #fff;
-  border-color: transparent;
-}
-
-.slots-panel {
-  margin: 12px 16px 0;
-  padding: 14px;
-  background: #fff;
-  border-radius: 12px;
-  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.05);
-}
-
-.slots-header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  margin-bottom: 10px;
-}
-
-.slots-title {
-  font-size: 15px;
-  font-weight: 600;
-  color: #333;
-}
-
-.slots-hint {
-  font-size: 12px;
-  color: #999;
-}
-
-.slots-form {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-
-.slots-input {
-  flex: 1;
-  min-width: 0;
-  padding: 8px;
-  border: 1px solid #e5e5e5;
-  border-radius: 8px;
-  font-size: 13px;
-  background: #fafafa;
-}
-
-.slots-add {
-  padding: 8px 14px;
-  border: none;
-  border-radius: 8px;
-  background: var(--gradient-primary);
-  color: #fff;
-  font-size: 13px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.slots-add:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.slots-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.slot-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border-radius: 14px;
-  background: #eefbf1;
-  color: #2e7d32;
-  font-size: 13px;
-}
-
-.slot-chip.disabled {
-  background: #f5f5f5;
-  color: #999;
-}
-
-.slot-chip.booked {
-  background: #fff7e6;
-  color: #d48806;
-}
-
-.slot-chip em {
-  font-style: normal;
-  font-size: 12px;
-}
-
-.slot-toggle {
-  border: none;
-  background: transparent;
+  margin-top: 2px;
+  margin-bottom: 2px;
+  background: var(--surface, #fff);
   color: var(--color-primary);
-  font-size: 12px;
-  cursor: pointer;
-  padding: 0;
+  font-weight: 600;
+  box-shadow: var(--shadow-sm);
 }
 
-.slots-empty {
-  font-size: 13px;
-  color: #aaa;
-}
-
+/* 五个状态 Tab 横滑胶囊：等分会把「已取消」挤到换行 */
 .tabs {
   display: flex;
-  background: white;
-  border-bottom: 1px solid #f0f0f0;
+  gap: var(--space-xs);
+  /* 四边留白统一收紧为 8px */
+  padding: 8px;
+  background: var(--card-bg, #fff);
+  border: var(--card-border, 1px solid var(--border));
+  border-radius: var(--radius-md);
+  overflow-x: auto;
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  /* 横滑时右侧渐隐提示，避免窄屏最后一枚胶囊看起来被硬裁切 */
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+}
+
+.tabs::-webkit-scrollbar {
+  display: none;
 }
 
 .tab-item {
-  flex: 1;
-  padding: 14px;
-  text-align: center;
-  font-size: 14px;
-  color: #666;
+  /* 胶囊统一缩小 20%（视觉与占位同步） */
+  zoom: var(--ui-scale);
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 var(--space-sm);
+  border-radius: var(--radius-pill);
+  font-size: var(--font-sm);
+  line-height: 1;
+  color: var(--text-secondary);
+  background: var(--surface-sunken, #f2f3f7);
   cursor: pointer;
-  position: relative;
-  transition: all 0.2s;
+  white-space: nowrap;
+  touch-action: manipulation;
+  transition: background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
 }
 
 .tab-item:active {
-  background: #f5f5f5;
+  transform: scale(0.97);
 }
 
 .tab-item.active {
-  color: var(--color-primary);
+  background: var(--gradient-primary);
+  color: #fff;
   font-weight: 500;
 }
 
-.tab-item.active::after {
-  content: '';
-  position: absolute;
-  bottom: 0;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 40px;
-  height: 3px;
-  background: var(--gradient-primary);
-  border-radius: 2px;
-}
-
 .content {
-  padding: 12px;
+  display: flex;
+  flex-direction: column;
 }
 
 .order-card {
-  background: white;
-  border-radius: 0px;
-  margin-bottom: 12px;
+  background: var(--card-bg, #fff);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  margin-bottom: var(--space-sm);
   overflow: hidden;
   cursor: pointer;
-  transition: all 0.2s;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+  transition: box-shadow var(--duration-base) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-standard);
 }
 
 .order-card:active {
-  transform: scale(0.98);
+  transform: scale(0.97);
+}
+
+@media (hover: hover) {
+  .order-card:hover {
+    border-color: var(--border-strong);
+  }
 }
 
 .order-header {
@@ -661,7 +538,7 @@ onShow(() => {
   justify-content: space-between;
   align-items: center;
   padding: 12px 16px;
-  border-bottom: 1px solid #f5f5f5;
+  border-bottom: 1px solid var(--divider);
 }
 
 .order-type {
@@ -675,7 +552,7 @@ onShow(() => {
 }
 
 .type-icon {
-  font-size: 14px;
+  display: inline-flex;
 }
 
 .order-status {
@@ -711,20 +588,13 @@ onShow(() => {
 .order-name {
   font-size: 16px;
   font-weight: 500;
-  color: #333;
+  color: var(--text-primary);
   margin-bottom: 6px;
   display: flex;
   align-items: center;
   gap: 6px;
 }
 
-.vip-badge {
-  background: linear-gradient(135deg, #ffd700, #ffaa00);
-  color: white;
-  font-size: 10px;
-  padding: 2px 6px;
-  border-radius: 6px;
-}
 
 .order-game {
   font-size: 13px;
@@ -736,46 +606,36 @@ onShow(() => {
 }
 
 .game-icon {
-  font-size: 16px;
+  display: inline-flex;
+}
+
+.detail-icon {
+  vertical-align: -2px;
+  margin-right: 2px;
 }
 
 .order-detail {
   font-size: 13px;
-  color: #999;
+  color: var(--text-muted);
   margin-bottom: 4px;
 }
 
-.order-price {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 6px;
-}
 
-.price-label {
-  font-size: 13px;
-  color: #999;
-}
 
-.price-value {
-  font-size: 18px;
-  font-weight: bold;
-  color: #ff6b6b;
-}
 
 .order-footer {
   display: flex;
   justify-content: space-between;
   align-items: center;
   padding: 12px 16px;
-  border-top: 1px solid #f5f5f5;
+  border-top: 1px solid var(--divider);
   flex-wrap: wrap;
   gap: 10px;
 }
 
 .order-id {
   font-size: 12px;
-  color: #ccc;
+  color: var(--text-hint);
 }
 
 .order-actions {
@@ -785,6 +645,8 @@ onShow(() => {
 }
 
 .action-btn {
+  /* 胶囊统一缩小 20%（视觉与占位同步） */
+  zoom: var(--ui-scale);
   padding: 8px 16px;
   font-size: 13px;
   border-radius: 20px;
@@ -794,7 +656,7 @@ onShow(() => {
 }
 
 .action-btn:active {
-  transform: scale(0.95);
+  transform: scale(0.97);
 }
 
 .action-btn.primary {
@@ -803,167 +665,80 @@ onShow(() => {
 }
 
 .action-btn.secondary {
-  background: #f5f5f5;
-  color: #666;
+  background: var(--surface-sunken, #f2f3f7);
+  color: var(--text-secondary);
 }
 
-.countdown {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 8px 16px;
-  background: linear-gradient(135deg, #fff3e0, #ffe0b2);
-  border-top: 1px solid #ffcc80;
-}
 
-.countdown-icon {
-  font-size: 16px;
-}
 
-.countdown-text {
-  font-size: 12px;
-  color: #ff6b00;
-  font-weight: 500;
-}
 
-.empty-state {
-  text-align: center;
-  padding: 80px 20px;
-}
+/* 空态已由共享 StateBlock 渲染，这里只保留容器留白 */
 
-.empty-icon {
-  font-size: 80px;
-  margin-bottom: 16px;
-  opacity: 0.3;
-}
-
-.empty-text {
-  font-size: 16px;
-  color: #999;
-  margin-bottom: 8px;
-}
-
-.empty-hint {
-  font-size: 13px;
-  color: #ccc;
-  margin-bottom: 24px;
-}
-
-.empty-btn {
-  padding: 12px 40px;
-  background: var(--gradient-primary);
-  color: white;
-  border: none;
-  border-radius: 24px;
-  font-size: 15px;
-  cursor: pointer;
-}
-
-.modal {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0,0,0,0.5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
-  animation: fadeIn 0.2s;
-}
-
-@keyframes fadeIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-.modal-content {
-  width: 90%;
-  max-width: 360px;
-  background: white;
-  border-radius: 16px;
-  overflow: hidden;
-  max-height: 80vh;
-  overflow-y: auto;
-  animation: slideUp 0.3s;
-}
-
-@keyframes slideUp {
-  from {
-    transform: translateY(20px);
-    opacity: 0;
-  }
-  to {
-    transform: translateY(0);
-    opacity: 1;
-  }
-}
-
-.detail-modal .modal-content {
-  max-width: 400px;
-}
-
+/* 弹层容器与动画由 CenterModal 提供，表头这里只做「头像 + 名称 + 关闭」的横向排布 */
 .detail-header {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 20px;
-  border-bottom: 1px solid #f5f5f5;
-  position: relative;
+  gap: var(--space-sm);
+  width: 100%;
 }
 
 .detail-avatar {
-  width: 60px;
-  height: 60px;
-  border-radius: 12px;
+  flex: none;
+  width: 52px;
+  height: 52px;
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken, #f2f3f7);
 }
 
 .detail-info {
   flex: 1;
+  min-width: 0;
 }
 
 .detail-name {
-  font-size: 17px;
-  font-weight: 500;
-  color: #333;
-  margin-bottom: 4px;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2xs);
+  font-size: var(--font-lg);
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .detail-game {
-  font-size: 13px;
-  color: #999;
+  font-size: var(--font-sm);
+  color: var(--text-muted);
 }
 
 .detail-loading {
-  font-size: 12px;
-  color: #999;
-  margin-right: 20px;
+  flex: none;
+  font-size: var(--font-xs);
+  color: var(--text-muted);
 }
 
 .detail-close {
-  position: absolute;
-  top: 20px;
-  right: 20px;
-  font-size: 20px;
-  color: #999;
+  flex: none;
+  display: flex;
+  align-items: center;
+  color: var(--text-muted);
   cursor: pointer;
 }
 
 .detail-body {
-  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
 }
 
 .detail-item {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  padding: 12px 0;
-  border-bottom: 1px solid #f5f5f5;
+  gap: var(--space-sm);
+  padding: var(--space-xs) 0;
+  border-bottom: 1px solid var(--divider);
 }
 
 .detail-item:last-child {
@@ -972,12 +747,12 @@ onShow(() => {
 
 .detail-label {
   font-size: 14px;
-  color: #999;
+  color: var(--text-muted);
 }
 
 .detail-value {
   font-size: 14px;
-  color: #333;
+  color: var(--text-primary);
   text-align: right;
   max-width: 60%;
 }
@@ -985,7 +760,7 @@ onShow(() => {
 .detail-value.price {
   font-size: 18px;
   font-weight: bold;
-  color: #ff6b6b;
+  color: var(--color-price);
 }
 
 .detail-value.pending {
@@ -996,20 +771,15 @@ onShow(() => {
   color: var(--color-primary);
 }
 
-.detail-type {
-  padding: 4px 12px;
-  color: white;
-  font-size: 12px;
-  border-radius: 12px;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
 
-.loading-box {
-  text-align: center;
-  color: #999;
-  font-size: 14px;
-  padding: 60px 0;
+/* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+@media (min-width: 768px) {
+  .page-body {
+    padding: var(--space-sm) 0 0;
+  }
+
+  .content {
+    padding: 12px 0;
+  }
 }
 </style>

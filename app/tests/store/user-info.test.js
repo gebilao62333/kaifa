@@ -40,26 +40,20 @@ describe('User Store', () => {
       userId: 1,
       nickName: 'Test User',
       avatar: 'https://example.com/avatar.jpg',
-      level: 5,
       vip: 1,
-      vipLevel: 2,
       balance: 1000,
-      score: 500,
       fansCount: 100,
       followCount: 50,
       likeCount: 200
     }
-    
+
     userStore.setUserInfo(userInfo)
-    
+
     expect(userStore.userId).toBe(1)
     expect(userStore.nickName).toBe('Test User')
     expect(userStore.avatar).toBe('https://example.com/avatar.jpg')
-    expect(userStore.level).toBe(5)
     expect(userStore.vip).toBe(1)
-    expect(userStore.vipLevel).toBe(2)
     expect(userStore.balance).toBe(1000)
-    expect(userStore.score).toBe(500)
     expect(userStore.fansCount).toBe(100)
     expect(userStore.followCount).toBe(50)
     expect(userStore.likeCount).toBe(200)
@@ -85,11 +79,21 @@ describe('User Store', () => {
 
   it('should calculate isVip correctly', () => {
     const userStore = useUserStore()
-    
+
     expect(userStore.isVip).toBe(false)
-    
+
+    const now = Math.floor(Date.now() / 1000)
+    // 只有标志位、无有效到期时间：不算有效 VIP（与后端 isVipActive 同口径）
     userStore.setUserInfo({ vip: 1 })
+    expect(userStore.isVip).toBe(false)
+
+    // 标志位 + 未过期：有效 VIP
+    userStore.setUserInfo({ vip: 1, vipExpireTime: now + 3600 })
     expect(userStore.isVip).toBe(true)
+
+    // 标志位 + 已过期：失效
+    userStore.setUserInfo({ vip: 1, vipExpireTime: now - 3600 })
+    expect(userStore.isVip).toBe(false)
   })
 
   it('should logout and clear data', () => {
@@ -126,14 +130,6 @@ describe('User Store', () => {
     userStore.setBalance(5000)
     
     expect(userStore.balance).toBe(5000)
-  })
-
-  it('should set score correctly', () => {
-    const userStore = useUserStore()
-    
-    userStore.setScore(1000)
-    
-    expect(userStore.score).toBe(1000)
   })
 
   it('should set config info correctly', () => {

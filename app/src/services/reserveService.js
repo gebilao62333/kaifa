@@ -2,35 +2,10 @@ import { request } from '../common/common'
 import { validateParams } from '../common/common'
 
 const reserveService = {
-  async getSlots(params = {}) {
-    const { companionId, date, includeDisabled } = params
-    const data = {}
-    if (companionId) data.companionId = companionId
-    if (date) data.date = date
-    // C-2：时段管理需要看到已关闭（status=2）的时段，否则关掉后就再也无法开启
-    if (includeDisabled) data.includeDisabled = 1
-    return request('/api/reserve/slots', 'GET', data)
-  },
-
-  async batchCreateSlots(slots) {
-    validateParams({ slots }, {
-      slots: { required: true, label: '时间段', type: 'array' }
-    })
-    return request('/api/reserve/slots/batch', 'POST', { slots })
-  },
-
-  // C-8：后端按「当前状态取反」处理，enabled 从不读取；这里不再上送该字段，避免语义空转
-  async toggleSlot(slotId) {
-    validateParams({ slotId }, {
-      slotId: { required: true, label: '时间段ID', type: 'number' }
-    })
-    return request('/api/reserve/slots/toggle', 'POST', { slotId })
-  },
-
   // 后端契约：{ companionId, gameId, date, time }
   async createReserve(params) {
     validateParams(params, {
-      companionId: { required: true, label: '陪玩师ID', type: 'number' },
+      companionId: { required: true, label: '搭子ID', type: 'number' },
       date: { required: true, label: '预约日期', type: 'string' },
       time: { required: true, label: '预约时间', type: 'string' },
       gameId: { required: false, label: '游戏ID', type: 'number' }

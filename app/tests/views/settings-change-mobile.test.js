@@ -19,9 +19,6 @@ vi.mock('@/common/route', () => ({
   useRoute: () => ({ query: {}, params: {}, path: '/', meta: {} })
 }))
 vi.mock('@/store/user-info', () => ({ useUserStore: () => userStore }))
-vi.mock('@/composables/useNavAnimation', () => ({
-  useNavAnimation: () => ({ navAnimationEnabled: { value: false }, setNavAnimation: vi.fn() })
-}))
 vi.mock('@/common/platform', () => ({ isApp: false, isH5: true }))
 
 import Settings from '@/pages/Settings.vue'
@@ -35,7 +32,7 @@ const mountPage = async () => {
 }
 
 const openPhoneModal = async () => {
-  const item = wrapper.findAll('.menu-item').find((w) => w.text().includes('绑定手机号'))
+  const item = wrapper.findAll('.menu-item').find((w) => w.text().includes('更换手机号'))
   expect(item).toBeTruthy()
   await item.trigger('click')
   await flushPromises()
@@ -77,7 +74,7 @@ describe('Settings 更换手机号（P1-8）', () => {
     await openPhoneModal()
 
     expect(wrapper.find('.modal-tip').text()).toContain('138****8000')
-    expect(wrapper.text()).toContain('绑定手机号')
+    expect(wrapper.text()).toContain('更换手机号')
     expect(wrapper.text()).toContain('138****8000')
   })
 

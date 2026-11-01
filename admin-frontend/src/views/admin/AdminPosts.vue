@@ -66,6 +66,7 @@ import { ref, onMounted } from 'vue'
 import adminService from '../../services/adminService'
 import { useAdminApi } from '../../composables/useAdminApi'
 import { useToast } from '../../composables/useToast'
+import { askConfirm } from '../../composables/useConfirm'
 const { page, pageSize, total, totalPages, searchKeyword, formatTime } = useAdminApi()
 const toast = useToast()
 const list = ref([])
@@ -83,7 +84,7 @@ const loadList = async () => {
 }
 const viewPost = (p) => { detailItem.value = p; showDetail.value = true }
 const deletePost = async (p) => {
-  if (!confirm('确定删除该帖子?')) return
+  if (!(await askConfirm('确定删除该帖子?'))) return
   try {
     await adminService.deletePost(p.id)
     toast.success('帖子已删除')

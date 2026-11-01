@@ -55,7 +55,8 @@ jest.mock('../../../src/models', () => {
     Post: model(), VipPackage: model(), RechargePackage: model(), Banner: model(),
     SplashScreen: model(), CompanionProfile: model(), Game: model(), OrderChong: model(),
     Report: model(), Admin: model(), AdminRole: model(), SystemSettings: model(),
-    VirtualChatHistory: model(), Gift: model(), Card: model()
+    VirtualChatHistory: model(), Gift: model(), Card: model(), AdminOperationLog: model(),
+    WalletLog: model()
   };
 });
 
@@ -87,8 +88,15 @@ const tokenRevocation = require('../../../src/services/tokenRevocation');
 const {
   User, GameOrder, Withdraw, GiftLog, Post, VipPackage, RechargePackage, Banner,
   SplashScreen, CompanionProfile, Game, OrderChong, Report, Admin, AdminRole,
-  SystemSettings, VirtualChatHistory, Gift, Card
+  SystemSettings, VirtualChatHistory, Gift, Card, AdminOperationLog, WalletLog
 } = require('../../../src/models');
+
+jest.mock('../../../src/services/giftService', () => ({
+  listRedPackets: jest.fn(),
+  getRedPacketDetail: jest.fn(),
+  deleteRedPacket: jest.fn()
+}));
+const giftService = require('../../../src/services/giftService');
 
 afterAll(() => {
   delete process.env.ADMIN_USERNAME;
@@ -118,9 +126,9 @@ const row = (over = {}) => {
     duration: 30, description: 'd', bonus_coins: 5, hot: 0, target_type: 1, target_id: 3,
     reason: 'r', handle_result: '', handle_time: 0, game_id: 1, game_name: 'g',
     num: 1, cancel_time: 0, remark: '', companion_id: 3, companion_name: 'c',
-    fans_num: 0, follow_num: 0, vip: 0, vip_lv: 0, gift_money: 0, sex: 0, city: 'sz',
+    fans_num: 0, follow_num: 0, vip: 0, gift_money: 0, sex: 0, city: 'sz',
     dec: '', email: '', username: 'u', nickname: 'n', avatar: 'a', phone: '138',
-    mobile: '138', lv: 1, real_name: 'x', id_card: 'y',
+    mobile: '138', real_name: 'x', id_card: 'y',
     destroy: jest.fn().mockResolvedValue(true),
     save: jest.fn().mockResolvedValue(true),
     update: jest.fn().mockResolvedValue(true),
@@ -899,6 +907,8 @@ describe('Controller - Admin (admin.js)', () => {
 
     Withdraw.findByPk.mockResolvedValue(row({ is_check: 0, channel: 'wallet', money: 100 }));
     Withdraw.update.mockResolvedValue([0]);
+    // 本用例验证的是状态迁移竞态，先让 T-3 账本闸门放行
+    WalletLog.findOne.mockResolvedValue({ id: 9, type: 'withdraw_apply', ref_id: 1 });
     const res = mockRes();
     await adminController.rejectWithdraw(mockReq({ params: { id: '1' }, body: {} }), res);
 
@@ -939,6 +949,8 @@ describe('Controller - Admin (admin.js)', () => {
 
     Withdraw.findByPk.mockResolvedValue(row({ is_check: 0, channel: 'wallet', money: 100 }));
     Withdraw.update.mockResolvedValue([1]);
+    // 账本上线后的正常单：存在 withdraw_apply 扣款流水
+    WalletLog.findOne.mockResolvedValue({ id: 9, type: 'withdraw_apply', ref_id: 1 });
     const res = mockRes();
     await adminController.rejectWithdraw(mockReq({ params: { id: '1' }, body: {} }), res);
 
@@ -949,6 +961,63 @@ describe('Controller - Admin (admin.js)', () => {
     );
     expect(User.increment).not.toHaveBeenCalledWith(
       'gift_money',
+      expect.anything()
+    );
+    // 退款也要落流水，便于事后核对「退了谁、多少、哪一单」
+    expect(WalletLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        user_id: 2,
+        type: 'withdraw_refund',
+        amount: 100,
+        ref_type: 'withdraw',
+        ref_id: 1
+      }),
+      expect.anything()
+    );
+  });
+
+  // T-3：channel=wallet 且没有扣款流水 → 很可能是账本上线前的旧口径单，默认不得自动退款
+  it('rejectWithdraw 对无扣款流水的 wallet 单阻断自动退款（T-3）', async () => {
+    const sequelize = require('../../../src/config/mysql');
+    const tx = { commit: jest.fn(), rollback: jest.fn(), finished: false };
+    sequelize.transaction.mockResolvedValue(tx);
+
+    Withdraw.findByPk.mockResolvedValue(row({ is_check: 0, channel: 'wallet', money: 100 }));
+    Withdraw.update.mockResolvedValue([1]);
+    WalletLog.findOne.mockResolvedValue(null);
+    const res = mockRes();
+    await adminController.rejectWithdraw(mockReq({ params: { id: '1' }, body: {} }), res);
+
+    expect(res.status).toHaveBeenCalledWith(400);
+    // 既不退款、也不改状态、更不开事务
+    expect(User.increment).not.toHaveBeenCalled();
+    expect(Withdraw.update).not.toHaveBeenCalled();
+    expect(sequelize.transaction).not.toHaveBeenCalled();
+  });
+
+  it('rejectWithdraw 允许管理员用 forceRefund 显式放行无流水单，并在流水里留痕', async () => {
+    const sequelize = require('../../../src/config/mysql');
+    sequelize.transaction.mockResolvedValue({ commit: jest.fn(), rollback: jest.fn() });
+
+    Withdraw.findByPk.mockResolvedValue(row({ is_check: 0, channel: 'wallet', money: 100 }));
+    Withdraw.update.mockResolvedValue([1]);
+    WalletLog.findOne.mockResolvedValue(null);
+    const res = mockRes();
+    await adminController.rejectWithdraw(
+      mockReq({ params: { id: '1' }, body: { forceRefund: true } }),
+      res
+    );
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(User.increment).toHaveBeenCalledWith(
+      'money',
+      expect.objectContaining({ by: 100 })
+    );
+    expect(WalletLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'withdraw_refund',
+        remark: expect.stringContaining('强制放行')
+      }),
       expect.anything()
     );
   });
@@ -1011,6 +1080,84 @@ describe('Controller - Admin (admin.js)', () => {
     expect(missing.status).toHaveBeenCalledWith(404);
   });
 
+  it('暂停/恢复接单只在已通过与已暂停之间切换', async () => {
+    const pausedRow = { status: 2, update: jest.fn().mockResolvedValue({}) };
+    CompanionProfile.findByPk.mockResolvedValue(pausedRow);
+    const pauseRes = mockRes();
+    await adminController.pauseCompanionApplication(mockReq({ params: { id: '1' } }), pauseRes);
+    expect(pausedRow.update).toHaveBeenCalledWith(expect.objectContaining({ status: 3 }));
+    expect(pauseRes.status).toHaveBeenCalledWith(200);
+
+    const resumedRow = { status: 3, update: jest.fn().mockResolvedValue({}) };
+    CompanionProfile.findByPk.mockResolvedValue(resumedRow);
+    const resumeRes = mockRes();
+    await adminController.resumeCompanionApplication(mockReq({ params: { id: '1' } }), resumeRes);
+    expect(resumedRow.update).toHaveBeenCalledWith(expect.objectContaining({ status: 2 }));
+    expect(resumeRes.status).toHaveBeenCalledWith(200);
+
+    // 审核中/未通过的申请不能直接暂停
+    CompanionProfile.findByPk.mockResolvedValue({ status: 1, update: jest.fn() });
+    const bad = mockRes();
+    await adminController.pauseCompanionApplication(mockReq({ params: { id: '1' } }), bad);
+    expect(bad.status).toHaveBeenCalledWith(400);
+
+    CompanionProfile.findByPk.mockResolvedValue(null);
+    const missing = mockRes();
+    await adminController.resumeCompanionApplication(mockReq({ params: { id: '1' } }), missing);
+    expect(missing.status).toHaveBeenCalledWith(404);
+  });
+
+  it('业务申请暂停开关只切换开关，不改搭子状态', async () => {
+    SystemSettings.findOne.mockResolvedValue({ key: 'companionAllPaused', value: 'true' });
+    const getRes = mockRes();
+    await adminController.getCompanionGlobalStatus(mockReq(), getRes);
+    expect(getRes.status).toHaveBeenCalledWith(200);
+    expect(getRes.json.mock.calls[0][0].data).toEqual({ paused: true });
+
+    SystemSettings.upsert.mockResolvedValue([{}]);
+    const pauseRes = mockRes();
+    await adminController.setCompanionGlobalStatus(mockReq({ body: { paused: true } }), pauseRes);
+    expect(pauseRes.status).toHaveBeenCalledWith(200);
+    // 暂停业务申请不触碰已通过搭子的状态，接单功能不受影响
+    expect(CompanionProfile.update).not.toHaveBeenCalled();
+    expect(SystemSettings.upsert).toHaveBeenCalledWith(expect.objectContaining({ key: 'companionAllPaused', value: 'true' }));
+    // 强操作留痕：记录操作人、动作与新的语义
+    expect(AdminOperationLog.create).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'companion_global_pause',
+      target: 'companion',
+      detail: expect.stringContaining('不再接收新的入驻申请')
+    }));
+
+    const resumeRes = mockRes();
+    await adminController.setCompanionGlobalStatus(mockReq({ body: { paused: false } }), resumeRes);
+    expect(resumeRes.status).toHaveBeenCalledWith(200);
+    expect(AdminOperationLog.create).toHaveBeenLastCalledWith(expect.objectContaining({
+      action: 'companion_global_resume'
+    }));
+    expect(CompanionProfile.update).not.toHaveBeenCalled();
+    expect(SystemSettings.upsert).toHaveBeenLastCalledWith(expect.objectContaining({ key: 'companionAllPaused', value: 'false' }));
+  });
+
+  it('getAdminOperationLogs 返回日志并映射操作人与时间', async () => {
+    AdminOperationLog.findAndCountAll.mockResolvedValue({
+      count: 1,
+      rows: [{
+        id: 1, admin_id: 0, admin_name: '', action: 'companion_global_pause',
+        target: 'companion', detail: '开启全局暂停：已通过→已暂停 99 条', ip: '127.0.0.1', create_time: 1700000000
+      }]
+    });
+    const res = mockRes();
+    await adminController.getAdminOperationLogs(mockReq({ query: { page: '1', pageSize: '20' } }), res);
+    expect(res.status).toHaveBeenCalledWith(200);
+    const data = res.json.mock.calls[0][0].data;
+    expect(data.list[0]).toMatchObject({
+      action: 'companion_global_pause',
+      adminName: 'admin',
+      createTime: 1700000000000
+    });
+    expect(data.pagination).toMatchObject({ page: 1, pageSize: 20, total: 1, totalPages: 1 });
+  });
+
   // ============ 系统设置 / 统计 ============
   it('getSystemSettings merges db values', async () => {
     SystemSettings.findAll.mockResolvedValue([
@@ -1041,6 +1188,60 @@ describe('Controller - Admin (admin.js)', () => {
     const res = mockRes();
     await adminController.updateSystemSettings(mockReq({ body: { registerEnabled: true, shareEnabled: 'false', siteName: 'X' } }), res);
     expect(SystemSettings.upsert).toHaveBeenCalledTimes(3);
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
+
+  it('getSystemSettings 默认开启第三方登录（微信/QQ）', async () => {
+    SystemSettings.findAll.mockResolvedValue([]);
+    const res = mockRes();
+    await adminController.getSystemSettings(mockReq(), res);
+    const data = res.json.mock.calls[0][0].data;
+    expect(data.wechatLoginEnabled).toBe(true);
+    expect(data.qqLoginEnabled).toBe(true);
+  });
+
+  it('getSystemSettings 默认开启支付宝 / 微信支付', async () => {
+    SystemSettings.findAll.mockResolvedValue([]);
+    const res = mockRes();
+    await adminController.getSystemSettings(mockReq(), res);
+    const data = res.json.mock.calls[0][0].data;
+    expect(data.alipayEnabled).toBe(true);
+    expect(data.wechatPayEnabled).toBe(true);
+  });
+
+  it('updateSystemSettings 支持支付方式开关，并按布尔值归一化写入', async () => {
+    SystemSettings.upsert.mockResolvedValue([{}, 1]);
+    const res = mockRes();
+    await adminController.updateSystemSettings(mockReq({ body: { alipayEnabled: false, wechatPayEnabled: 'true' } }), res);
+    expect(SystemSettings.upsert).toHaveBeenCalledWith({ key: 'alipayEnabled', value: 'false', group: 'system' });
+    expect(SystemSettings.upsert).toHaveBeenCalledWith({ key: 'wechatPayEnabled', value: 'true', group: 'system' });
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
+
+  it('updateSystemSettings 支持第三方登录开关，并按布尔值归一化写入', async () => {
+    SystemSettings.upsert.mockResolvedValue([{}, 1]);
+    const res = mockRes();
+    await adminController.updateSystemSettings(mockReq({ body: { wechatLoginEnabled: false, qqLoginEnabled: 'true' } }), res);
+    expect(SystemSettings.upsert).toHaveBeenCalledWith({ key: 'wechatLoginEnabled', value: 'false', group: 'system' });
+    expect(SystemSettings.upsert).toHaveBeenCalledWith({ key: 'qqLoginEnabled', value: 'true', group: 'system' });
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
+
+  it('getSystemSettings 默认开启实名认证、默认不自动通过', async () => {
+    SystemSettings.findAll.mockResolvedValue([]);
+    const res = mockRes();
+    await adminController.getSystemSettings(mockReq(), res);
+    const data = res.json.mock.calls[0][0].data;
+    expect(data.realNameEnabled).toBe(true);
+    expect(data.realNameAutoApprove).toBe(false);
+  });
+
+  it('updateSystemSettings 支持实名认证开关，并按布尔值归一化写入', async () => {
+    SystemSettings.upsert.mockResolvedValue([{}, 1]);
+    const res = mockRes();
+    await adminController.updateSystemSettings(mockReq({ body: { realNameEnabled: false, realNameAutoApprove: 'true' } }), res);
+    expect(SystemSettings.upsert).toHaveBeenCalledWith({ key: 'realNameEnabled', value: 'false', group: 'system' });
+    expect(SystemSettings.upsert).toHaveBeenCalledWith({ key: 'realNameAutoApprove', value: 'true', group: 'system' });
     expect(res.status).toHaveBeenCalledWith(200);
   });
 
@@ -1198,19 +1399,49 @@ describe('Controller - Admin (admin.js)', () => {
         { admin_id: 1, value: '10', coin_amount: '100', status: 1, cnt: '1' },
         { admin_id: 1, value: '10', coin_amount: '100', status: 2, cnt: '1' }
       ]);
-    Admin.findAll.mockResolvedValue([{ id: 1, username: 'a', nickname: 'n' }]);
+    Admin.findAll.mockResolvedValue([{ id: 1, username: 'a', nickname: 'n' }, { id: 2, username: 'b', nickname: 'm' }]);
+    AdminRole.findAll.mockResolvedValue([{ id: 2, username: 'role', name: '角色账号' }]);
     const res = mockRes();
     await adminController.getCardAdminStats(mockReq(), res);
     expect(res.status).toHaveBeenCalledWith(200);
     const data = res.json.mock.calls[0][0].data;
     expect(data.list[0].username).toBe('a');
     expect(data.list[0].types[0].total).toBe(3);
+    // 没有密卡的管理员/角色账号也要返回，统计为 0
+    const zero = data.list.find(a => a.adminId === 2);
+    expect(zero).toMatchObject({ total: 0, unused: 0, used: 0, expired: 0 });
+    expect(data.list.some(a => a.adminId === 100002)).toBe(true);
 
     Card.findAll.mockReset();
     Card.findAll.mockRejectedValue(new Error('db'));
     const err = mockRes();
     await adminController.getCardAdminStats(mockReq(), err);
     expect(err.status).toHaveBeenCalledWith(500);
+  });
+
+  it('getCardAdminStats withCards=1 附带逐张卡密明细', async () => {
+    Card.findAll
+      .mockResolvedValueOnce([{ admin_id: 1, admin_name: 'a', total: '1', unused: '1', used: '0', expired: '0' }])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{
+        id: 9, card_no: 'DK123456', card_key: '9876543210987654321098765',
+        value: '10', coin_amount: '100', status: 0, admin_id: 1, create_time: 1700000000, use_time: 0
+      }]);
+    Admin.findAll.mockResolvedValue([{ id: 1, username: 'a', nickname: 'n' }]);
+    AdminRole.findAll.mockResolvedValue([]);
+    const res = mockRes();
+    await adminController.getCardAdminStats(mockReq({ query: { withCards: '1' } }), res);
+    expect(res.status).toHaveBeenCalledWith(200);
+    const data = res.json.mock.calls[0][0].data;
+    expect(data.cards).toHaveLength(1);
+    expect(data.cards[0]).toMatchObject({
+      cardNo: 'DK123456',
+      cardKey: '9876543210987654321098765',
+      faceValue: 10,
+      coinAmount: 100,
+      status: 0,
+      adminId: 1
+    });
   });
 
   it('getVirtualUserList and chat history map results', async () => {
@@ -1223,5 +1454,37 @@ describe('Controller - Admin (admin.js)', () => {
     const err = mockRes();
     await adminController.getVirtualUserList(mockReq({ query: {} }), err);
     expect(err.status).toHaveBeenCalledWith(500);
+  });
+});
+
+describe('Controller - Admin 红包记录', () => {
+  it('getRedPacketList passes query to the service', async () => {
+    giftService.listRedPackets.mockResolvedValue({ list: [{ id: 9 }], pagination: { total: 1 } });
+    const res = mockRes();
+    await adminController.getRedPacketList(mockReq({ query: { page: '1', pageSize: '20' } }), res);
+
+    expect(giftService.listRedPackets).toHaveBeenCalledWith({ page: '1', pageSize: '20' });
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
+
+  it('getRedPacketDetail maps a missing packet to 404', async () => {
+    giftService.getRedPacketDetail.mockRejectedValue(new Error('红包不存在'));
+    const res = mockRes();
+    await adminController.getRedPacketDetail(mockReq({ params: { id: '9' } }), res);
+
+    expect(res.status).toHaveBeenCalledWith(404);
+  });
+
+  it('deleteRedPacket maps unclaimed balance to 422 and honors force', async () => {
+    giftService.deleteRedPacket.mockRejectedValueOnce(new Error('红包仍有未领取余额，确认删除将不再回补资金，请显式强制删除'));
+    const res = mockRes();
+    await adminController.deleteRedPacket(mockReq({ params: { id: '9' } }), res);
+    expect(res.status).toHaveBeenCalledWith(422);
+
+    giftService.deleteRedPacket.mockResolvedValueOnce({ id: 9, deletedLogs: 1 });
+    const ok = mockRes();
+    await adminController.deleteRedPacket(mockReq({ params: { id: '9' }, query: { force: '1' } }), ok);
+    expect(giftService.deleteRedPacket).toHaveBeenLastCalledWith('9', { force: true });
+    expect(ok.status).toHaveBeenCalledWith(200);
   });
 });

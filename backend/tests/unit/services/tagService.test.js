@@ -170,7 +170,7 @@ describe('Service - TagService', () => {
   });
 
   it('initializeDefaultTags creates only missing tags', async () => {
-    VirtualUserTag.findOne.mockImplementation(({ where }) => Promise.resolve(where.name === '游戏陪玩' ? tag() : null));
+    VirtualUserTag.findOne.mockImplementation(({ where }) => Promise.resolve(where.name === '游戏搭子' ? tag() : null));
     VirtualUserTag.create.mockResolvedValue(tag());
     await expect(tagService.initializeDefaultTags()).resolves.toBe(true);
     expect(VirtualUserTag.create).toHaveBeenCalledTimes(5);

@@ -2,7 +2,7 @@
   <PageLayout>
     <template #nav>
       <view class="search-input-wrap">
-        <text class="search-icon">🔍</text>
+        <AppIcon name="search" :size="16" class="search-icon" />
         <input
           ref="inputRef"
           v-model="searchKeyword"
@@ -12,38 +12,33 @@
           @input="onSearch"
           @keyup.enter="doSearch"
         />
-        <text v-if="searchKeyword" class="clear-icon" @click="clearSearch">✕</text>
+        <AppIcon v-if="searchKeyword" name="x" :size="14" class="clear-icon" @click="clearSearch" />
       </view>
       <text class="cancel-btn" @click="goBack">取消</text>
     </template>
 
     <view v-if="!searchKeyword" class="search-content">
-      <view v-if="searchHistory.length > 0" class="history-section">
-        <view class="section-header">
-          <text class="section-title">搜索历史</text>
-          <text class="clear-history" @click="clearHistory">清空</text>
-        </view>
+      <SectionPanel v-if="searchHistory.length > 0" title="搜索历史" more-text="清空" @more="clearHistory">
         <view class="history-list">
           <text
             v-for="(item, index) in searchHistory"
             :key="index"
-            class="history-item"
+            class="history-chip"
+            role="button"
             @click="searchFromHistory(item)"
           >
             {{ item }}
           </text>
         </view>
-      </view>
+      </SectionPanel>
 
-      <view class="hot-section">
-        <view class="section-header">
-          <text class="section-title">热门搜索</text>
-        </view>
+      <SectionPanel title="热门搜索">
         <view class="hot-list">
           <view
             v-for="(item, index) in hotList"
             :key="index"
             class="hot-item"
+            role="button"
             @click="searchKeyword = item.keyword"
           >
             <text class="hot-rank" :class="{ top: index < 3 }">{{ index + 1 }}</text>
@@ -51,67 +46,51 @@
             <text class="hot-tag" v-if="item.tag">{{ item.tag }}</text>
           </view>
         </view>
-      </view>
+      </SectionPanel>
 
-      <view class="category-section">
-        <view class="section-title">分类浏览</view>
+      <SectionPanel title="分类浏览">
         <view class="category-grid">
-          <view class="category-item" @click="goCategory('game')">
-            <text class="category-icon">🎮</text>
-            <text class="category-name">游戏</text>
-          </view>
-          <view class="category-item" @click="goCategory('user')">
-            <text class="category-icon">👤</text>
-            <text class="category-name">用户</text>
-          </view>
-          <view class="category-item" @click="goCategory('post')">
-            <text class="category-icon">📝</text>
-            <text class="category-name">帖子</text>
+          <view v-for="item in categories" :key="item.key" class="category-item" role="button" @click="goCategory(item.key)">
+            <AppIcon :name="item.icon" :size="28" class="category-icon" />
+            <text class="category-name">{{ item.label }}</text>
           </view>
         </view>
-      </view>
+      </SectionPanel>
     </view>
 
     <view v-else class="search-result">
-      <view v-if="loading" class="loading">
-        <text>搜索中...</text>
-      </view>
+      <StateBlock v-if="loading" state="loading" loading-text="搜索中..." />
 
-      <view v-else-if="searchResults.users.length === 0 && searchResults.posts.length === 0 && searchResults.games.length === 0" class="empty">
-        <text class="empty-icon">🔍</text>
-        <text class="empty-text">未找到相关结果</text>
-      </view>
+      <StateBlock
+        v-else-if="searchResults.users.length === 0 && searchResults.posts.length === 0 && searchResults.games.length === 0"
+        class="empty"
+        state="empty"
+        empty-icon="search"
+        empty-text="未找到相关结果"
+      />
 
       <view v-else class="result-list">
-        <view v-if="searchResults.users.length > 0" class="result-section">
-          <view class="result-header">
-            <text class="result-title">用户</text>
-            <text class="result-more" @click="viewMore('user')">查看更多 ›</text>
-          </view>
+        <SectionPanel v-if="searchResults.users.length > 0" title="用户" more-text="查看更多 ›" @more="viewMore('user')">
           <view class="user-list">
-            <view v-for="user in searchResults.users" :key="user.userId" class="user-item" @click="goUserProfile(user.userId)">
-              <image mode="scaleToFill" class="user-avatar" :src="user.avatar" alt="" />
-              <view class="user-info">
-                <view class="user-name">{{ user.nickName }}</view>
-                <view class="user-level" v-if="user.level">Lv.{{ user.level }}</view>
-              </view>
-              <view class="follow-btn" :class="{ following: user.isFollow }" @click.stop="toggleFollow(user)">
-                {{ user.isFollow ? '已关注' : '关注' }}
-              </view>
-            </view>
+            <UserCard
+              v-for="user in searchResults.users"
+              :key="user.userId"
+              class="user-item"
+              :user="{ id: user.userId, name: user.nickName, avatar: user.avatar }"
+              :action-text="user.isFollow ? '已关注' : '关注'"
+              :action-tone="user.isFollow ? 'muted' : 'primary'"
+              @click="goUserProfile(user.userId)"
+              @action="toggleFollow(user)"
+            />
           </view>
-        </view>
+        </SectionPanel>
 
-        <view v-if="searchResults.posts.length > 0" class="result-section">
-          <view class="result-header">
-            <text class="result-title">帖子</text>
-            <text class="result-more" @click="viewMore('post')">查看更多 ›</text>
-          </view>
+        <SectionPanel v-if="searchResults.posts.length > 0" title="帖子" more-text="查看更多 ›" @more="viewMore('post')">
           <view class="post-list">
             <view v-for="post in searchResults.posts" :key="post.postId" class="post-item" @click="goPostDetail(post.postId)">
               <view class="post-content">{{ post.content }}</view>
               <view v-if="post.images && post.images.length > 0" class="post-images">
-                <image class="post-img-thumb" mode="aspectFill" v-for="(img, idx) in post.images.slice(0, 3)" :key="idx" :src="img" />
+                <SafeImage class="post-img-thumb" mode="aspectFill" v-for="(img, idx) in post.images.slice(0, 3)" :key="idx" :src="img" :fallback="post.nickName || '动态'" lazy />
               </view>
               <view class="post-meta">
                 <text class="post-author">{{ post.nickName }}</text>
@@ -119,23 +98,19 @@
               </view>
             </view>
           </view>
-        </view>
+        </SectionPanel>
 
-        <view v-if="searchResults.games.length > 0" class="result-section">
-          <view class="result-header">
-            <text class="result-title">游戏</text>
-            <text class="result-more" @click="viewMore('game')">查看更多 ›</text>
-          </view>
+        <SectionPanel v-if="searchResults.games.length > 0" title="游戏" more-text="查看更多 ›" @more="viewMore('game')">
           <view class="game-list">
             <view v-for="game in searchResults.games" :key="game.gameId" class="game-item" @click="goGameDetail(game.gameId)">
-              <image mode="scaleToFill" class="game-icon" :src="game.icon" alt="" />
+              <SafeImage mode="scaleToFill" class="game-icon" :src="game.icon" :fallback="game.name || '游戏'" lazy />
               <view class="game-info">
                 <view class="game-name">{{ game.name }}</view>
                 <view class="game-count">{{ game.playerCount }}人在玩</view>
               </view>
             </view>
           </view>
-        </view>
+        </SectionPanel>
       </view>
     </view>
   </PageLayout>
@@ -150,6 +125,11 @@ import searchService from '@/services/searchService'
 import authService from '@/services/authService'
 import { toast } from '@/composables/useToast'
 import PageLayout from '../components/PageLayout.vue'
+import SectionPanel from '../components/ui/SectionPanel.vue'
+import StateBlock from '../components/ui/StateBlock.vue'
+import UserCard from '../components/ui/UserCard.vue'
+import AppIcon from '@/components/AppIcon.vue'
+import SafeImage from '@/components/SafeImage.vue'
 import storage from '../common/storage'
 import { formatTimeAgo } from '../common/time'
 
@@ -166,11 +146,18 @@ const focusInput = () => {
 const searchKeyword = ref('')
 const loading = ref(false)
 const searchHistory = ref([])
+
+// 分类浏览改为配置驱动，与首页快捷导航保持同一套图标语义
+const categories = [
+  { key: 'game', label: '游戏', icon: 'gamepad' },
+  { key: 'user', label: '用户', icon: 'user' },
+  { key: 'post', label: '帖子', icon: 'file-text' }
+]
 const hotList = ref([
   { keyword: '王者荣耀', tag: '热门' },
   { keyword: '和平精英', tag: '热门' },
   { keyword: '英雄联盟', tag: '' },
-  { keyword: '陪玩师小美', tag: '沸' },
+  { keyword: '搭子小美', tag: '沸' },
   { keyword: '狼人杀', tag: '' },
   { keyword: '剧本杀', tag: '' },
   { keyword: '聊天搭子', tag: '' },
@@ -221,7 +208,7 @@ const doSearch = async () => {
 
   // 三类结果并行请求，单类失败不影响其它类展示
   // P2-8：「用户」分类改为普通用户搜索（昵称模糊、排除自己、遵守被搜索隐私开关），
-  // 不再复用陪玩师列表，避免普通用户搜不到。
+  // 不再复用搭子列表，避免普通用户搜不到。
   const [userRes, postRes, gameRes] = await Promise.allSettled([
     searchService.searchUsers({ keyword, page: 1, pageSize: 20 }),
     searchService.searchPosts({ keyword, page: 1, pageSize: 20 }),
@@ -238,7 +225,6 @@ const doSearch = async () => {
     userId: c.userId || c.id,
     nickName: c.nickname || c.nickName || '',
     avatar: c.avatar || '',
-    level: c.level || 1,
     sex: c.sex || 0,
     fansCount: c.fansCount || 0,
     // 搜索接口不返回关注态，默认未关注，点击「关注」走真实接口后本地同步
@@ -328,7 +314,7 @@ const toggleFollow = async (user) => {
     }
     user.isFollow = !user.isFollow
   } catch (err) {
-    toast.error(err.message || '操作失败，请重试')
+    toast.error(err.message || '操作失败，请稍后重试')
   }
 }
 
@@ -351,265 +337,168 @@ const formatTime = (timestamp) => formatTimeAgo(timestamp, { fallback: 'days' })
   flex: 1;
   display: flex;
   align-items: center;
-  background: #fff;
-  border-radius: 20px;
-  padding: 8px 16px;
+  background: var(--surface, #fff);
+  /* 与首页搜索框一致的描边，导航栏透明后保证输入框轮廓清晰 */
+  border: 1px solid var(--border-strong);
+  border-radius: 22px;
+  /* 输入入口热区 44px，比原 8px 上下留白更易点中 */
+  min-height: 44px;
+  padding: 0 16px;
   margin-right: 12px;
 }
 
 .search-icon {
   margin-right: 8px;
-  font-size: 14px;
 }
 
 .search-input {
   flex: 1;
+  /* 输入本体撑满 44px 容器，点容器任意位置都能聚焦 */
+  height: 44px;
   border: none;
   background: transparent;
-  font-size: 14px;
+  font-size: var(--font-base);
   outline: none;
 }
 
 .search-input::placeholder {
-  color: #999;
+  color: var(--text-muted);
 }
 
 .clear-icon {
-  color: #999;
-  font-size: 12px;
+  color: var(--text-muted);
   cursor: pointer;
 }
 
 .cancel-btn {
-  color: #fff;
+  color: var(--text-primary);
   font-size: 14px;
   cursor: pointer;
   white-space: nowrap;
-}
-
-.search-content {
-  padding: 16px;
-}
-
-.history-section {
-  margin-bottom: 24px;
-}
-
-.section-header {
-  display: flex;
-  justify-content: space-between;
+  /* 文字型操作热区 44×44，视觉位置不变 */
+  display: inline-flex;
   align-items: center;
-  margin-bottom: 12px;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  margin-right: -8px;
+  touch-action: manipulation;
 }
 
-.section-title {
-  font-size: 15px;
-  font-weight: 600;
-  color: #333;
-}
-
-.clear-history {
-  font-size: 12px;
-  color: #999;
-  cursor: pointer;
+.search-content,
+.search-result {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--page-gutter) 0;
 }
 
 .history-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-xs);
 }
 
-.history-item {
-  background: #fff;
-  padding: 6px 12px;
-  border-radius: 14px;
-  font-size: 13px;
-  color: #666;
+.history-chip {
+  background: var(--surface-sunken, #f2f3f7);
+  padding: var(--space-2xs) var(--space-sm);
+  border-radius: var(--radius-pill);
+  font-size: var(--font-sm);
+  color: var(--text-secondary);
   cursor: pointer;
-}
-
-.hot-section {
-  margin-bottom: 24px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .hot-list {
-  background: #fff;
-  border-radius: 0px;
-  overflow: hidden;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+  display: flex;
+  flex-direction: column;
 }
 
 .hot-item {
   display: flex;
   align-items: center;
-  padding: 12px 16px;
-  border-bottom: 1px solid #f0f0f0;
+  gap: var(--space-xs);
+  /* 热搜词整行热区 44px（原 36–38px） */
+  min-height: 44px;
+  padding: 0;
   cursor: pointer;
+  touch-action: manipulation;
 }
 
-.hot-item:last-child {
-  border-bottom: none;
+.hot-item:not(:last-child) {
+  border-bottom: 1px solid var(--divider);
 }
 
 .hot-rank {
   width: 20px;
-  font-size: 14px;
+  flex: none;
+  font-size: var(--font-base);
   font-weight: 600;
-  color: #999;
+  color: var(--text-muted);
+  text-align: center;
 }
 
 .hot-rank.top {
-  color: #ff4d4f;
+  color: var(--color-danger);
 }
 
 .hot-keyword {
   flex: 1;
-  font-size: 14px;
-  color: #333;
-  margin-left: 12px;
+  min-width: 0;
+  font-size: var(--font-base);
+  color: var(--text-primary);
 }
 
 .hot-tag {
-  font-size: 10px;
-  color: #ff4d4f;
-  background: #fff1f0;
-  padding: 2px 6px;
-  border-radius: 4px;
-}
-
-.category-section {
-  margin-bottom: 24px;
+  flex: none;
+  font-size: var(--font-xs);
+  color: var(--color-danger);
+  background: var(--color-danger-soft);
+  padding: 2px var(--space-2xs);
+  border-radius: var(--radius-sm);
 }
 
 .category-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 12px;
-  margin-top: 12px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-sm);
 }
 
 .category-item {
   display: flex;
   flex-direction: column;
   align-items: center;
-  background: #fff;
-  padding: 20px 0;
-  border-radius: 0px;
+  gap: var(--space-xs);
+  background: var(--surface-sunken, #f7f8fa);
+  padding: var(--space-md) 0;
+  border-radius: var(--radius-md);
   cursor: pointer;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+  color: var(--color-primary);
+  transition: background-color var(--duration-fast) var(--ease-standard);
 }
 
-.category-icon {
-  font-size: 28px;
-  margin-bottom: 8px;
+.category-item:active {
+  background: var(--bg-primary-soft);
 }
 
 .category-name {
-  font-size: 13px;
-  color: #333;
-}
-
-.search-result {
-  padding: 16px;
-}
-
-.loading, .empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 60px 0;
-  color: #999;
-}
-
-.empty-icon {
-  font-size: 48px;
-  margin-bottom: 12px;
-}
-
-.empty-text {
-  font-size: 14px;
-}
-
-.result-section {
-  background: #fff;
-  border-radius: 0px;
-  padding: 16px;
-  margin-bottom: 12px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
-}
-
-.result-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 12px;
-}
-
-.result-title {
-  font-size: 15px;
-  font-weight: 600;
-  color: #333;
-}
-
-.result-more {
-  font-size: 12px;
-  color: #999;
-  cursor: pointer;
+  font-size: var(--font-sm);
+  color: var(--text-primary);
 }
 
 .user-list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-}
-
-.user-item {
-  display: flex;
-  align-items: center;
-  cursor: pointer;
-}
-
-.user-avatar {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  margin-right: 12px;
-}
-
-.user-info {
-  flex: 1;
-}
-
-.user-name {
-  font-size: 14px;
-  color: #333;
-}
-
-.user-level {
-  font-size: 12px;
-  color: #999;
-}
-
-.follow-btn {
-  padding: 4px 12px;
-  background: var(--gradient-primary);
-  color: #fff;
-  font-size: 12px;
-  border-radius: 12px;
-  cursor: pointer;
-}
-
-.follow-btn.following {
-  background: #f5f5f5;
-  color: #999;
+  gap: var(--space-sm);
 }
 
 .post-list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-sm);
 }
 
 .post-item {
@@ -617,58 +506,73 @@ const formatTime = (timestamp) => formatTimeAgo(timestamp, { fallback: 'days' })
 }
 
 .post-content {
-  font-size: 14px;
-  color: #333;
+  font-size: var(--font-base);
+  color: var(--text-primary);
   line-height: 1.5;
-  margin-bottom: 8px;
+  margin-bottom: var(--space-xs);
 }
 
 .post-images {
   display: flex;
-  gap: 4px;
-  margin-bottom: 8px;
+  gap: var(--space-2xs);
+  margin-bottom: var(--space-xs);
 }
 
 .post-images .post-img-thumb {
   width: 80px;
   height: 80px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   object-fit: cover;
 }
 
 .post-meta {
   display: flex;
-  gap: 12px;
-  font-size: 12px;
-  color: #999;
+  gap: var(--space-sm);
+  font-size: var(--font-xs);
+  color: var(--text-muted);
 }
 
 .game-list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-sm);
 }
 
 .game-item {
   display: flex;
   align-items: center;
+  gap: var(--space-sm);
   cursor: pointer;
 }
 
 .game-icon {
   width: 48px;
   height: 48px;
-  border-radius: 8px;
-  margin-right: 12px;
+  flex: none;
+  border-radius: var(--radius-md);
 }
 
 .game-name {
-  font-size: 14px;
-  color: #333;
+  font-size: var(--font-base);
+  color: var(--text-primary);
 }
 
 .game-count {
-  font-size: 12px;
-  color: #999;
+  font-size: var(--font-xs);
+  color: var(--text-muted);
+}
+/* 移动端动态正文统一 12px（桌面端沿用 14px） */
+@media (max-width: 767px) {
+  .post-content {
+    font-size: var(--font-xs);
+  }
+}
+
+/* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+@media (min-width: 768px) {
+  .search-content,
+  .search-result {
+    padding: var(--space-sm) 0 0;
+  }
 }
 </style>

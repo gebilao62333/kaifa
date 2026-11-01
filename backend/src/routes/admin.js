@@ -58,6 +58,9 @@ const {
   deleteGift,
   getGiftLogList,
   getGiftLogDetail,
+  getRedPacketList,
+  getRedPacketDetail,
+  deleteRedPacket,
   getRechargeRecordList,
   getRechargeRecordDetail,
   deleteRechargeRecord,
@@ -69,12 +72,19 @@ const {
   deleteGame,
   getSystemSettings,
   updateSystemSettings,
+  getHomeRecommend,
+  updateHomeRecommend,
   getDashboardStats,
   getFinanceStats,
   getCompanionApplicationList,
   getCompanionApplicationDetail,
+  getCompanionGlobalStatus,
+  setCompanionGlobalStatus,
+  getAdminOperationLogs,
   approveCompanionApplication,
   rejectCompanionApplication,
+  pauseCompanionApplication,
+  resumeCompanionApplication,
   deleteCompanionApplication,
   getVirtualUserList,
   getVirtualUserDetail,
@@ -284,6 +294,11 @@ router.delete('/gifts/:id', adminAuth, requirePermission('gift:write'), deleteGi
 router.get('/gift-logs', adminAuth, requirePermission('gift:read'), validateQuery(paginationQuerySchema), getGiftLogList);
 router.get('/gift-logs/:id', adminAuth, requirePermission('gift:read'), getGiftLogDetail);
 
+// 红包记录（管理端清理入口；删除仅清数据，不回补资金）
+router.get('/red-packets', adminAuth, requirePermission('gift:read'), validateQuery(paginationQuerySchema), getRedPacketList);
+router.get('/red-packets/:id', adminAuth, requirePermission('gift:read'), getRedPacketDetail);
+router.delete('/red-packets/:id', adminAuth, requirePermission('gift:write'), deleteRedPacket);
+
 // 充值记录
 router.get('/recharge-records', adminAuth, requirePermission('recharge:read'), validateQuery(paginationQuerySchema), getRechargeRecordList);
 router.get('/recharge-records/:id', adminAuth, requirePermission('recharge:read'), getRechargeRecordDetail);
@@ -297,11 +312,19 @@ router.put('/games/:id', adminAuth, requirePermission('game:write'), updateGame)
 router.put('/games/:id/status', adminAuth, requirePermission('game:write'), updateGameStatus);
 router.delete('/games/:id', adminAuth, requirePermission('game:write'), deleteGame);
 
-// 陪玩师申请管理
+// 搭子申请管理
 router.get('/companion-applications', adminAuth, requirePermission('companion:read'), validateQuery(paginationQuerySchema), getCompanionApplicationList);
+// 全局暂停开关（必须放在 /:id 之前，避免被当成 id 解析）
+router.get('/companion-applications/global-status', adminAuth, requirePermission('companion:read'), getCompanionGlobalStatus);
+router.put('/companion-applications/global-status', adminAuth, requirePermission('companion:write'), setCompanionGlobalStatus);
+// 管理端操作日志（全局开关等强操作留痕）
+router.get('/operation-logs', adminAuth, requirePermission('companion:read'), validateQuery(paginationQuerySchema), getAdminOperationLogs);
 router.get('/companion-applications/:id', adminAuth, requirePermission('companion:read'), getCompanionApplicationDetail);
 router.put('/companion-applications/:id/approve', adminAuth, requirePermission('companion:write'), approveCompanionApplication);
 router.put('/companion-applications/:id/reject', adminAuth, requirePermission('companion:write'), rejectCompanionApplication);
+// 已通过 ↔ 已暂停接单
+router.put('/companion-applications/:id/pause', adminAuth, requirePermission('companion:write'), pauseCompanionApplication);
+router.put('/companion-applications/:id/resume', adminAuth, requirePermission('companion:write'), resumeCompanionApplication);
 router.delete('/companion-applications/:id', adminAuth, requirePermission('companion:write'), deleteCompanionApplication);
 
 // 虚拟用户管理
@@ -322,6 +345,9 @@ router.get('/card-admins', adminAuth, requirePermission('card:read'), getCardAdm
 router.get('/card-admin-stats', adminAuth, requirePermission('card:read'), getCardAdminStats);
 
 // 系统设置
+// 首页「猜你喜欢」运营推荐位：手动推荐列表读写（C 端 /api/games/companions?scene=recommend 消费）
+router.get('/recommend', adminAuth, requirePermission('recommend:read'), getHomeRecommend);
+router.put('/recommend', adminAuth, requirePermission('recommend:write'), updateHomeRecommend);
 router.get('/settings', adminAuth, requirePermission('settings:read'), getSystemSettings);
 router.put('/settings', adminAuth, requirePermission('settings:write'), updateSystemSettings);
 

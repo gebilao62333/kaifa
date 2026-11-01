@@ -33,7 +33,6 @@ const userRow = (id, nickname, overrides = {}) => ({
   id,
   nickname,
   avatar: 'avatar-' + id + '.png',
-  lv: 5,
   sex: 2,
   fans_num: 3,
   ...overrides
@@ -61,8 +60,8 @@ describe('GET /api/search/users（P2-8）', () => {
     expect(res.status).toBe(200);
     expect(res.body.data.total).toBe(2);
     expect(res.body.data.list).toEqual([
-      { userId: 11, nickname: '小美', avatar: 'avatar-11.png', level: 5, sex: 2, fansCount: 3 },
-      { userId: 12, nickname: '小美美', avatar: 'avatar-12.png', level: 5, sex: 2, fansCount: 3 }
+      { userId: 11, nickname: '小美', avatar: 'avatar-11.png', sex: 2, fansCount: 3 },
+      { userId: 12, nickname: '小美美', avatar: 'avatar-12.png', sex: 2, fansCount: 3 }
     ]);
     // 不返回手机号/余额等敏感字段
     expect(res.body.data.list[0]).not.toHaveProperty('mobile');

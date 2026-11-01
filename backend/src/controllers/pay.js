@@ -3,6 +3,7 @@ const alipayPayService = require('../services/alipayPayService');
 // 只借用错误码常量：入账逻辑仍通过上面聚合入口调用，便于单测替换 service，
 // 而 controller 分流 HTTP 状态时需要一份不会变的契约（code），而不是靠比对中文文案。
 const { PAY_ERRORS } = require('../services/payService');
+const settingsService = require('../services/settingsService');
 const response = require('../utils/response');
 const logger = require('../utils/logger');
 
@@ -39,16 +40,18 @@ const getPackages = async (req, res) => {
 
 const createOrder = async (req, res) => {
   try {
-    const { packageId, payType = 1 } = req.body;
-    
-    if (!packageId) {
+    const { packageId, payType = 1, amount } = req.body;
+
+    // packageId=0 是「不指定套餐」（自定义金额）的合法值，空值才算缺失
+    if (packageId === undefined || packageId === null || packageId === '') {
       return response.badRequest(res, '套餐ID不能为空');
     }
-    
+
     const result = await payService.createOrder(
       req.userId,
       parseInt(packageId),
-      parseInt(payType)
+      parseInt(payType),
+      amount
     );
     response.success(res, result);
   } catch (error) {
@@ -60,12 +63,16 @@ const createOrder = async (req, res) => {
 // 支付宝 SDK 预留入口：仅做配置检查与占位，不生成真实支付单
 const createAlipayOrder = async (req, res) => {
   try {
-    const { packageId } = req.body;
-    if (!packageId) return response.badRequest(res, '套餐ID不能为空');
+    const { packageId, amount } = req.body;
+    if (packageId === undefined || packageId === null || packageId === '') return response.badRequest(res, '套餐ID不能为空');
+    // 管理后台「功能开关」关闭后，后端同步拒绝，避免绕过用户端入口继续支付
+    if (!(await settingsService.getBooleanSetting('alipayEnabled', true))) {
+      return response.forbidden(res, '支付宝支付已关闭，请选择其他支付方式');
+    }
     if (!alipayPayService.isConfigured()) {
       return response.serviceUnavailable(res, '支付宝 SDK 已预留，待配置商户参数后开放');
     }
-    const order = await alipayPayService.createOrder(req.userId, parseInt(packageId));
+    const order = await alipayPayService.createOrder(req.userId, parseInt(packageId), amount);
     response.success(res, order);
   } catch (error) {
     logger.error('创建支付宝订单错误:', error);
@@ -78,10 +85,16 @@ const createAlipayOrder = async (req, res) => {
 
 const createWxOrder = async (req, res) => {
   try {
-    const { packageId, tradeType, openid } = req.body;
-    
-    if (!packageId) {
+    const { packageId, tradeType, openid, amount } = req.body;
+
+    // packageId=0 是「不指定套餐」（自定义金额）的合法值，空值才算缺失
+    if (packageId === undefined || packageId === null || packageId === '') {
       return response.badRequest(res, '套餐ID不能为空');
+    }
+
+    // 管理后台「功能开关」关闭后，后端同步拒绝，避免绕过用户端入口继续支付
+    if (!(await settingsService.getBooleanSetting('wechatPayEnabled', true))) {
+      return response.forbidden(res, '微信支付已关闭，请选择其他支付方式');
     }
 
     // 依赖未配置属于环境问题（503），不要伪装成业务 422
@@ -92,7 +105,7 @@ const createWxOrder = async (req, res) => {
     const order = await wechatPayService.createUnifiedOrder(
       req.userId,
       parseInt(packageId),
-      { tradeType, openid }
+      { tradeType, openid, amount }
     );
     // JSAPI 才需要前端调起 WeixinJSBridge；NATIVE 用 code_url 渲染二维码
     const jsApiParams = order.tradeType === 'JSAPI' && order.prepayId

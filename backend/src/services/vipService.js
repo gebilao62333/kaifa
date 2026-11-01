@@ -2,6 +2,7 @@ const { Op } = require('sequelize');
 const { VipPackage, VipOrder, User } = require('../models');
 const { affectedCount } = require('../utils/sql');
 const { getTimestamp, generateOrderNo } = require('../utils/helper');
+const { getVipBenefits } = require('../utils/vipBenefits');
 
 const getVipPackages = async () => {
   const packages = await VipPackage.findAll({
@@ -15,8 +16,11 @@ const getVipPackages = async () => {
     price: Number(pkg.price),
     original: pkg.original_price ? Number(pkg.original_price) : null,
     duration: pkg.duration,
-    level: pkg.level,
     hot: pkg.hot === 1,
+    // 套餐描述由管理端在 AdminVipPackages 维护（xn_vip_package.description）。
+    description: pkg.description || '',
+    // 权益文案取后端唯一真源 utils/vipBenefits.js，避免前端硬编码与服务端口径走偏。
+    benefits: getVipBenefits(),
     // 套餐的价格（金币）与时长（天）由管理端维护，用户端按此单一档位下单，
     // 避免出现"前端选 12 个月、后端按套餐原价扣款"的口径不一致。
     durations: [{
@@ -37,10 +41,10 @@ const getUserVipInfo = async (userId) => {
   
   const now = getTimestamp();
   const isVip = user.vip === 1 && user.vip_expire_time > now;
-  
+
+  // 用户体系二元化（普通用户 / VIP）：只回身份与到期时间，不再有多级 vipLevel。
   return {
     isVip,
-    vipLevel: isVip ? user.vip_lv : 0,
     expireTime: user.vip_expire_time > 0 ? user.vip_expire_time : null
   };
 };
@@ -60,7 +64,6 @@ const createVipOrder = async (userId, packageId) => {
     package_id: pkg.id,
     price: Number(pkg.price),
     duration: pkg.duration,
-    level: pkg.level,
     pay_type: 1,
     status: 0,
     create_time: getTimestamp()
@@ -126,7 +129,6 @@ const completeVipOrder = async (orderNo, transactionId = null, userId = null) =>
 
     await User.update({
       vip: 1,
-      vip_lv: Math.max(user.vip_lv, order.level),
       vip_expire_time: newExpireTime
     }, {
       where: { id: order.user_id },
@@ -172,18 +174,30 @@ const getVipOrderStatus = async (orderNo, requesterId) => {
 
 const getUserVipOrders = async (userId, page = 1, pageSize = 20) => {
   const offset = (page - 1) * pageSize;
-  
+
   const { count, rows } = await VipOrder.findAndCountAll({
     where: { user_id: userId },
     order: [['create_time', 'DESC']],
     offset,
     limit: pageSize
   });
-  
+
+  // VipOrder 自身并不冗余存储套餐名（旧代码读 order.package_name 恒为 undefined），
+  // 这里按 package_id 回查 xn_vip_package 取真实名称。
+  const packageIds = [...new Set(rows.map((order) => order.package_id).filter(Boolean))];
+  const packageNameMap = new Map();
+  if (packageIds.length > 0) {
+    const packages = await VipPackage.findAll({
+      where: { id: { [Op.in]: packageIds } },
+      attributes: ['id', 'name']
+    });
+    packages.forEach((pkg) => packageNameMap.set(pkg.id, pkg.name));
+  }
+
   return {
     list: rows.map(order => ({
       orderNo: order.order_no,
-      packageName: order.package_name,
+      packageName: packageNameMap.get(order.package_id) || '',
       amount: Number(order.price),
       duration: order.duration,
       status: order.status,

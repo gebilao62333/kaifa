@@ -57,8 +57,8 @@ const APPLY_CONFIRM_TOKEN = 'DELETE-TEST-DATA';
 // 图片外链扫描列（表/列均来自 models/mysql 现有字段，避免拼出不存在的列）
 const IMAGE_REF_COLUMNS = [
   { table: 'xn_user', column: 'avatar', label: '用户头像' },
-  { table: 'xn_companion_profile', column: 'icon', label: '陪玩资料图标' },
-  { table: 'xn_companion_profile', column: 'voice_intro', label: '陪玩语音介绍' },
+  { table: 'xn_companion_profile', column: 'icon', label: '搭子资料图标' },
+  { table: 'xn_companion_profile', column: 'voice_intro', label: '搭子语音介绍' },
   { table: 'xn_post', column: 'images', label: '动态图片' },
   { table: 'xn_post', column: 'videos', label: '动态视频' },
   { table: 'xn_album_photo', column: 'image_url', label: '相册图片' },
@@ -91,7 +91,6 @@ const USER_OWNED_TABLES = {
   xn_red_packet_log: ['user_id'],
   xn_report: ['user_id', 'target_user_id'],
   xn_reserve: ['user_id', 'target_user_id'],
-  xn_reserve_slot: ['user_id'],
   xn_demand: ['user_id'],
   xn_call_record: ['caller_id', 'callee_id'],
   xn_call_billing: ['user_id', 'companion_id'],

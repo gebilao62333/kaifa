@@ -160,8 +160,12 @@ const adminService = {
     return request('/api/admin/withdraws/' + withdrawId + '/approve', 'POST')
   },
 
-  async rejectWithdraw(withdrawId, reason = '') {
-    return request('/api/admin/withdraws/' + withdrawId + '/reject', 'POST', { reason })
+  // forceRefund：账本上线前的旧口径单没有 withdraw_apply 流水，服务端默认阻断自动退款以免多退。
+  // 管理员核对确认当初确实扣过款时，必须显式传 true 放行，且该动作会写进退款流水备注。
+  async rejectWithdraw(withdrawId, reason = '', forceRefund = false) {
+    const body = { reason }
+    if (forceRefund) body.forceRefund = true
+    return request('/api/admin/withdraws/' + withdrawId + '/reject', 'POST', body)
   },
 
   async reviewWithdraw(withdrawId, status, reason = '') {
@@ -300,6 +304,23 @@ const adminService = {
     return request('/api/admin/gift-logs/' + logId, 'GET')
   },
 
+  async getRedPackets(params = {}) {
+    const { page = 1, pageSize = 20, senderId, status, packetNo } = params
+    const data = { page, pageSize }
+    if (senderId) data.senderId = senderId
+    if (status !== undefined && status !== '') data.status = status
+    if (packetNo) data.packetNo = packetNo
+    return request('/api/admin/red-packets', 'GET', data)
+  },
+
+  async getRedPacketDetail(packetId) {
+    return request('/api/admin/red-packets/' + packetId, 'GET')
+  },
+
+  async deleteRedPacket(packetId, force = false) {
+    return request('/api/admin/red-packets/' + packetId, 'DELETE', force ? { force: true } : {})
+  },
+
   async getRechargeRecords(params = {}) {
     const { page = 1, pageSize = 20, userId, status } = params
     const data = { page, pageSize }
@@ -359,8 +380,29 @@ const adminService = {
     return request('/api/admin/companion-applications/' + applicationId + '/approve', 'PUT')
   },
 
-  async rejectCompanionApplication(applicationId) {
-    return request('/api/admin/companion-applications/' + applicationId + '/reject', 'PUT')
+  async getCompanionGlobalStatus() {
+    return request('/api/admin/companion-applications/global-status', 'GET')
+  },
+
+  async setCompanionGlobalStatus(paused) {
+    return request('/api/admin/companion-applications/global-status', 'PUT', { paused: !!paused })
+  },
+
+  async getAdminOperationLogs(params = {}) {
+    const { page = 1, pageSize = 20 } = params
+    return request('/api/admin/operation-logs', 'GET', { page, pageSize })
+  },
+
+  async rejectCompanionApplication(applicationId, reason = '') {
+    return request('/api/admin/companion-applications/' + applicationId + '/reject', 'PUT', { reason })
+  },
+
+  async pauseCompanionApplication(applicationId) {
+    return request('/api/admin/companion-applications/' + applicationId + '/pause', 'PUT')
+  },
+
+  async resumeCompanionApplication(applicationId) {
+    return request('/api/admin/companion-applications/' + applicationId + '/resume', 'PUT')
   },
 
   async deleteCompanionApplication(applicationId) {

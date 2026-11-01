@@ -21,19 +21,28 @@
         <text v-for="i in 8" :key="i" class="wave-bar" :style="{ animationDelay: `${i * 0.15}s` }"></text>
       </view>
       <!-- WebRTC 远程音频流 -->
-      <audio ref="remoteAudioRef" autoplay playsinline></audio>
+      <audio ref="remoteAudioRef" playsinline></audio>
     </view>
     
     <view class="call-actions">
-      <button class="action-btn audio-btn" :class="{ active: audioEnabled }" @click="toggleAudio">
-        <text>{{ audioEnabled ? '🔊' : '🔇' }}</text>
-      </button>
-      <button class="action-btn speaker-btn" :class="{ active: speakerEnabled }" @click="toggleSpeaker">
-        <text>{{ speakerEnabled ? '🔈' : '🎧' }}</text>
-      </button>
-      <button class="action-btn hangup-btn" @click="hangup">
-        <text>📞</text>
-      </button>
+      <view class="action-item">
+        <button class="action-btn audio-btn" :class="{ active: audioEnabled }" @click="toggleAudio">
+          <AppIcon :name="audioEnabled ? 'mic' : 'mic-off'" :size="30" />
+        </button>
+        <text class="action-label">{{ audioEnabled ? '麦克风开启' : '麦克风关闭' }}</text>
+      </view>
+      <view class="action-item">
+        <button class="action-btn hangup-btn" @click="hangup">
+          <AppIcon name="phone" :size="30" />
+        </button>
+        <text class="action-label">挂断</text>
+      </view>
+      <view class="action-item">
+        <button class="action-btn speaker-btn" :class="{ active: speakerEnabled }" @click="toggleSpeaker">
+          <AppIcon :name="speakerEnabled ? 'volume-2' : 'volume-x'" :size="30" />
+        </button>
+        <text class="action-label">{{ speakerEnabled ? '扩音' : '听筒' }}</text>
+      </view>
     </view>
   </view>
 </template>
@@ -46,6 +55,7 @@ import { webrtcCallService } from '../services/webrtcCallService';
 import { socketService } from '../services/socketService';
 import { trtcRoomService } from '../services/trtcRoomService';
 import { isNativeCallAvailable } from '../services/nativeCallAdapter';
+import AppIcon from '../components/AppIcon.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -75,18 +85,50 @@ const isConnecting = ref(true);
 const localStream = ref(null);
 const remoteAudioRef = ref(null);
 const audioEnabled = ref(true);
-const speakerEnabled = ref(true);
+// 默认听筒模式（默认通话声音），开启后为扩音（扬声器）
+const speakerEnabled = ref(false);
+const applySpeakerState = () => {
+  const el = remoteAudioRef.value;
+  if (el) {
+    // 不静音，仅通过音量区分听筒/扩音
+    el.muted = false;
+    el.volume = speakerEnabled.value ? 1.0 : 0.5;
+  }
+};
 const voicePrice = ref(0);
 const callDuration = ref(0);
 const formattedDuration = ref('00:00');
 const totalCost = ref(0);
 let durationTimer = null;
+// 主叫 60s 未接听自动取消并退出：后端清理器 120s 才把 status 置 5 且不下发事件，前端自行兜底
+const UNANSWERED_TIMEOUT = 60000;
+let unansweredTimer = null;
+const clearUnansweredTimer = () => {
+  if (unansweredTimer) {
+    clearTimeout(unansweredTimer);
+    unansweredTimer = null;
+  }
+};
+const startUnansweredTimer = () => {
+  console.log('[AudioCall] startUnansweredTimer - 60s timeout started')
+  clearUnansweredTimer();
+  unansweredTimer = setTimeout(() => {
+    console.log('[AudioCall] unanswered timer fired (60s)')
+    unansweredTimer = null;
+    callStatus.value = '对方未接听';
+    setTimeout(() => hangup(), 1500);
+  }, UNANSWERED_TIMEOUT);
+};
 
 // 是否是来电接听方
 const isIncoming = ref(false);
 // 主叫是否已被接听（后端 status 从 0 呼叫中变为 1）：区分「取消呼叫」与「结束通话」
 const callAccepted = ref(false);
-const handleCallAccepted = () => { callAccepted.value = true; };
+const handleCallAccepted = () => {
+  console.log('[AudioCall] call_accept received - clearing unanswered timer')
+  callAccepted.value = true;
+  clearUnansweredTimer();
+};
 
 const initCall = async () => {
   callerId.value = route.params.id;
@@ -95,7 +137,8 @@ const initCall = async () => {
   const saved = localStorage.getItem('callSettings');
   if (saved) {
     const settings = JSON.parse(saved);
-    voicePrice.value = settings.voicePrice || 0;
+    // voice 开关关闭时为免费通话，单价为 0
+    voicePrice.value = settings.voice ? (settings.voicePrice || 0) : 0;
   }
 
   // 获取路由参数判断是主叫还是被叫
@@ -105,8 +148,13 @@ const initCall = async () => {
   webrtcCallService.setCallbacks({
     onRemoteStream: (stream) => {
       if (nativeCall) return;
-      if (remoteAudioRef.value) {
-        remoteAudioRef.value.srcObject = stream;
+      const el = remoteAudioRef.value;
+      if (el && stream) {
+        // 先绑流再播放：元素空源时自动播放会抛 NotSupportedError
+        el.srcObject = stream;
+        applySpeakerState();
+        const played = el.play();
+        if (played && typeof played.catch === 'function') played.catch(() => {});
       }
     },
     onLocalStream: (stream) => {
@@ -114,6 +162,7 @@ const initCall = async () => {
       localStream.value = stream;
     },
     onCallStateChange: (state) => {
+      console.log('[AudioCall] onCallStateChange:', state, 'isConnected:', isConnected.value, 'callAccepted:', callAccepted.value)
       if (state === 'connected') {
         isConnected.value = true;
         isConnecting.value = false;
@@ -190,11 +239,13 @@ const initCall = async () => {
 
       callStatus.value = '等待对方接听...';
       isConnecting.value = true;
+      startUnansweredTimer();
     }
 
     // 信令（offer/answer/ICE 与「接听后发 offer」）已下沉到 webrtcCallService，
     // 早于页面挂载生效，这里只保留挂断提示
     socketService.on('call_end', () => {
+      console.log('[AudioCall] received call_end socket event')
       callStatus.value = '对方已挂断';
       setTimeout(() => hangup(), 1500);
     });
@@ -225,11 +276,13 @@ const toggleAudio = () => {
 
 const toggleSpeaker = () => {
   speakerEnabled.value = !speakerEnabled.value;
-  // 原生通道显式切换扬声器/听筒；H5 由系统音频路由决定，callService 内部自动降级
-  callService.toggleSpeaker(speakerEnabled.value);
+  // 开启=扩音（满音量），关闭=听筒/默认通话声音（半音量）
+  applySpeakerState();
 };
 
 const hangup = async () => {
+  console.log('[AudioCall] hangup called, isConnected:', isConnected.value, 'isIncoming:', isIncoming.value, 'callAccepted:', callAccepted.value, new Error().stack)
+  clearUnansweredTimer();
   if (durationTimer) {
     clearInterval(durationTimer);
     durationTimer = null;
@@ -260,6 +313,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  clearUnansweredTimer();
   if (durationTimer) {
     clearInterval(durationTimer);
     durationTimer = null;
@@ -276,6 +330,14 @@ onUnmounted(() => {
   background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
   display: flex;
   flex-direction: column;
+}
+
+/* 桌面端 uni-app 壳固定 1200px，100dvh 只等于浏览器视口高度，底部会留空 */
+@media (min-width: 768px) {
+  .audio-call-page {
+    min-height: 100%;
+    height: 100%;
+  }
 }
 
 .call-header {
@@ -299,7 +361,7 @@ onUnmounted(() => {
 
 .call-mode {
   display: inline-block;
-  font-size: 11px;
+  font-size: 12px;
   color: rgba(255,255,255,0.5);
   background: rgba(255,255,255,0.1);
   padding: 2px 8px;
@@ -308,11 +370,15 @@ onUnmounted(() => {
 }
 
 .call-visual {
-  flex: 1;
+  /* 固定高度 700px（原为 flex:1 撑满，约 860px）；
+     注意 flex-basis:0% 会覆盖 height，故不能保留 flex:1 */
+  height: 700px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  /* 视觉区整体上移 100px，布局高度不变 */
+  transform: translateY(-100px);
 }
 
 .call-rate {
@@ -350,7 +416,7 @@ onUnmounted(() => {
 .avatar-large {
   width: 160px;
   height: 160px;
-  border-radius: 50%;
+  border-radius: 8px;
   background: var(--gradient-primary);
   display: flex;
   align-items: center;
@@ -384,9 +450,30 @@ onUnmounted(() => {
 .call-actions {
   display: flex;
   justify-content: center;
-  gap: 40px;
-  padding: 40px 20px;
+  gap: 140px;
+  padding: 25px 20px;
   padding-bottom: calc(40px + env(safe-area-inset-bottom));
+}
+
+/* 手机端：140px 固定间距会把两侧按钮推出屏幕，按视口宽度收缩 */
+@media (max-width: 767px) {
+  .call-actions {
+    gap: clamp(16px, 6vw, 40px);
+    padding: 20px 16px calc(20px + env(safe-area-inset-bottom));
+  }
+}
+
+.action-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.action-label {
+  font-size: 12px;
+  color: rgba(255,255,255,0.7);
+  white-space: nowrap;
 }
 
 .action-btn {
@@ -397,7 +484,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 30px;
+  color: #fff;
   cursor: pointer;
   transition: all 0.2s;
 }
@@ -433,5 +520,32 @@ onUnmounted(() => {
 .hangup-btn:hover {
   background: rgba(255,107,107,1);
   transform: scale(1.05);
+}
+
+/* 手机端：固定 700px 主视觉会把底部操作栏挤出视口（320–430 全部需要滚动才能看到挂断）。
+   改为「头部 + 自适应视觉区 + 底部操作栏」的整屏 flex 布局，按钮始终可见。 */
+@media (max-width: 767px) {
+  .audio-call-page {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .call-header {
+    padding: 40px 20px 20px;
+    flex: 0 0 auto;
+  }
+
+  .call-visual {
+    height: auto;
+    flex: 1 1 auto;
+    min-height: 0;
+    transform: none;
+  }
+
+  .call-actions {
+    flex: 0 0 auto;
+  }
 }
 </style>

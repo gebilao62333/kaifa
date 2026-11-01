@@ -1,15 +1,13 @@
 <template>
   <PageLayout>
     <template #nav>
-      <text class="back-btn" @click="goBack">←</text>
-      <text class="nav-title">发布动态</text>
-      <text class="publish-btn" @click="publish">发布</text>
+      <NavBar title="发布动态"></NavBar>
     </template>
     
     <view class="content">
       <textarea 
         class="text-input" 
-        placeholder="分享这一刻的想法..." 
+        placeholder="分享这一刻的想法" 
         v-model="content"
         maxlength="500"
       ></textarea>
@@ -27,26 +25,17 @@
             :src="item.url" 
             alt=""
           />
-          <text class="video-indicator" v-if="item.type === 'video'">▶</text>
+          <AppIcon v-if="item.type === 'video'" name="play" :size="14" class="video-indicator" />
           <text class="remove-btn" @click="removeMedia(index)">×</text>
         </view>
         <view class="upload-btn" v-if="mediaItems.length < 9" @click="triggerFileInput">
           <text class="icon">+</text>
           <text class="text">图片/视频</text>
         </view>
-        <input 
-          ref="fileInputRef"
-          type="file" 
-          accept="image/*,video/*"
-          capture="environment"
-          multiple
-          style="display: none"
-          @change="handleFileChange"
-        />
       </view>
       
       <view class="location-tag" @click="showLocationModal = true">
-        <text class="icon">📍</text>
+        <AppIcon name="map-pin" :size="20" class="icon" />
         <text class="text">{{ location || '添加位置' }}</text>
         <text class="clear-btn" v-if="location" @click.stop="location = ''">×</text>
       </view>
@@ -58,9 +47,9 @@
             <text class="location-modal-close" @click="showLocationModal = false">×</text>
           </view>
           <view class="location-current" @click="getCurrentLocation">
-            <text class="location-current-icon">📍</text>
-            <text class="location-current-text">{{ locationLoading ? '定位中...' : '使用当前位置' }}</text>
-            <text class="location-current-loading" v-if="locationLoading">⏳</text>
+            <AppIcon name="map-pin" :size="18" class="location-current-icon" />
+            <text class="location-current-text">{{ locationLoading ? '定位中…' : '使用当前位置' }}</text>
+            <AppIcon v-if="locationLoading" name="refresh" :size="16" class="location-current-loading" />
           </view>
           <view class="location-search">
             <input 
@@ -77,9 +66,9 @@
               :class="{ selected: location === loc }"
               @click="selectLocation(loc)"
             >
-              <text class="location-icon">📍</text>
+              <AppIcon name="map-pin" :size="14" class="location-icon" />
               <text class="location-text">{{ loc }}</text>
-              <text class="location-check" v-if="location === loc">✓</text>
+              <AppIcon v-if="location === loc" name="check" :size="16" class="location-check" />
             </view>
           </view>
         </view>
@@ -87,42 +76,50 @@
       
       <view class="topic-tag" @click="showTopicModal = true">
         <text class="icon">#</text>
-        <text class="text">{{ topics.length > 0 ? topics.map(t => t.name).join(', ') : '添加话题' }}</text>
+        <text class="text">{{ topics.length > 0 ? topics.map(t => t.name).join('、') : '添加话题' }}</text>
       </view>
       
-      <view class="topic-modal" v-if="showTopicModal" @click.self="showTopicModal = false">
-        <view class="topic-modal-content">
-          <view class="topic-modal-header">
-            <text class="topic-modal-title">选择话题</text>
-            <text class="topic-modal-count">{{ topics.length }}/3</text>
-          </view>
-          <view class="topic-modal-body">
-            <view 
-              v-for="t in availableTopics" 
-              :key="t.id"
-              class="topic-item"
-              :class="{ selected: topics.some(x => x.id === t.id) }"
-              @click="toggleTopic(t)"
-            >
-              {{ t.name }}
+      <Teleport to="body">
+        <view class="topic-modal" v-if="showTopicModal" @click.self="showTopicModal = false">
+          <view class="topic-modal-content">
+            <view class="topic-modal-header">
+              <text class="topic-modal-title">选择话题</text>
+              <text class="topic-modal-count">{{ topics.length }}/3</text>
             </view>
-          </view>
-          <view class="topic-modal-footer">
-            <view class="topic-selected" v-if="topics.length > 0">
-              <text class="topic-selected-label">已选：</text>
-              <text 
-                v-for="t in topics" 
-                :key="t.id"
-                class="topic-selected-item"
-                @click="toggleTopic(t)"
-              >
-                #{{ t.name }} ×
-              </text>
+            <view class="topic-modal-body">
+              <view v-for="group in topicGroups" :key="group.key" class="topic-group">
+                <text class="topic-group-title">{{ group.label }}</text>
+                <view class="topic-group-items">
+                  <view
+                    v-for="t in group.items"
+                    :key="t.name"
+                    class="topic-item"
+                    :class="{ selected: isTopicSelected(t) }"
+                    @click="toggleTopic(t)"
+                  >
+                    {{ t.name }}
+                  </view>
+                </view>
+              </view>
+              <text v-if="topicGroups.length === 0" class="topic-empty">暂无可选话题</text>
             </view>
-            <button class="topic-confirm-btn" @click="showTopicModal = false">确定</button>
+            <view class="topic-modal-footer">
+              <view class="topic-selected" v-if="topics.length > 0">
+                <text class="topic-selected-label">已选：</text>
+                <text 
+                  v-for="t in topics" 
+                  :key="t.name"
+                  class="topic-selected-item"
+                  @click="toggleTopic(t)"
+                >
+                  #{{ t.name }} ×
+                </text>
+              </view>
+              <button class="topic-confirm-btn" @click="showTopicModal = false">确定</button>
+            </view>
           </view>
         </view>
-      </view>
+      </Teleport>
       
       <view class="visibility-setting">
         <text class="label">谁可以看</text>
@@ -155,8 +152,9 @@
         </view>
         <view class="visibility-input" v-if="visibility === 'password'">
           <input 
-            type="text" 
-            v-model="viewPassword" 
+            :password="true" 
+            :value="viewPassword" 
+            @input="onPasswordInput"
             placeholder="请输入查看密码"
             maxlength="20"
           />
@@ -164,12 +162,16 @@
         <view class="visibility-input" v-if="visibility === 'pay'">
           <input 
             type="number" 
-            v-model="viewPrice" 
-            placeholder="请输入查看价格(金币)"
-            min="0"
-            max="999"
+            :value="viewPrice" 
+            @input="onPriceInput"
+            placeholder="请输入查看价格（金币）"
+            min="1" max="999"
           />
         </view>
+      </view>
+      
+      <view class="publish-btn-wrapper">
+        <button class="publish-btn" @click="publish">发布</button>
       </view>
     </view>
   </PageLayout>
@@ -179,11 +181,14 @@
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from '@/common/route'
 import PageLayout from '../components/PageLayout.vue'
+import NavBar from '../components/ui/NavBar.vue'
+import AppIcon from '@/components/AppIcon.vue'
 import { toast } from '../composables/useToast'
 import circleService from '../services/circleService'
+import { SLOGAN_TAGS, HOBBY_TAGS, GAME_TAGS } from '../common/constants'
 import { uploadFile } from '../services/uploadService'
-import { tagService } from '../services/tagService'
 import regionService from '../services/regionService'
+import { openFilePicker } from '../utils/filePicker'
 import { chooseImages, chooseVideo } from '../services/mediaPicker'
 import { isApp } from '../common/platform'
 
@@ -196,23 +201,67 @@ const topics = ref([])
 const visibility = ref('public')
 const viewPassword = ref('')
 const viewPrice = ref('')
-const fileInputRef = ref(null)
+// 用 detail.value 手动绑定：uni-app 的 input 在 WebView 中 v-model 可能不更新
+const onPasswordInput = (e) => { viewPassword.value = e.detail?.value ?? e.target?.value ?? '' }
+const onPriceInput = (e) => { viewPrice.value = e.detail?.value ?? e.target?.value ?? '' }
 const showTopicModal = ref(false)
 const showLocationModal = ref(false)
 const locationSearch = ref('')
 const locationLoading = ref(false)
 
-const availableTopics = ref([])
+const topicGroups = ref([])
+
+// 话题池分四组：全站聚合的交友口号/兴趣爱好/擅长游戏 + 平台标签库
+const TOPIC_GROUP_META = [
+  { key: 'slogans', label: '交友口号' },
+  { key: 'hobbies', label: '兴趣爱好' },
+  { key: 'games', label: '擅长游戏' },
+  { key: 'tags', label: '平台标签' }
+]
+
+// 全站聚合数据可能为空（新库/用户没填资料），用资料页同一份默认候选兜底，保证三类标签始终可选
+const TOPIC_DEFAULT_NAMES = {
+  slogans: SLOGAN_TAGS,
+  hobbies: HOBBY_TAGS,
+  games: GAME_TAGS,
+  tags: []
+}
+
+const normalizeTopicItem = (item, seen) => {
+  const name = String((item && item.name) || '').trim()
+  const id = Number(item && item.id) > 0 ? Number(item.id) : null
+  if (!name || seen.has(name)) return null
+  seen.add(name)
+  return { id, name }
+}
+
+const mergeTopicItems = (remoteList, defaults, seen) => {
+  const candidates = Array.isArray(remoteList) ? [...remoteList] : []
+  ;(defaults || []).forEach((name) => candidates.push({ name }))
+  return candidates.map((item) => normalizeTopicItem(item, seen)).filter(Boolean)
+}
 
 const loadTopics = async () => {
   try {
-    const res = await tagService.getTags()
-    const list = res?.data?.list || res?.data || []
-    availableTopics.value = (Array.isArray(list) ? list : [])
-      .map(t => ({ id: t.id ?? t.tagId ?? t.tag_id, name: t.name ?? t.tagName ?? t.tag_name ?? '' }))
-      .filter(t => t.id != null && t.name)
+    const res = await circleService.getTopicTagPool()
+    const data = (res && res.data) || {}
+    const seen = new Set()
+    topicGroups.value = TOPIC_GROUP_META.map(({ key, label }) => ({
+      key,
+      label,
+      items: mergeTopicItems(data[key], TOPIC_DEFAULT_NAMES[key], seen)
+    })).filter((group) => group.items.length > 0)
   } catch (e) {
     console.warn('加载话题失败:', e)
+    // 接口异常时也保证三类默认候选可用，不阻断发布
+    const seen = new Set()
+    topicGroups.value = TOPIC_GROUP_META
+      .filter(({ key }) => TOPIC_DEFAULT_NAMES[key].length > 0)
+      .map(({ key, label }) => ({
+        key,
+        label,
+        items: mergeTopicItems([], TOPIC_DEFAULT_NAMES[key], seen)
+      }))
   }
 }
 
@@ -242,10 +291,6 @@ const filteredLocations = computed(() => {
   return popularLocations.value.filter(loc => (loc || '').toLowerCase().includes(search))
 })
 
-const goBack = () => {
-  router.back()
-}
-
 // 预览地址：H5 用 ObjectURL（需手动释放）；App 直接用 uni 临时路径
 const addMediaItem = (file, type) => {
   if (!file || mediaItems.value.length >= 9) return
@@ -256,7 +301,7 @@ const addMediaItem = (file, type) => {
 // 点上传：H5 打开原生 <input type=file>；App 无法可靠触发 input，改用 mediaPicker
 const triggerFileInput = () => {
   if (!isApp) {
-    fileInputRef.value?.click()
+    openFilePicker({ accept: 'image/*,video/*', multiple: true, capture: 'environment' }, handleFileChange)
     return
   }
   uni.showActionSheet({
@@ -405,7 +450,7 @@ const getCurrentLocation = () => {
   }
 
   if (!navigator.geolocation) {
-    toast.error('您的浏览器不支持定位功能')
+    toast.error('当前浏览器不支持定位功能，请手动选择位置')
     return
   }
   
@@ -424,10 +469,10 @@ const getCurrentLocation = () => {
           toast.error('定位权限被拒绝，请在浏览器设置中开启定位权限')
           break
         case error.POSITION_UNAVAILABLE:
-          toast.error('无法获取您的位置信息')
+          toast.error('无法获取你的位置信息，请手动选择位置')
           break
         case error.TIMEOUT:
-          toast.error('定位请求超时')
+          toast.error('定位超时，请稍后重试')
           break
         default:
           toast.error('定位失败')
@@ -437,8 +482,10 @@ const getCurrentLocation = () => {
   )
 }
 
+const isTopicSelected = (t) => topics.value.some(x => x.name === t.name)
+
 const toggleTopic = (t) => {
-  const index = topics.value.findIndex(x => x.id === t.id)
+  const index = topics.value.findIndex(x => x.name === t.name)
   if (index > -1) {
     topics.value.splice(index, 1)
   } else if (topics.value.length < 3) {
@@ -483,7 +530,9 @@ const publish = async () => {
       images,
       videos,
       location: location.value,
-      tagIds: topics.value.map(t => t.id),
+      // 与 topicNames 顺序对齐：没有标签库 id 的资料词占位 0，后端按名称复用或新建标签
+      tagIds: topics.value.map(t => (Number.isInteger(t.id) && t.id > 0 ? t.id : 0)),
+      topicNames: topics.value.map(t => t.name),
       visibility: visibilityMap[visibility.value] || 0
     }
     if (visibility.value === 'password') {
@@ -500,54 +549,59 @@ const publish = async () => {
     router.back()
   } catch (error) {
     console.error('发布动态错误:', error)
-    toast.error(error.message || '发布失败，请重试')
+    toast.error(error.message || '发布失败，请稍后重试')
   }
 }
 </script>
 
 <style scoped>
-.back-btn {
-  font-size: 24px;
-  color: white;
-  cursor: pointer;
-  width: 40px;
-  height: 40px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+/* 发布动态页返回按钮单独缩小为 30×30，不影响其他页面 */
+:deep(.back-btn) {
+  width: 30px !important;
+  height: 30px !important;
+  min-width: 30px !important;
+  min-height: 30px !important;
 }
 
-.nav-title {
-  flex: 1;
-  text-align: center;
-  font-size: 18px;
-  font-weight: bold;
-  color: white;
+/* 发布按钮容器 */
+.publish-btn-wrapper {
+  margin-top: 20px;
+  padding-bottom: env(safe-area-inset-bottom);
 }
 
 .publish-btn {
-  background: rgba(255, 255, 255, 0.2);
-  color: white;
-  padding: 8px 20px;
-  border-radius: 20px;
-  font-size: 14px;
+  width: 100%;
+  height: 34px;
+  /* 胶囊按钮：高度与内边距收紧，字号仍按 80% 缩放 */
+  padding-top: 5px;
+  padding-bottom: 5px;
+  border-radius: 8px;
+  background: var(--gradient-primary);
+  color: #fff;
+  font-size: calc(16px * var(--ui-scale));
+  /* 行高与 34px 总高、10px 上下内边距对齐，避免文字被按钮裁切 */
+  line-height: 24px;
+  font-weight: 600;
   cursor: pointer;
-  white-space: nowrap;
+  border: none;
+  box-shadow: var(--shadow-md, 0 4px 12px rgba(102, 126, 234, 0.3));
+}
+
+.publish-btn:active {
+  transform: scale(0.97);
 }
 
 .content {
-  padding: 12px;
-  padding-top: 12px;
+  padding: var(--space-sm) var(--page-gutter) 0;
 }
 
 .text-input {
   width: 100%;
   min-height: 150px;
-  border: none;
-  background: white;
-  border-radius: 0px;
+  border: var(--card-border, 1px solid var(--border));
+  background: var(--card-bg, #fff);
+  border-radius: var(--card-radius, 12px);
   padding: 16px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
   font-size: 16px;
   outline: none;
   resize: none;
@@ -558,11 +612,11 @@ const publish = async () => {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
-  margin: 12px 0 0;
-  background: white;
-  border-radius: 0px;
-  padding: 20px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+  margin: 10px 0;
+  background: var(--card-bg, #fff);
+  border: var(--card-border, 1px solid var(--border));
+  border-radius: 12px;
+  padding: 10px;
 }
 
 .upload-item {
@@ -605,14 +659,13 @@ const publish = async () => {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 14px;
   pointer-events: none;
 }
 
 .upload-btn {
   width: 100px;
   height: 100px;
-  border: 2px dashed #ddd;
+  border: 2px dashed var(--border-strong);
   border-radius: 8px;
   display: flex;
   flex-direction: column;
@@ -624,47 +677,48 @@ const publish = async () => {
 
 .upload-btn .icon {
   font-size: 32px;
-  color: #999;
+  color: var(--text-muted);
 }
 
 .upload-btn .text {
   font-size: 12px;
-  color: #999;
+  color: var(--text-muted);
 }
 
 .location-tag, .topic-tag {
   display: flex;
   align-items: center;
   gap: 8px;
+  height: 40px;
   padding: 14px 16px;
-  background: white;
-  border-radius: 0px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+  background: var(--card-bg, #fff);
+  border: var(--card-border, 1px solid var(--border));
+  border-radius: 12px;
   cursor: pointer;
   margin: 12px 0 0;
 }
 
-.location-tag .icon, .topic-tag .icon {
-  font-size: 20px;
+.topic-tag .icon {
+  font-size: var(--font-xl);
 }
 
 .location-tag .text, .topic-tag .text {
-  font-size: 15px;
-  color: #333;
+  font-size: var(--font-base);
+  color: var(--text-primary);
   flex: 1;
 }
 
 .visibility-setting {
   margin-top: 12px;
-  background: white;
-  border-radius: 0px;
-  padding: 16px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+  background: var(--card-bg, #fff);
+  border: var(--card-border, 1px solid var(--border));
+  border-radius: 12px;
+  padding: 8px 8px 16px;
 }
 
 .visibility-setting .label {
-  font-size: 15px;
-  color: #333;
+  font-size: var(--font-base);
+  color: var(--text-primary);
   font-weight: 500;
   display: block;
   margin-bottom: 12px;
@@ -672,18 +726,28 @@ const publish = async () => {
 
 .visibility-setting .options {
   display: flex;
-  gap: 12px;
+  height: 36px;
+  /* 5 个选项在 320 宽下各分 43px，收窄间距后每项宽度 ≥44px */
+  gap: 10px;
 }
 
 .visibility-setting .option {
   flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   text-align: center;
-  padding: 10px;
-  border: 1px solid #ddd;
+  /* 选项宽度 ≥44px，高度统一 36px */
+  min-width: 44px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 4px;
+  border: 1px solid var(--border-strong);
   border-radius: 8px;
-  font-size: 14px;
-  color: #666;
+  font-size: var(--font-sm);
+  color: var(--text-secondary);
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 .visibility-setting .option.active {
@@ -696,10 +760,18 @@ const publish = async () => {
   margin-top: 12px;
 }
 
+/* H5 下 input 被编译成 uni-input，容器没有默认高度会让内部输入框塌陷成不可见 */
+.visibility-setting .visibility-input uni-input {
+  display: block;
+  width: 100%;
+  height: 42px;
+}
+
 .visibility-setting .visibility-input input {
   width: 100%;
-  padding: 10px 12px;
-  border: 1px solid #ddd;
+  height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
   border-radius: 8px;
   font-size: 14px;
   box-sizing: border-box;
@@ -726,47 +798,94 @@ const publish = async () => {
 .topic-modal-content {
   width: 100%;
   max-width: var(--layout-max-width-pc, 650px);
-  background: white;
+  background: var(--surface, #fff);
   border-radius: 16px 16px 0 0;
   max-height: 70vh;
   display: flex;
   flex-direction: column;
 }
 
+/* 弹窗已 teleport 到 body：桌面端自行贴合 800×1200 画布并等比缩放，
+   否则会落在画布外，被层级更高的固定底栏遮住底部 */
+/* #ifdef H5 */
+@media (min-width: 768px) {
+  .topic-modal {
+    inset: auto;
+    width: 800px;
+    height: 1200px;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%) scale(var(--app-scale, 1));
+    transform-origin: center center;
+    border-radius: 10px;
+    overflow: hidden;
+  }
+
+  .topic-modal-content {
+    max-height: 840px;
+  }
+}
+/* #endif */
+
 .topic-modal-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
   padding: 16px 20px;
-  border-bottom: 1px solid #eee;
+  border-bottom: 1px solid var(--divider);
 }
 
 .topic-modal-title {
   font-size: 16px;
   font-weight: bold;
-  color: #333;
+  color: var(--text-primary);
 }
 
 .topic-modal-count {
   font-size: 14px;
-  color: #999;
+  color: var(--text-muted);
 }
 
 .topic-modal-body {
   padding: 16px 20px;
   display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
+  flex-direction: column;
+  gap: 14px;
   overflow-y: auto;
   flex: 1;
 }
 
+.topic-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.topic-group-title {
+  font-size: 13px;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.topic-group-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.topic-empty {
+  font-size: 14px;
+  color: var(--text-muted);
+  text-align: center;
+  padding: 12px 0;
+}
+
 .topic-item {
   padding: 8px 16px;
-  background: #f5f5f5;
+  background: var(--surface-sunken, #f2f3f7);
   border-radius: 20px;
   font-size: 14px;
-  color: #666;
+  color: var(--text-secondary);
   cursor: pointer;
   transition: all 0.2s;
   border: 1px solid transparent;
@@ -777,14 +896,14 @@ const publish = async () => {
 }
 
 .topic-item.selected {
-  background: rgba(102, 126, 234, 0.1);
+  background: var(--bg-primary-soft);
   color: var(--color-primary);
   border-color: var(--color-primary);
 }
 
 .topic-modal-footer {
   padding: 12px 20px 20px;
-  border-top: 1px solid #eee;
+  border-top: 1px solid var(--divider);
 }
 
 .topic-selected {
@@ -796,12 +915,12 @@ const publish = async () => {
 
 .topic-selected-label {
   font-size: 14px;
-  color: #999;
+  color: var(--text-muted);
   line-height: 28px;
 }
 
 .topic-selected-item {
-  background: rgba(102, 126, 234, 0.1);
+  background: var(--bg-primary-soft);
   color: var(--color-primary);
   padding: 4px 12px;
   border-radius: 14px;
@@ -811,19 +930,20 @@ const publish = async () => {
 
 .topic-confirm-btn {
   width: 100%;
-  padding: 12px;
+  /* 胶囊统一缩小 20%：宽度保持满宽，高度（内边距）与字号按 80% */
+  padding: calc(12px * var(--ui-scale));
   background: var(--gradient-primary);
   color: white;
   border: none;
   border-radius: 24px;
-  font-size: 16px;
+  font-size: calc(16px * var(--ui-scale));
   cursor: pointer;
 }
 
 .location-tag .clear-btn {
   margin-left: auto;
   font-size: 16px;
-  color: #999;
+  color: var(--text-muted);
   cursor: pointer;
 }
 
@@ -843,7 +963,7 @@ const publish = async () => {
 .location-modal-content {
   width: 100%;
   max-width: var(--layout-max-width-pc, 650px);
-  background: white;
+  background: var(--surface, #fff);
   border-radius: 16px 16px 0 0;
   max-height: 70vh;
   display: flex;
@@ -855,18 +975,18 @@ const publish = async () => {
   justify-content: space-between;
   align-items: center;
   padding: 16px 20px;
-  border-bottom: 1px solid #eee;
+  border-bottom: 1px solid var(--divider);
 }
 
 .location-modal-title {
   font-size: 16px;
   font-weight: bold;
-  color: #333;
+  color: var(--text-primary);
 }
 
 .location-modal-close {
   font-size: 24px;
-  color: #999;
+  color: var(--text-muted);
   cursor: pointer;
 }
 
@@ -884,19 +1004,17 @@ const publish = async () => {
 }
 
 .location-current-icon {
-  font-size: 18px;
   margin-right: 10px;
 }
 
 .location-current-text {
   flex: 1;
-  font-size: 15px;
+  font-size: var(--font-base);
   color: var(--color-primary);
   font-weight: 500;
 }
 
 .location-current-loading {
-  font-size: 16px;
   animation: spin 1s linear infinite;
 }
 
@@ -907,13 +1025,21 @@ const publish = async () => {
 
 .location-search {
   padding: 12px 20px;
-  border-bottom: 1px solid #eee;
+  border-bottom: 1px solid var(--divider);
+}
+
+/* H5 下 input 被编译成 uni-input，容器没有默认高度会让内部输入框塌陷成不可见 */
+.location-search uni-input {
+  display: block;
+  width: 100%;
+  height: 42px;
 }
 
 .location-search input {
   width: 100%;
-  padding: 10px 14px;
-  border: 1px solid #ddd;
+  height: 42px;
+  padding: 0 14px;
+  border: 1px solid var(--border-strong);
   border-radius: 20px;
   font-size: 14px;
   box-sizing: border-box;
@@ -934,7 +1060,7 @@ const publish = async () => {
   display: flex;
   align-items: center;
   padding: 12px 0;
-  border-bottom: 1px solid #f5f5f5;
+  border-bottom: 1px solid var(--divider);
   cursor: pointer;
 }
 
@@ -948,43 +1074,29 @@ const publish = async () => {
 
 .location-icon {
   margin-right: 10px;
-  font-size: 14px;
 }
 
 .location-text {
   flex: 1;
   font-size: 14px;
-  color: #333;
+  color: var(--text-primary);
 }
 
 .location-check {
   color: var(--color-primary);
-  font-size: 16px;
-  font-weight: bold;
 }
 
+/* 移动端表单标签统一 13px */
+@media (max-width: 767px) {
+  .visibility-setting .label {
+    font-size: var(--font-sm);
+  }
+}
+
+/* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
 @media (min-width: 768px) {
-  .publish-page {
-    max-width: 650px;
-    margin: 0 auto;
-    position: relative;
-  }
-
-  .header {
-    max-width: 650px;
-    left: 50%;
-    transform: translateX(-50%);
-    padding: 14px 20px;
-  }
-}
-
-@media (min-width: 1024px) {
-  .publish-page {
-    max-width: 720px;
-  }
-
-  .header {
-    max-width: 720px;
+  .content {
+    padding: 12px 0;
   }
 }
 </style>

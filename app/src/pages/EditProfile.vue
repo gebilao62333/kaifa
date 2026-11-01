@@ -1,9 +1,11 @@
 <template>
   <PageLayout>
     <template #nav>
-      <text class="back-btn" @click="goBack">←</text>
-      <text class="nav-title">编辑资料</text>
-      <text class="save-btn" @click="saveProfile">保存</text>
+      <NavBar title="编辑资料">
+        <template #right>
+          <text class="save-btn" role="button" @click="saveProfile">保存</text>
+        </template>
+      </NavBar>
     </template>
 
     <view class="content">
@@ -23,65 +25,79 @@
         <view class="basic-header">
           <view class="form-item nickname-item">
             <text class="label">昵称</text>
-            <input type="text" class="input" v-model="form.nickname" placeholder="请输入昵称" maxlength="20" />
+            <input type="text" class="input" v-model="form.nickname" placeholder="请输入昵称" maxlength="20" @input="form.nickname = form.nickname.slice(0, 20)" />
             <text class="char-count">{{ form.nickname.length }}/20</text>
           </view>
           <view class="avatar-section">
-            <view class="avatar-mask" @click="selectAvatar">
-              <text class="upload-icon">📷</text>
+            <view class="avatar-mask" role="button" @click="selectAvatar">
+              <AppIcon class="upload-icon" name="camera" :size="24" />
               <text class="upload-text">更换头像</text>
             </view>
             <view class="avatar-vip" v-if="form.isVip">VIP</view>
-            <input type="file" ref="avatarInput" accept="image/*" style="display: none" @change="handleAvatarChange" />
           </view>
         </view>
 
-        <view class="form-item">
+        <view class="form-item gender-item">
           <text class="label">性别</text>
           <view class="gender-options">
             <view class="gender-option" :class="{ active: form.gender === 'male' }" @click="form.gender = 'male'">
-              <text class="gender-icon">👨</text>
+              <AppIcon name="mars" :size="24" style="color:#3b82f6" />
               <text class="gender-text">男</text>
             </view>
             <view class="gender-option" :class="{ active: form.gender === 'female' }" @click="form.gender = 'female'">
-              <text class="gender-icon">👩</text>
+              <AppIcon name="venus" :size="24" style="color:#ec4899" />
               <text class="gender-text">女</text>
             </view>
             <view class="gender-option" :class="{ active: form.gender === 'secret' }" @click="form.gender = 'secret'">
-              <text class="gender-icon">🙈</text>
+              <AppIcon name="eye-off" :size="24" style="color:#999" />
               <text class="gender-text">保密</text>
             </view>
           </view>
         </view>
 
-        <view class="form-item">
-          <text class="label">生日</text>
-          <!-- H5 用原生 date input；App 没有该 input 类型，改 uni picker 回填同一字段 -->
-          <input v-if="!isApp" type="date" class="input" v-model="form.birthday" />
-          <picker v-else class="picker-block" mode="date" :value="form.birthday" @change="onBirthdayChange">
-            <view class="input app-picker-value" :class="{ placeholder: !form.birthday }">{{ form.birthday || '请选择生日' }}</view>
-          </picker>
+        <view class="form-row">
+          <view class="form-item row-item">
+            <text class="label">生日</text>
+            <!-- H5/App 统一用自绘居中选择器：空值显示占位提示，选中后按 YYYY-MM-DD 展示 -->
+            <view class="input date-value" :class="{ placeholder: !form.birthday }" @click="openDatePicker">{{ form.birthday || '请选择生日' }}</view>
+          </view>
+
+          <view class="form-item row-item">
+            <text class="label">身高</text>
+            <view class="input-with-unit">
+              <input type="number" class="input" v-model="form.height" placeholder="170" min="30" max="280" />
+              <text class="unit">cm</text>
+            </view>
+          </view>
+
+          <view class="form-item row-item">
+            <text class="label">体重</text>
+            <view class="input-with-unit">
+              <input type="number" class="input" v-model="form.weight" placeholder="60" min="20" max="300" />
+              <text class="unit">kg</text>
+            </view>
+          </view>
+
+          <view class="form-item row-item">
+            <text class="label">年龄</text>
+            <view class="input-with-unit">
+              <input type="number" class="input" v-model="form.age" placeholder="25" min="1" max="120" />
+              <text class="unit">岁</text>
+            </view>
+          </view>
+
+          <view class="form-item row-item">
+            <text class="label">职业</text>
+            <input type="text" class="input" v-model="form.profession" placeholder="请输入职业" maxlength="30" />
+          </view>
         </view>
 
         <view class="form-item">
           <text class="label">所在地区</text>
-          <view class="region-display" @click="showRegionPicker = true">
+          <view class="region-display" @click="openRegionPicker">
             {{ form.region || '请选择地区' }}
             <text class="arrow">›</text>
           </view>
-        </view>
-
-        <view class="form-item">
-          <text class="label">身高</text>
-          <view class="input-with-unit">
-            <input type="number" class="input small" v-model="form.height" placeholder="170" />
-            <text class="unit">cm</text>
-          </view>
-        </view>
-
-        <view class="form-item">
-          <text class="label">职业</text>
-          <input type="text" class="input" v-model="form.profession" placeholder="请输入职业" />
         </view>
       </view>
 
@@ -89,7 +105,7 @@
       <view class="form-section">
         <view class="form-item">
           <text class="label">个性签名</text>
-          <textarea class="textarea" v-model="form.signature" placeholder="说点什么介绍自己..." maxlength="200"></textarea>
+          <textarea class="textarea" v-model="form.signature" placeholder="介绍一下自己" maxlength="200"></textarea>
           <text class="char-count">{{ form.signature.length }}/200</text>
         </view>
 
@@ -99,6 +115,17 @@
             <text class="hobby-tag" v-for="hobby in hobbyOptions" :key="hobby" :class="{ active: form.hobbies.includes(hobby) }" @click="toggleHobby(hobby)">
               {{ hobby }}
             </text>
+            <text class="hobby-tag add" @click="openAddTag('hobby')">+ 添加</text>
+          </view>
+        </view>
+
+        <view class="form-item">
+          <text class="label">交友口号</text>
+          <view class="slogan-tags">
+            <text class="slogan-tag" v-for="slogan in sloganOptions" :key="slogan" :class="{ active: form.slogans.includes(slogan) }" @click="toggleSlogan(slogan)">
+              {{ slogan }}
+            </text>
+            <text class="slogan-tag add" @click="openAddTag('slogan')">+ 添加</text>
           </view>
         </view>
 
@@ -108,18 +135,7 @@
             <text class="game-tag" v-for="game in gameOptions" :key="game.name" :class="{ active: form.games.includes(game.name) }" @click="toggleGame(game.name)">
               {{ game.name }}
             </text>
-            <text class="game-tag add" @click="showGamePicker = true">+ 添加</text>
-          </view>
-        </view>
-
-        <view class="form-item">
-          <text class="label">陪玩价格</text>
-          <view class="price-input">
-            <text class="price-unit">¥</text>
-            <!-- H5 保留浏览器 number input；App 用 digit（带小数点的数字键盘） -->
-            <input v-if="!isApp" type="number" class="input price" v-model="form.price" placeholder="88" />
-            <input v-else type="digit" class="input price" v-model="form.price" placeholder="88" />
-            <text class="price-suffix">/小时</text>
+            <text class="game-tag add" @click="openAddTag('game')">+ 添加</text>
           </view>
         </view>
       </view>
@@ -128,7 +144,7 @@
       <view class="form-section">
         <view class="form-item">
           <text class="label">微信号</text>
-          <input type="text" class="input" v-model="form.wechat" placeholder="请输入微信号" />
+          <input type="text" class="input" v-model="form.wechat" placeholder="请输入微信号" maxlength="20" />
         </view>
 
         <view class="form-item">
@@ -142,8 +158,8 @@
 
         <view class="form-item">
           <text class="label">邮箱</text>
-          <!-- H5 用原生 email 类型；App 的 uni input 没有 email 类型，只能退化为文本输入 + 失焦/提交前正则校验 -->
-          <input v-if="!isApp" type="email" class="input" v-model="form.email" placeholder="请输入邮箱" />
+          <!-- H5 用原生 email 类型 + 失焦正则兜底（原生校验对部分边缘格式不拦）；App 无 email 类型，退化为文本输入 + 失焦正则校验 -->
+          <input v-if="!isApp" type="email" class="input" v-model="form.email" placeholder="请输入邮箱" @blur="validateEmailFormat" />
           <input v-else type="text" class="input" v-model="form.email" placeholder="请输入邮箱，如 name@example.com" @blur="validateEmailFormat" />
         </view>
       </view>
@@ -154,11 +170,10 @@
           <text class="label">主页背景</text>
           <view class="bg-preview" :style="{ backgroundImage: `url(${form.bgImage})` }" @click="selectBg">
             <view class="bg-overlay">
-              <text class="bg-icon">📷</text>
+              <AppIcon class="bg-icon" name="camera" :size="24" style="color:#fff" />
               <text class="bg-text">更换背景</text>
             </view>
           </view>
-          <input type="file" ref="bgInput" accept="image/*" style="display: none" @change="handleBgChange" />
         </view>
 
         <view class="form-item">
@@ -167,8 +182,9 @@
             <view class="tag-item" v-for="tag in tagOptions" :key="tag.id" :class="{ selected: form.tags.includes(tag.id) }" @click="toggleTag(tag.id)">
               {{ tag.name }}
             </view>
+            <view class="tag-item add" @click="openAddTag('tag')">+ 添加</view>
           </view>
-          <view class="tag-tip">选择3-8个标签展示你的特点</view>
+          <view class="tag-tip">选择标签展示你的特点</view>
         </view>
       </view>
 
@@ -176,12 +192,12 @@
       <view class="form-section" v-if="activeServices.length > 0">
         <view class="services-list">
           <view class="service-item" v-for="service in activeServices" :key="service.id">
-            <image mode="aspectFill" class="service-icon" :src="service.icon" alt="" />
+            <SafeImage mode="aspectFill" class="service-icon" :src="service.icon" :fallback="service.name || '服务'" lazy />
             <view class="service-info">
               <view class="service-name">{{ service.name }}</view>
               <view class="service-meta">
                 <text class="service-game" v-if="service.game">{{ service.game }}</text>
-                <text class="service-price" v-if="service.price">¥{{ service.price }}/小时</text>
+                <text class="service-price" v-if="service.price">{{ service.price }} 金币/小时</text>
               </view>
               <view class="service-expire">有效期至 {{ service.expiredAt }}</view>
             </view>
@@ -192,19 +208,19 @@
 
       <view class="section-title">认证信息</view>
       <view class="form-section">
-        <view class="form-item">
+        <view class="form-item" v-if="form.realNameEnabled">
           <text class="label">实名认证</text>
-          <view class="verify-status" :class="{ verified: form.isVerified }">
-            <text class="verify-icon">{{ form.isVerified ? '✅' : '❌' }}</text>
-            <text class="verify-text">{{ form.isVerified ? '已认证' : '未认证' }}</text>
-            <text class="verify-btn" v-if="!form.isVerified" @click="goRealName">去认证</text>
+          <view class="verify-status" :class="{ verified: form.realNameStatus === 2 }">
+            <AppIcon class="verify-icon" :name="realNameIcon" :size="18" :style="{ color: realNameColor }" />
+            <text class="verify-text">{{ realNameText }}</text>
+            <text class="verify-btn" v-if="form.realNameStatus === 0 || form.realNameStatus === 3" @click="goRealName">{{ form.realNameStatus === 3 ? '重新认证' : '去认证' }}</text>
           </view>
         </view>
 
         <view class="form-item">
           <text class="label">VIP会员</text>
           <view class="vip-status" :class="{ active: form.isVip }">
-            <text class="vip-icon">{{ form.isVip ? '👑' : '☆' }}</text>
+            <AppIcon class="vip-icon" :name="form.isVip ? 'crown' : 'star'" :size="18" :style="{ color: form.isVip ? '#f59e0b' : '#999' }" />
             <text class="vip-text">{{ form.isVip ? 'VIP会员' : '开通VIP' }}</text>
             <text class="vip-btn" v-if="!form.isVip" @click="goVip">立即开通</text>
           </view>
@@ -212,8 +228,8 @@
       </view>
 
       <view class="preview-section">
-        <button class="preview-btn" @click="showPreview = true">
-          <text class="preview-icon">👁️</text>
+        <button class="preview-btn" @click="openPreview">
+          <AppIcon name="eye" :size="16" />
           预览我的主页
         </button>
       </view>
@@ -238,41 +254,129 @@
               {{ city.name }}
             </view>
           </view>
-          <view class="picker-column" v-if="regionStep === 'district'">
+          <view class="picker-column" v-if="regionStep === 'district' || regionStep === 'detail'">
             <view class="picker-item" :class="{ active: tempRegion.district === district.name }" v-for="district in regionDistricts" :key="district.code" @click="selectDistrict(district)">
               {{ district.name }}
             </view>
           </view>
         </view>
+        <!-- 第 4 级：选完区/县后手动补充详细地址（选填） -->
+        <view class="picker-detail" v-if="regionStep === 'detail'">
+          <input class="picker-detail-input" v-model="tempRegion.detail" maxlength="50" placeholder="请输入详细地址（选填），如街道、小区、门牌号" />
+        </view>
       </view>
     </view>
 
-    <view class="modal" v-if="showPreview" @click.self="showPreview = false">
-      <view class="preview-modal">
-        <view class="preview-header">
-          <text class="preview-title">主页预览</text>
-          <text class="preview-close" @click="showPreview = false">×</text>
+    <CenterModal
+      :model-value="showDatePicker"
+      :teleport="false"
+      overlay-class="center-modal"
+      box-class="center-modal-card"
+      @update:model-value="!$event && closeDatePicker()"
+    >
+      <template #header>
+        <view class="center-modal-header">
+          <text class="center-modal-action" role="button" @click="closeDatePicker">取消</text>
+          <text class="center-modal-title">选择生日</text>
+          <text class="center-modal-action primary" role="button" @click="confirmDatePicker">确定</text>
         </view>
-        <view class="preview-content">
-          <view class="preview-bg" :style="{ backgroundImage: `url(${form.bgImage})` }"></view>
-          <view class="preview-info">
-            <image mode="aspectFill" class="preview-avatar" :src="form.avatar" alt="" />
-            <view class="preview-name">{{ form.nickname || '未设置昵称' }}</view>
-            <view class="preview-signature">{{ form.signature || '这个人很神秘，什么都没留下...' }}</view>
+      </template>
+
+      <picker-view class="date-picker-view" :value="datePickerIndexes" indicator-style="height: 44px;" @change="onDatePickerChange">
+        <picker-view-column>
+          <view class="date-picker-item" v-for="year in yearOptions" :key="year">{{ year }}年</view>
+        </picker-view-column>
+        <picker-view-column>
+          <view class="date-picker-item" v-for="month in monthOptions" :key="month">{{ month }}月</view>
+        </picker-view-column>
+        <picker-view-column>
+          <view class="date-picker-item" v-for="day in dayOptions" :key="day">{{ day }}日</view>
+        </picker-view-column>
+      </picker-view>
+    </CenterModal>
+
+    <!-- 爱好/游戏「+ 添加」共用的居中输入弹窗：确定后追加到候选列表并选中 -->
+    <CenterModal
+      :model-value="addTag.visible"
+      :teleport="false"
+      overlay-class="center-modal"
+      box-class="center-modal-card"
+      @update:model-value="!$event && closeAddTag()"
+    >
+      <template #header>
+        <view class="center-modal-header">
+          <text class="center-modal-action" role="button" @click="closeAddTag">取消</text>
+          <text class="center-modal-title">{{ addTagTitle }}</text>
+          <text class="center-modal-action primary" role="button" @click="confirmAddTag">确定</text>
+        </view>
+      </template>
+
+      <view class="add-tag-body">
+        <input class="add-tag-input" v-model="addTag.value" :placeholder="addTagPlaceholder" :maxlength="addTagMaxlength" @confirm="confirmAddTag" />
+      </view>
+    </CenterModal>
+
+    <view class="modal preview-overlay" :class="{ closing: previewClosing }" v-if="showPreview" @click.self="closePreview">
+      <view class="preview-modal" :class="{ closing: previewClosing }" role="dialog" aria-label="主页预览">
+        <view class="preview-close" @click="closePreview" aria-label="关闭预览">
+          <AppIcon name="x" :size="18" />
+        </view>
+
+        <view class="preview-scroll">
+          <view class="preview-cover" :style="previewCoverStyle">
+            <view class="preview-cover-shade"></view>
+            <view class="preview-cover-badge">主页预览</view>
+            <view class="preview-avatar-wrap">
+              <!-- 渐变首字母兜底：头像加载中/失败时不会出现空白圆圈 -->
+              <view class="preview-avatar-fallback">{{ previewInitial }}</view>
+              <SafeImage mode="aspectFill" class="preview-avatar" :src="form.avatar" :fallback="form.nickname || '用户'" />
+              <view class="preview-vip" v-if="form.isVip">VIP</view>
+            </view>
+          </view>
+
+          <view class="preview-profile">
+            <view class="preview-name-row">
+              <text class="preview-name">{{ form.nickname || '未设置昵称' }}</text>
+              <AppIcon v-if="form.isVerified" class="preview-verified" name="check-circle" :size="16" />
+            </view>
+
             <view class="preview-stats">
-              <view class="preview-stat">
-                <view class="stat-num">128</view>
-                <view class="stat-label">关注</view>
-              </view>
-              <view class="preview-stat">
-                <view class="stat-num">256</view>
-                <view class="stat-label">粉丝</view>
-              </view>
-              <view class="preview-stat">
-                <view class="stat-num">1.2k</view>
-                <view class="stat-label">获赞</view>
+              <view class="preview-stat" :class="{ divider: index > 0 }" v-for="(item, index) in previewStatItems" :key="item.key">
+                <view class="stat-skeleton" v-if="statsLoading"></view>
+                <text class="stat-num" v-else>{{ item.value }}</text>
+                <text class="stat-label">{{ item.label }}</text>
               </view>
             </view>
+
+            <view class="preview-tags" v-if="previewTags.length">
+              <text class="preview-tag" v-for="tag in previewTags" :key="tag">#{{ tag }}</text>
+            </view>
+
+            <view class="preview-slogans" v-if="form.slogans.length">
+              <text class="preview-slogan" v-for="slogan in form.slogans" :key="slogan">「{{ slogan }}」</text>
+            </view>
+
+            <text class="preview-signature"><text class="signature-tag">签名：</text>{{ form.signature || '这个人很神秘，什么都没留下' }}</text>
+          </view>
+
+          <view class="preview-meta" v-if="previewMeta.length">
+            <view class="preview-meta-item" v-for="item in previewMeta" :key="item.key">
+              <AppIcon :name="item.icon" :size="13" />
+              <text>{{ item.text }}</text>
+            </view>
+          </view>
+
+          <view class="preview-services" v-if="previewServices.length">
+            <view class="preview-section-title">已开通服务</view>
+            <view class="preview-service" v-for="service in previewServices" :key="service.id || service.name">
+              <text class="preview-service-name">{{ service.name }}</text>
+              <text class="preview-service-price">{{ service.price ? `${service.price} 金币/小时` : '已开通' }}</text>
+            </view>
+          </view>
+
+          <view class="preview-footer">
+            <text class="preview-tip">保存资料后，其他用户看到的即为此样式</text>
+            <button class="preview-done" @click="closePreview">返回编辑</button>
           </view>
         </view>
       </view>
@@ -284,21 +388,25 @@
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useRouter } from '@/common/route'
 import PageLayout from '../components/PageLayout.vue'
+import NavBar from '../components/ui/NavBar.vue'
+import CenterModal from '../components/ui/CenterModal.vue'
+import AppIcon from '@/components/AppIcon.vue'
+import SafeImage from '@/components/SafeImage.vue'
 import { toast } from '../composables/useToast'
 import { uploadFile } from '../services/uploadService'
 import { chooseImages } from '../services/mediaPicker'
 import { isApp } from '../common/platform'
+import { SLOGAN_TAGS, HOBBY_TAGS, GAME_TAGS } from '../common/constants'
 import authService from '../services/authService'
 import regionService from '../services/regionService'
+import { openFilePicker } from '../utils/filePicker'
+import storage from '../common/storage'
 
 const router = useRouter()
 const avatarUploading = ref(false)
 const bgUploading = ref(false)
 const saving = ref(false)
 const profileLoaded = ref(false)
-
-const avatarInput = ref(null)
-const bgInput = ref(null)
 
 const form = reactive({
   avatar: '',
@@ -307,24 +415,90 @@ const form = reactive({
   birthday: '',
   region: '',
   height: null,
+  weight: null,
+  age: null,
   profession: '',
   signature: '',
   hobbies: [],
   games: [],
-  price: null,
+  slogans: [],
   wechat: '',
   phone: '',
   email: '',
   bgImage: '',
   tags: [],
-  isVerified: false,
+  realNameStatus: 0,
+  realNameEnabled: true,
   isVip: false,
   services: []
 })
 
-// App 端 uni picker 选完日期后回填 form.birthday（H5 仍由原生 date input 的 v-model 负责）
-const onBirthdayChange = (e) => {
-  form.birthday = e.detail.value
+// 实名状态与服务端 real_name_status 对齐：0 未认证 / 1 审核中 / 2 已认证 / 3 已驳回
+const REAL_NAME_META = {
+  0: { text: '未认证', icon: 'x-circle', color: '#ef4444' },
+  1: { text: '审核中', icon: 'clock', color: '#f59e0b' },
+  2: { text: '已认证', icon: 'check-circle', color: '#22c55e' },
+  3: { text: '未通过', icon: 'x-circle', color: '#ef4444' }
+}
+const realNameMeta = computed(() => REAL_NAME_META[form.realNameStatus] || REAL_NAME_META[0])
+const realNameText = computed(() => realNameMeta.value.text)
+const realNameIcon = computed(() => realNameMeta.value.icon)
+const realNameColor = computed(() => realNameMeta.value.color)
+
+// 生日居中选择器：年/月/日三列滚轮，年份上限为今年（不能选未来）
+const DATE_YEAR_START = 1900
+const showDatePicker = ref(false)
+const datePickerIndexes = ref([0, 0, 0])
+const yearOptions = computed(() => {
+  const currentYear = new Date().getFullYear()
+  return Array.from({ length: currentYear - DATE_YEAR_START + 1 }, (_, i) => currentYear - i)
+})
+const monthOptions = Array.from({ length: 12 }, (_, i) => i + 1)
+const daysInMonth = (year, month) => new Date(year, month, 0).getDate()
+const pickerYear = computed(() => yearOptions.value[datePickerIndexes.value[0]] || yearOptions.value[0])
+const pickerMonth = computed(() => datePickerIndexes.value[1] + 1)
+const dayOptions = computed(() =>
+  Array.from({ length: daysInMonth(pickerYear.value, pickerMonth.value) }, (_, i) => i + 1)
+)
+
+const openDatePicker = () => {
+  const now = new Date()
+  let year = now.getFullYear()
+  let month = now.getMonth() + 1
+  let day = now.getDate()
+  if (form.birthday) {
+    const [y, m, d] = form.birthday.split('-').map(Number)
+    if (y && m && d) {
+      year = y
+      month = m
+      day = d
+    }
+  }
+  const yearIndex = Math.max(0, yearOptions.value.indexOf(year))
+  const dayIndex = Math.min(Math.max(day, 1) - 1, daysInMonth(year, month) - 1)
+  datePickerIndexes.value = [yearIndex, month - 1, Math.max(0, dayIndex)]
+  showDatePicker.value = true
+}
+
+const onDatePickerChange = (e) => {
+  const [yearIndex, monthIndex, dayIndex] = e.detail.value
+  const year = yearOptions.value[yearIndex] || yearOptions.value[0]
+  const month = monthIndex + 1
+  const maxDay = daysInMonth(year, month)
+  // 月份/年份切换后日期可能超出当月天数，夹取到当月最后一天
+  datePickerIndexes.value = [yearIndex, monthIndex, Math.min(dayIndex, maxDay - 1)]
+}
+
+const closeDatePicker = () => {
+  showDatePicker.value = false
+}
+
+const confirmDatePicker = () => {
+  const year = pickerYear.value
+  const month = pickerMonth.value
+  const day = Math.min(datePickerIndexes.value[2] + 1, daysInMonth(year, month))
+  form.birthday = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+  showDatePicker.value = false
 }
 
 // App 端 uni input 没有 email 类型（只会退化成普通文本键盘，没有邮箱键盘/原生校验），
@@ -338,13 +512,23 @@ const validateEmailFormat = () => {
   return false
 }
 
-// P2-7：扩展资料字段（生日/身高/职业/爱好/擅长游戏/价格/微信号/邮箱/背景图/标签）
+// P2-7：扩展资料字段（生日/身高/体重/职业/爱好/擅长游戏/价格/微信号/邮箱/背景图/标签）
 // 存于服务端 xn_user_pref.data.profileExtra（无新表/迁移），随 /api/user/get 回填。
 const toSafeString = (value) => (typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value)))
 
 const toSafeNumber = (value) => {
   const num = Number(value)
   return Number.isFinite(num) && num > 0 ? num : null
+}
+
+// 生日只接受合法的 YYYY-MM-DD（旧数据可能是数字或非法字符串，丢弃后展示占位提示）
+const toSafeBirthday = (value) => {
+  const str = toSafeString(value).trim()
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(str)) return ''
+  const [year, month, day] = str.split('-').map(Number)
+  const date = new Date(year, month - 1, day)
+  const valid = date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day
+  return valid ? str : ''
 }
 
 const toSafeStringArray = (value) => {
@@ -360,26 +544,40 @@ const toSafeTagIds = (value) => {
 // 回填扩展资料：数组/数字/空值统一兜底，服务端字段缺失或类型异常时不让页面崩
 const applyProfileExtra = (raw) => {
   const extra = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
-  form.birthday = toSafeString(extra.birthday)
+  form.birthday = toSafeBirthday(extra.birthday)
   form.height = toSafeNumber(extra.height)
+  form.weight = toSafeNumber(extra.weight)
+  form.age = toSafeNumber(extra.age)
   form.profession = toSafeString(extra.profession)
   form.hobbies = toSafeStringArray(extra.hobbies)
   form.games = toSafeStringArray(extra.games)
-  form.price = toSafeNumber(extra.price)
+  form.slogans = toSafeStringArray(extra.slogans)
+  // 自定义爱好/游戏/口号回填后补进候选列表，刷新后仍能正常展示与取消选中
+  form.hobbies.forEach((hobby) => {
+    if (!hobbyOptions.value.includes(hobby)) hobbyOptions.value.push(hobby)
+  })
+  form.games.forEach((game) => {
+    if (!gameOptions.value.some((item) => item.name === game)) gameOptions.value.push({ name: game })
+  })
+  form.slogans.forEach((slogan) => {
+    if (!sloganOptions.value.includes(slogan)) sloganOptions.value.push(slogan)
+  })
   form.wechat = toSafeString(extra.wechat)
   form.email = toSafeString(extra.email)
   form.bgImage = toSafeString(extra.bgImage)
   form.tags = toSafeTagIds(extra.tags)
 }
 
-// 提交时只回传 10 个白名单字段；空值用 '' / null / [] 表达，便于用户清空已有内容
+// 提交时只回传 12 个白名单字段；空值用 '' / null / [] 表达，便于用户清空已有内容
 const buildProfileExtra = () => ({
   birthday: form.birthday || '',
   height: form.height === '' ? null : toSafeNumber(form.height),
+  weight: form.weight === '' ? null : toSafeNumber(form.weight),
+  age: form.age === '' ? null : toSafeNumber(form.age),
   profession: form.profession || '',
   hobbies: toSafeStringArray(form.hobbies),
   games: toSafeStringArray(form.games),
-  price: form.price === '' ? null : toSafeNumber(form.price),
+  slogans: toSafeStringArray(form.slogans),
   wechat: form.wechat || '',
   email: form.email || '',
   bgImage: form.bgImage || '',
@@ -390,7 +588,11 @@ const buildProfileExtra = () => ({
 // 基础字段（nickname/avatar/sex/city/dec）在 xn_user，扩展字段在 profileExtra。
 const loadProfile = async () => {
   try {
-    const res = await authService.getUserInfo()
+    // 实名状态与资料并行拉取：状态接口失败不影响资料回填
+    const [res, realNameRes] = await Promise.all([
+      authService.getUserInfo(),
+      authService.getRealNameStatus().catch(() => null)
+    ])
     const data = (res && (res.data?.user || res.data)) || {}
     if (!data || typeof data !== 'object') return
     form.nickname = data.nickname || data.nickName || form.nickname
@@ -399,11 +601,15 @@ const loadProfile = async () => {
     else if (data.sex === 1) form.gender = 'male'
     else if (data.sex === 2) form.gender = 'female'
     form.region = data.city || data.region || form.region
-    form.signature = data.signature || data.dec || form.signature
+    form.signature = data.signature || data.description || data.dec || form.signature
     // 本人资料返回脱敏 mobile，用于展示；换绑入口跳设置页（真实接口）
     if (data.mobile) form.phone = data.mobile
     // 扩展字段：服务端按查看者身份裁剪，本人可拿到 wechat/email
     applyProfileExtra(data.profileExtra)
+    // 实名状态/总开关：管理后台关闭实名认证时隐藏该行，避免展示提交必失败的入口
+    const realNameData = (realNameRes && realNameRes.data) || {}
+    form.realNameStatus = Number(realNameData.status) || 0
+    form.realNameEnabled = realNameData.enabled !== false
     profileLoaded.value = true
   } catch (error) {
     console.error('加载个人资料失败:', error)
@@ -412,19 +618,66 @@ const loadProfile = async () => {
 
 onMounted(loadProfile)
 
-const hobbyOptions = ['游戏', '音乐', '电影', '美食', '旅行', '运动', '阅读', '摄影', '音乐', '绘画']
-const gameOptions = [
-  { name: '王者荣耀' },
-  { name: '和平精英' },
-  { name: '英雄联盟' },
-  { name: '绝地求生' },
-  { name: '守望先锋' },
-  { name: 'DOTA2' },
-  { name: '我的世界' },
-  { name: '原神' }
-]
+// 候选列表用 ref 维护：支持「+ 添加」自定义爱好/游戏/口号后即时出现在列表中
+const hobbyOptions = ref([...HOBBY_TAGS])
+// 候选池源自 constants.SLOGAN_TAGS（交友页分类标签同引此真源）；用户自定义口号回填时会 push 进来，故保持 ref 副本
+const sloganOptions = ref([...SLOGAN_TAGS])
+const gameOptions = ref(GAME_TAGS.map(name => ({ name })))
 
-const tagOptions = [
+// 爱好/游戏/口号/标签共用的「+ 添加」弹窗状态
+const addTag = reactive({ visible: false, type: 'hobby', value: '' })
+const ADD_TAG_META = {
+  hobby: { title: '添加爱好', placeholder: '请输入爱好，最多 8 个字' },
+  game: { title: '添加游戏', placeholder: '请输入游戏名称，最多 8 个字' },
+  slogan: { title: '添加口号', placeholder: '请输入口号，最多 12 个字' },
+  tag: { title: '添加标签', placeholder: '请输入标签，最多 8 个字' }
+}
+const addTagTitle = computed(() => (ADD_TAG_META[addTag.type] || ADD_TAG_META.hobby).title)
+const addTagPlaceholder = computed(() => (ADD_TAG_META[addTag.type] || ADD_TAG_META.hobby).placeholder)
+const addTagMaxlength = computed(() => (addTag.type === 'slogan' ? 12 : 8))
+
+const openAddTag = (type) => {
+  addTag.type = type
+  addTag.value = ''
+  addTag.visible = true
+}
+
+const closeAddTag = () => {
+  addTag.visible = false
+}
+
+const confirmAddTag = () => {
+  const name = addTag.value.trim()
+  if (!name) {
+    toast.info('请输入内容')
+    return
+  }
+  if (addTag.type === 'hobby') {
+    if (!hobbyOptions.value.includes(name)) hobbyOptions.value.push(name)
+    if (!form.hobbies.includes(name)) form.hobbies.push(name)
+  } else if (addTag.type === 'game') {
+    if (!gameOptions.value.some((item) => item.name === name)) gameOptions.value.push({ name })
+    if (!form.games.includes(name)) form.games.push(name)
+  } else if (addTag.type === 'slogan') {
+    if (!sloganOptions.value.includes(name)) sloganOptions.value.push(name)
+    if (!form.slogans.includes(name)) form.slogans.push(name)
+  } else {
+    // 标签按 id 存储：已有同名标签直接选中，新标签用预留区间 id 生成并本地持久化名称
+    const existed = tagOptions.value.find((item) => item.name === name)
+    if (existed) {
+      selectTag(existed.id)
+    } else {
+      const tag = { id: nextCustomTagId(), name }
+      customTags.value.push(tag)
+      tagOptions.value.push(tag)
+      persistCustomTags()
+      form.tags.push(tag.id)
+    }
+  }
+  addTag.visible = false
+}
+
+const tagOptions = ref([
   { id: 1, name: '游戏达人' },
   { id: 2, name: '技术流' },
   { id: 3, name: '声音好听' },
@@ -437,7 +690,46 @@ const tagOptions = [
   { id: 10, name: '认真负责' },
   { id: 11, name: '高颜值' },
   { id: 12, name: '萝莉音' }
-]
+])
+
+// 自定义标签名称没有服务端来源（标签库仅管理员可增删），id 用 1000+ 预留区间，
+// 名称在本地持久化：同一设备刷新后仍能正常展示与取消
+const CUSTOM_TAG_ID_BASE = 1000
+const CUSTOM_TAGS_STORAGE_KEY = 'kaifa_custom_tags'
+const customTags = ref([])
+
+const persistCustomTags = () => {
+  try {
+    storage.setItem(CUSTOM_TAGS_STORAGE_KEY, JSON.stringify(customTags.value))
+  } catch (e) {}
+}
+
+const nextCustomTagId = () => {
+  return customTags.value.reduce((max, item) => Math.max(max, Number(item.id) || 0), CUSTOM_TAG_ID_BASE) + 1
+}
+
+const loadCustomTags = () => {
+  let raw = null
+  try {
+    raw = storage.getItem(CUSTOM_TAGS_STORAGE_KEY)
+  } catch (e) {}
+  if (!raw) return
+  let parsed = null
+  try {
+    parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
+  } catch (e) {}
+  if (!Array.isArray(parsed)) return
+  parsed.forEach((item) => {
+    const id = Number(item && item.id)
+    const name = typeof (item && item.name) === 'string' ? item.name.trim() : ''
+    if (!Number.isInteger(id) || id <= 0 || !name) return
+    if (tagOptions.value.some((tag) => tag.id === id)) return
+    customTags.value.push({ id, name })
+    tagOptions.value.push({ id, name })
+  })
+}
+
+loadCustomTags()
 
 const showRegionPicker = ref(false)
 const showPreview = ref(false)
@@ -445,7 +737,8 @@ const regionStep = ref('province')
 const tempRegion = reactive({
   province: '',
   city: '',
-  district: ''
+  district: '',
+  detail: ''
 })
 const regionData = ref([]) // 从 API 动态加载省份数据
 const regionCities = ref([])
@@ -476,24 +769,141 @@ const activeServices = computed(() => {
   return form.services?.filter(s => s.status === 'active') || []
 })
 
+// ===== 主页预览：真实资料组装 + 打开/关闭动效 =====
+const previewClosing = ref(false)
+const statsLoading = ref(false)
+// null 表示尚未拿到统计（展示骨架/占位符），加载失败时不会误显示为 0
+const previewStats = ref({ followCount: null, fansCount: null, likeCount: null })
+let previewCloseTimer = null
+
+const previewCoverStyle = computed(() => (
+  form.bgImage
+    // 两张背景图层：背景图加载失败时自动露出品牌渐变，不会出现白色空块
+    ? { backgroundImage: `url(${form.bgImage}), var(--gradient-primary)` }
+    : {}
+))
+
+const previewInitial = computed(() => (form.nickname || '用').trim().slice(0, 1))
+
+const previewAge = computed(() => {
+  // 优先使用用户显式填写的年龄；未填时再由生日推算
+  const explicit = Number(form.age)
+  if (Number.isFinite(explicit) && explicit > 0) return Math.round(explicit)
+  if (!form.birthday) return null
+  const birth = new Date(form.birthday)
+  if (Number.isNaN(birth.getTime())) return null
+  const now = new Date()
+  let age = now.getFullYear() - birth.getFullYear()
+  const monthDiff = now.getMonth() - birth.getMonth()
+  if (monthDiff < 0 || (monthDiff === 0 && now.getDate() < birth.getDate())) age -= 1
+  return age > 0 && age < 120 ? age : null
+})
+
+// 信息层级：性别/身高/年龄/地区/职业按「基础画像」聚合为一行 chips，次要信息不抢视觉重心
+const previewMeta = computed(() => {
+  const items = []
+  const genderMap = {
+    male: { icon: 'mars', text: '男' },
+    female: { icon: 'venus', text: '女' },
+    secret: { icon: 'lock', text: '保密' }
+  }
+  const gender = genderMap[form.gender]
+  if (gender) items.push({ key: 'gender', ...gender })
+  if (form.height) items.push({ key: 'height', icon: 'user', text: `${form.height}cm` })
+  if (previewAge.value) items.push({ key: 'age', icon: 'calendar', text: `${previewAge.value}岁` })
+  if (form.weight) items.push({ key: 'weight', icon: 'trending-up', text: `${form.weight}kg` })
+  if (form.profession) items.push({ key: 'profession', icon: 'id-card', text: form.profession })
+  if (form.region) items.push({ key: 'region', icon: 'map-pin', text: form.region })
+  return items
+})
+
+const previewTags = computed(() => {
+  return form.tags
+    .map(id => tagOptions.value.find(t => t.id === id)?.name)
+    .filter(Boolean)
+    .slice(0, 6)
+})
+
+const previewServices = computed(() => activeServices.value.slice(0, 3))
+
+// 统计口径与「我的」页一致：千/万缩写，未拿到数据时显示占位符而不是假的固定值
+const formatPreviewCount = (value) => {
+  if (value === null || value === undefined) return '—'
+  const num = Number(value)
+  if (!Number.isFinite(num) || num < 0) return '—'
+  if (num >= 10000) return `${(num / 10000).toFixed(1).replace(/\.0$/, '')}w`
+  if (num >= 1000) return `${(num / 1000).toFixed(1).replace(/\.0$/, '')}k`
+  return String(num)
+}
+
+const previewStatItems = computed(() => [
+  { key: 'follow', label: '关注', value: formatPreviewCount(previewStats.value.followCount) },
+  { key: 'fans', label: '粉丝', value: formatPreviewCount(previewStats.value.fansCount) },
+  { key: 'like', label: '获赞', value: formatPreviewCount(previewStats.value.likeCount) }
+])
+
+const openPreview = async () => {
+  if (previewCloseTimer) {
+    clearTimeout(previewCloseTimer)
+    previewCloseTimer = null
+  }
+  previewClosing.value = false
+  showPreview.value = true
+  statsLoading.value = previewStats.value.likeCount === null
+  try {
+    const res = await authService.getUserStats()
+    // getUserStats 走 silentAbort：中止时返回 null，保留占位符，不用 0 覆盖
+    const data = res && (res.data || res)
+    if (data) {
+      previewStats.value = {
+        followCount: Number(data.followCount) || 0,
+        fansCount: Number(data.fansCount) || 0,
+        likeCount: Number(data.likeCount) || 0
+      }
+    }
+  } catch (error) {
+    console.error('加载预览统计失败:', error)
+  } finally {
+    statsLoading.value = false
+  }
+}
+
+// 先播放退出动画再卸载，避免弹窗瞬间消失的生硬感
+const closePreview = () => {
+  if (!showPreview.value || previewClosing.value) return
+  previewClosing.value = true
+  previewCloseTimer = setTimeout(() => {
+    showPreview.value = false
+    previewClosing.value = false
+    previewCloseTimer = null
+  }, 160)
+}
+
 const completeness = computed(() => {
   let score = 0
   if (form.nickname) score += 10
-  if (form.signature) score += 15
+  if (form.signature) score += 10
   if (form.region) score += 10
   if (form.birthday) score += 10
-  if (form.hobbies.length > 0) score += 15
-  if (form.games.length > 0) score += 15
-  if (form.price) score += 10
-  if (form.wechat) score += 15
-  return score
+  if (form.height) score += 5
+  if (form.weight) score += 5
+  if (form.age) score += 5
+  if (form.profession) score += 5
+  if (form.hobbies.length > 0) score += 10
+  if (form.games.length > 0) score += 10
+  if (form.slogans.length > 0) score += 5
+  if (form.tags.length >= 3) score += 10
+  if (form.wechat) score += 10
+  if (form.email) score += 5
+  if (form.bgImage) score += 5
+  return Math.min(score, 100)
 })
 
 const goBack = () => { router.back() }
 
 const selectAvatar = async () => {
   // App 端没有可点击的 <input type=file>，统一走 mediaPicker（相册/相机）
-  if (!isApp) { avatarInput.value?.click(); return }
+  if (!isApp) { openFilePicker({ accept: 'image/*' }, handleAvatarChange); return }
   try {
     const { supported, files } = await chooseImages(1)
     if (supported && files.length) await applyAvatarFile(files[0])
@@ -551,7 +961,7 @@ const handleAvatarChange = async (e) => {
 }
 
 const selectBg = async () => {
-  if (!isApp) { bgInput.value?.click(); return }
+  if (!isApp) { openFilePicker({ accept: 'image/*' }, handleBgChange); return }
   try {
     const { supported, files } = await chooseImages(1)
     if (supported && files.length) await applyBgFile(files[0])
@@ -590,10 +1000,18 @@ const handleBgChange = async (e) => {
   await applyBgFile(file)
 }
 
+const selectTag = (tagId) => {
+  if (form.tags.includes(tagId)) return
+  form.tags.push(tagId)
+}
+
 const toggleTag = (tagId) => {
   const index = form.tags.indexOf(tagId)
-  if (index > -1) form.tags.splice(index, 1)
-  else form.tags.push(tagId)
+  if (index > -1) {
+    form.tags.splice(index, 1)
+  } else {
+    selectTag(tagId)
+  }
 }
 
 const toggleHobby = (hobby) => {
@@ -602,16 +1020,33 @@ const toggleHobby = (hobby) => {
   else form.hobbies.push(hobby)
 }
 
+const toggleSlogan = (slogan) => {
+  const index = form.slogans.indexOf(slogan)
+  if (index > -1) form.slogans.splice(index, 1)
+  else form.slogans.push(slogan)
+}
+
 const toggleGame = (game) => {
   const index = form.games.indexOf(game)
   if (index > -1) form.games.splice(index, 1)
   else form.games.push(game)
 }
 
+// 打开选择器时重置回第 1 级，避免上次未完成的 4 级选择（含详细地址）残留
+const openRegionPicker = () => {
+  tempRegion.province = ''
+  tempRegion.city = ''
+  tempRegion.district = ''
+  tempRegion.detail = ''
+  regionStep.value = 'province'
+  showRegionPicker.value = true
+}
+
 const selectProvince = async (province) => {
   tempRegion.province = province.name
   tempRegion.city = ''
   tempRegion.district = ''
+  tempRegion.detail = ''
   currentProvince.value = province
   regionStep.value = 'city'
   regionLoading.value = true
@@ -628,6 +1063,7 @@ const selectProvince = async (province) => {
 const selectCity = async (city) => {
   tempRegion.city = city.name
   tempRegion.district = ''
+  tempRegion.detail = ''
   currentCity.value = city
   regionStep.value = 'district'
   regionLoading.value = true
@@ -641,10 +1077,16 @@ const selectCity = async (city) => {
   }
 }
 
-const selectDistrict = (district) => { tempRegion.district = district.name }
+// 选完区/县进入第 4 级：手动补充详细地址（选填）
+const selectDistrict = (district) => {
+  tempRegion.district = district.name
+  regionStep.value = 'detail'
+}
 
 const confirmRegion = () => {
-  form.region = tempRegion.province + (tempRegion.city || '') + (tempRegion.district || '')
+  const base = tempRegion.province + (tempRegion.city || '') + (tempRegion.district || '')
+  const detail = tempRegion.detail.trim()
+  form.region = detail ? `${base} ${detail}` : base
   showRegionPicker.value = false
 }
 
@@ -656,22 +1098,56 @@ const goVip = () => { router.push('/vip-center') }
 const saveProfile = async () => {
   if (saving.value) return
 
+  // ===== 校验顺序：先简单必填，再范围/格式，最后上传状态 =====
   if (!form.nickname.trim()) {
     toast.error('请输入昵称')
     return
   }
-  if (form.tags.length < 3) {
-    toast.error('请至少选择3个标签')
-    return
-  }
   if (!validateEmailFormat()) return
+
+  // 微信号：有值时校验长度（6-20），允许字母/数字/下划线
+  if (form.wechat) {
+    const wx = form.wechat.trim()
+    if (wx.length < 6 || wx.length > 20 || !/^[A-Za-z0-9_]+$/.test(wx)) {
+      toast.error('微信号需为6-20位字母/数字/下划线')
+      return
+    }
+  }
+
+  // 身高范围兜底：浏览器 min/max 对 v-model 赋值不拦截
+  if (form.height !== '' && form.height !== null && form.height !== undefined) {
+    const h = Number(form.height)
+    if (!Number.isFinite(h) || h < 30 || h > 280) {
+      toast.error('身高请输入 30-280 之间的数值')
+      return
+    }
+  }
+
+  // 体重范围兜底：浏览器 min/max 对 v-model 赋值不拦截
+  if (form.weight !== '' && form.weight !== null && form.weight !== undefined) {
+    const w = Number(form.weight)
+    if (!Number.isFinite(w) || w < 20 || w > 300) {
+      toast.error('体重请输入 20-300 之间的数值')
+      return
+    }
+  }
+
+  // 年龄范围兜底
+  if (form.age !== '' && form.age !== null && form.age !== undefined) {
+    const a = Number(form.age)
+    if (!Number.isFinite(a) || a < 1 || a > 120) {
+      toast.error('年龄请输入 1-120 之间的数值')
+      return
+    }
+  }
+
   if (avatarUploading.value || bgUploading.value) {
     toast.error('图片上传中，请稍候')
     return
   }
   // blob: 为本地预览地址，未成功上传不可提交
   if (form.avatar?.startsWith('blob:') || form.bgImage?.startsWith('blob:')) {
-    toast.error('图片尚未上传完成，请重试')
+    toast.error('图片尚未上传完成，请稍后重试')
     return
   }
 
@@ -690,7 +1166,7 @@ const saveProfile = async () => {
     const res = await authService.updateUserInfo(payload)
 
     if (res?.code === 200) {
-      toast.success('保存成功！')
+      toast.success('保存成功')
       router.back()
     } else {
       toast.error(res?.message || '保存失败')
@@ -704,20 +1180,36 @@ const saveProfile = async () => {
 </script>
 
 <style scoped>
-.back-btn, .save-btn { font-size: 16px; color: white; cursor: pointer; background: none; border: none; padding: 0; }
-.back-btn { font-size: 24px; width: 40px; text-align: center; }
-.nav-title { flex: 1; text-align: center; font-size: 18px; font-weight: bold; color: white; }
-.save-btn { font-weight: 500; }
+/* 导航结构由 NavBar 提供，这里只保留右上角「保存」的样式 */
+/* 编辑资料页返回按钮单独设为 30×30，不影响其他页面 */
+:deep(.back-btn) {
+  width: 30px !important;
+  height: 30px !important;
+  min-width: 30px !important;
+  min-height: 30px !important;
+}
 
-.content { padding: 16px; }
+.save-btn {
+  flex: none;
+  margin-left: auto;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--color-primary);
+  cursor: pointer;
+}
+
+.content {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-sm) var(--page-gutter) 0;
+}
 
 .profile-completeness {
-  background: white;
-  border-radius: 0px;
-  padding: 16px;
-  /* 负 margin 抵消 .content 的 16px padding，让卡片左右铺满页面限制框 */
-  margin: 12px -16px 0;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+  background: var(--card-bg, #fff);
+  border: var(--card-border, 1px solid var(--border));
+  border-radius: 12px;
+  padding: var(--space-md);
+  margin: 12px 0 0;
 }
 
 .completeness-header {
@@ -726,12 +1218,12 @@ const saveProfile = async () => {
   margin-bottom: 8px;
 }
 
-.completeness-title { font-size: 14px; color: #333; }
+.completeness-title { font-size: 14px; color: var(--text-primary); }
 .completeness-percent { font-size: 16px; font-weight: bold; color: var(--color-primary); }
 
 .completeness-bar {
   height: 8px;
-  background: #f0f0f0;
+  background: var(--surface-sunken, #f0f0f0);
   border-radius: 4px;
   overflow: hidden;
   margin-bottom: 8px;
@@ -744,14 +1236,15 @@ const saveProfile = async () => {
   transition: width 0.3s;
 }
 
-.completeness-tip { font-size: 12px; color: #999; }
+.completeness-tip { font-size: 12px; color: var(--text-muted); }
 
 .basic-header {
   display: flex;
   gap: 16px;
   align-items: flex-start;
-  padding: 14px 16px;
-  border-bottom: 1px solid #f5f5f5;
+  height: 110px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--divider);
 }
 
 .basic-header .nickname-item {
@@ -776,8 +1269,8 @@ const saveProfile = async () => {
 }
 
 .avatar-mask {
-  width: 100%;
-  height: 100%;
+  width: 76px;
+  height: 76px;
   border-radius: 8px;
   background: var(--gradient-primary);
   display: flex;
@@ -790,7 +1283,7 @@ const saveProfile = async () => {
   transition: transform 0.2s, box-shadow 0.2s;
 }
 
-.avatar-mask:active { transform: scale(0.94); }
+.avatar-mask:active { transform: scale(0.97); }
 
 .avatar-vip {
   position: absolute;
@@ -799,7 +1292,7 @@ const saveProfile = async () => {
   z-index: 2;
   background: linear-gradient(135deg, #ffd700, #ff8c00);
   color: white;
-  font-size: 10px;
+  font-size: 12px;
   padding: 2px 8px;
   border-radius: 10px;
   font-weight: bold;
@@ -807,79 +1300,234 @@ const saveProfile = async () => {
 }
 
 .upload-icon {
-  font-size: 24px;
-  margin-bottom: 4px;
+  margin-bottom: var(--space-2xs);
+  color: #fff;
   filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.15));
 }
 
 .upload-text {
-  font-size: 12px;
-  color: white;
+  font-size: var(--font-xs);
+  color: #fff;
   font-weight: 500;
-  letter-spacing: 2px;
+  letter-spacing: 1px;
 }
 
 .section-title {
   font-size: 14px;
   font-weight: 500;
-  color: #666;
+  color: var(--text-secondary);
   margin: 20px 0 10px;
   padding-left: 4px;
 }
 
 .form-section {
-  background: white;
-  border-radius: 0px;
+  background: var(--card-bg, #fff);
+  border: var(--card-border, 1px solid var(--border));
+  border-radius: 12px;
   overflow: hidden;
-  /* 与资料完善度卡片一致，抵消 .content 的 16px padding，铺满页面限制框 */
-  margin: 12px -16px 0;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+  margin: 12px 0 0;
 }
 
 .form-item {
   padding: 14px 16px;
-  border-bottom: 1px solid #f5f5f5;
+  border-bottom: 1px solid var(--divider);
   position: relative;
+}
+
+/* 性别行单独收紧内边距并固定高度，不影响其他表单项 */
+.gender-item {
+  height: 110px;
+  padding: 10px;
 }
 
 .form-item:last-child { border-bottom: none; }
 
 .label {
   font-size: 14px;
-  color: #666;
+  color: var(--text-secondary);
   margin-bottom: 8px;
   display: block;
 }
 
 .input, .textarea {
   width: 100%;
-  padding: 10px 12px;
-  font-size: 15px;
-  border: 1px solid #e5e5e5;
+  /* 多行文本域保留 44px；单行输入框由下方 .input 统一收敛到 30px */
+  height: 44px;
+  padding: 0 12px;
+  font-size: var(--font-base);
+  border: 1px solid var(--border-strong);
   border-radius: 8px;
   outline: none;
   box-sizing: border-box;
   transition: border-color 0.3s;
-  background: #fafafa;
+  background: var(--surface-sunken, #fafafa);
 }
 
-.input:focus, .textarea:focus { border-color: var(--color-primary); background: white; }
+/* 昵称、职业、微信、邮箱等单行输入框统一 30px 高 */
+.input {
+  height: 30px;
+}
 
-/* App 端 uni picker 默认不是块级占满，补成与 .input 同宽 */
-.picker-block {
-  display: block;
+.input:focus, .textarea:focus { border-color: var(--color-primary); background: var(--surface, #fff); }
+
+/* 身高输入框：比标准 .input 略窄，视觉上配 cm 单位更紧凑 */
+.input.small { width: 120px; flex: 0 0 120px; }
+
+/* 生日 / 身高 / 体重 / 职业 四列同一行：桌面端等分，窄屏走下方 2×2 兜底 */
+.form-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--divider);
+}
+
+.form-row .row-item {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0;
+  border-bottom: none;
+}
+
+/* 手机端四列只剩约 70px/列，生日与输入框会被截断，降为 2×2 保证可读可点
+   （手机阶梯上沿 430，覆盖到主流大屏机型；≥768 桌面端维持四列） */
+@media (max-width: 430px) {
+  .form-row {
+    gap: 10px 8px;
+  }
+
+  .form-row .row-item {
+    flex: 1 1 calc(50% - 4px);
+  }
+}
+
+.form-row .input {
+  /* 四列里的数字输入同样保持 44px 热区 */
+  height: 44px;
+  padding: 0 8px;
+  font-size: var(--font-sm);
+}
+
+/* 四列输入框统一收窄：外层 90px，内部原生输入 80px；文字排版与生日展示框对齐 */
+.form-row .row-item .input {
+  width: 90px;
+  height: 30px;
+  flex: 0 0 90px;
+}
+
+.form-row .row-item .input :deep(.uni-input-input) {
+  width: 100%;
+  font-size: 16px;
+  line-height: 30px;
+  color: var(--text-primary);
+}
+
+.form-row .row-item .input :deep(.uni-input-placeholder) {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--text-muted);
+}
+
+.form-row .input-with-unit { gap: 4px; }
+
+/* 单位并入输入框内右侧：容器定位，单位绝对定位到输入框右内侧垂直居中 */
+.form-row .row-item .input-with-unit {
+  position: relative;
+  width: 90px;
+  height: 30px;
+}
+
+.form-row .row-item .input-with-unit .unit {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.form-row .unit { font-size: 12px; }
+
+/* 生日展示区沿用 .input 外观，点击唤起居中选择器 */
+.date-value {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+/* 生日展示框高度与同行其他输入框保持一致 */
+.form-row .row-item .date-value {
+  /* 生日入口与数字输入框同高 */
+  height: 30px;
+  padding: 0 10px;
+  font-size: var(--font-sm);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface-sunken, #fafafa);
+}
+
+.date-value.placeholder {
+  color: var(--text-muted);
+}
+
+/* 居中选择器/输入弹窗共用：遮罩 + 卡片在视口水平垂直居中 */
+/* 弹层容器/动画由 CenterModal 提供，这里只留「取消 / 标题 / 确定」三段式表头 */
+.center-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs);
   width: 100%;
 }
 
-/* App 端 uni picker 的展示区沿用 .input 外观，文字需垂直居中 */
-.app-picker-value {
-  display: flex;
-  align-items: center;
-  color: #333;
+.center-modal-title {
+  flex: 1;
+  text-align: center;
+  font-size: var(--font-base);
+  font-weight: 600;
+  color: var(--text-primary);
 }
 
-.app-picker-value.placeholder {
-  color: #999;
+.center-modal-action {
+  flex: none;
+  padding: var(--space-2xs);
+  font-size: var(--font-base);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.center-modal-action.primary {
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
+.add-tag-body {
+  padding: var(--space-md);
+}
+
+.add-tag-input {
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--divider);
+  border-radius: 10px;
+  background: var(--surface-sunken, #f7f7f9);
+  font-size: 14px;
+  color: var(--text-primary);
+}
+
+.date-picker-view {
+  width: 100%;
+  height: 220px;
+}
+
+.date-picker-item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 44px;
+  font-size: var(--font-base);
+  color: var(--text-primary);
 }
 .textarea { resize: none; height: 80px; }
 
@@ -888,19 +1536,31 @@ const saveProfile = async () => {
   right: 20px;
   bottom: 18px;
   font-size: 12px;
-  color: #ccc;
+  color: var(--text-hint);
+}
+
+/* 签名 textarea 的 char-count 绝对定位会盖住底部文字，改成右下角 static 流内 */
+.form-item:has(.textarea) .char-count {
+  position: static;
+  text-align: right;
+  margin-top: 4px;
 }
 
 .gender-options { display: flex; gap: 10px; }
 
 .gender-option {
-  flex: 1;
+  /* 固定 60×60，保持三个选项尺寸一致 */
+  flex: 0 0 60px;
+  width: 60px;
+  height: 60px;
+  /* 左右各让出 10px，保持选项之间的分布间距 */
+  margin: 0 10px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  padding: 12px;
-  border: 2px solid #e5e5e5;
+  gap: 4px;
+  padding: 6px;
+  border: 2px solid var(--border);
   border-radius: 10px;
   cursor: pointer;
   transition: all 0.3s;
@@ -911,65 +1571,60 @@ const saveProfile = async () => {
   background: rgba(102,126,234,0.05);
 }
 
-.gender-icon { font-size: 24px; }
-.gender-text { font-size: 13px; color: #666; }
+.gender-text { font-size: 13px; color: var(--text-secondary); }
 
 .region-display {
   display: flex;
   justify-content: space-between;
   align-items: center;
   padding: 10px 12px;
-  background: #fafafa;
-  border: 1px solid #e5e5e5;
+  background: var(--surface-sunken, #fafafa);
+  border: 1px solid var(--border-strong);
   border-radius: 8px;
-  color: #666;
+  color: var(--text-secondary);
   cursor: pointer;
 }
 
-.arrow { color: #ccc; font-size: 18px; }
+.arrow { color: var(--text-hint); font-size: 18px; }
 
 .input-with-unit { display: flex; align-items: center; gap: 8px; }
 .input-with-unit .input { flex: 1; }
-.unit { font-size: 14px; color: #666; }
+.unit { font-size: 14px; color: var(--text-secondary); }
 
-.hobby-tags, .game-tags { display: flex; flex-wrap: wrap; gap: 8px; }
+.hobby-tags, .game-tags, .slogan-tags { display: flex; flex-wrap: wrap; gap: 8px; }
 
-.hobby-tag, .game-tag {
+.hobby-tag, .game-tag, .slogan-tag {
   padding: 6px 14px;
-  background: #f5f5f5;
-  color: #666;
+  background: var(--surface-sunken, #f2f3f7);
+  color: var(--text-secondary);
   font-size: 13px;
   border-radius: 16px;
   cursor: pointer;
   transition: all 0.2s;
 }
 
-.hobby-tag.active, .game-tag.active {
+.hobby-tag.active, .game-tag.active, .slogan-tag.active {
   background: var(--gradient-primary);
   color: white;
 }
 
-.game-tag.add {
-  border: 1px dashed #ddd;
+.hobby-tag.add,
+.game-tag.add,
+.slogan-tag.add {
+  border: 1px dashed var(--border-strong);
   background: transparent;
 }
-
-.price-input { display: flex; align-items: center; gap: 8px; }
-.price-unit { font-size: 18px; color: #ff6b6b; font-weight: bold; }
-.price-input .input { width: 80px; }
-.price-suffix { font-size: 14px; color: #666; }
 
 .verify-status, .vip-status {
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 10px 12px;
-  background: #f5f5f5;
+  background: var(--surface-sunken, #f2f3f7);
   border-radius: 8px;
 }
 
-.verify-icon, .vip-icon { font-size: 18px; }
-.verify-text, .vip-text { flex: 1; font-size: 14px; color: #666; }
+.verify-text, .vip-text { flex: 1; font-size: 14px; color: var(--text-secondary); }
 .verify-btn, .vip-btn {
   font-size: 13px;
   color: var(--color-primary);
@@ -980,7 +1635,7 @@ const saveProfile = async () => {
 .vip-status.active .vip-text { color: #ff8c00; font-weight: 500; }
 
 .phone-display { display: flex; align-items: center; justify-content: space-between; }
-.phone-value { font-size: 14px; color: #666; }
+.phone-value { font-size: 14px; color: var(--text-secondary); }
 .phone-btn { font-size: 14px; color: var(--color-primary); cursor: pointer; }
 
 .bg-preview {
@@ -1000,28 +1655,35 @@ const saveProfile = async () => {
   left: 0;
   width: 100%;
   height: 100%;
-  background: rgba(0,0,0,0.4);
+  background: rgba(0,0,0,0.35);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  opacity: 0;
-  transition: opacity 0.3s;
+  opacity: 1;
+  transition: background 0.3s;
 }
 
-.bg-preview:hover .bg-overlay { opacity: 1; }
-.bg-icon { font-size: 24px; margin-bottom: 4px; }
+.bg-preview:hover .bg-overlay { background: rgba(0,0,0,0.55); }
+.bg-icon { margin-bottom: 4px; }
 .bg-text { font-size: 13px; color: white; }
 
 .tags-selector { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 
 .tag-item {
-  padding: 6px 14px;
-  background: #f5f5f5;
-  color: #666;
+  /* 胶囊统一缩小 20%（视觉与占位同步） */
+  zoom: var(--ui-scale);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 14px;
+  background: var(--surface-sunken, #f2f3f7);
+  color: var(--text-secondary);
   font-size: 13px;
-  border-radius: 16px;
+  border-radius: 22px;
   cursor: pointer;
+  touch-action: manipulation;
   transition: all 0.2s;
 }
 
@@ -1030,7 +1692,12 @@ const saveProfile = async () => {
   color: white;
 }
 
-.tag-tip { font-size: 12px; color: #999; }
+.tag-item.add {
+  border: 1px dashed var(--border-strong);
+  background: transparent;
+}
+
+.tag-tip { font-size: 12px; color: var(--text-muted); }
 
 .services-list { display: flex; flex-direction: column; gap: 10px; }
 
@@ -1038,7 +1705,7 @@ const saveProfile = async () => {
   display: flex;
   align-items: center;
   padding: 12px;
-  background: #fafafa;
+  background: var(--surface-sunken, #fafafa);
   border-radius: 10px;
   gap: 12px;
 }
@@ -1053,7 +1720,7 @@ const saveProfile = async () => {
 
 .service-info { flex: 1; min-width: 0; }
 
-.service-name { font-size: 15px; color: #333; font-weight: 500; }
+.service-name { font-size: var(--font-base); color: var(--text-primary); font-weight: 500; }
 
 .service-meta {
   display: flex;
@@ -1063,20 +1730,20 @@ const saveProfile = async () => {
 }
 
 .service-game {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--color-primary);
-  background: rgba(102, 126, 234, 0.1);
+  background: var(--bg-primary-soft);
   padding: 2px 6px;
   border-radius: 4px;
 }
 
 .service-price {
   font-size: 12px;
-  color: #ff6b6b;
+  color: var(--color-price);
   font-weight: 500;
 }
 
-.service-expire { font-size: 12px; color: #999; margin-top: 3px; }
+.service-expire { font-size: 12px; color: var(--text-muted); margin-top: 3px; }
 
 .service-status {
   font-size: 12px;
@@ -1090,8 +1757,8 @@ const saveProfile = async () => {
 }
 
 .service-status.expired {
-  background: #f0f0f0;
-  color: #999;
+  background: var(--surface-sunken, #f0f0f0);
+  color: var(--text-muted);
 }
 
 .preview-section { padding: 20px 0; }
@@ -1100,7 +1767,7 @@ const saveProfile = async () => {
   padding: 14px;
   background: var(--gradient-primary);
   color: white;
-  font-size: 15px;
+  font-size: var(--font-base);
   border: none;
   border-radius: 25px;
   cursor: pointer;
@@ -1110,6 +1777,9 @@ const saveProfile = async () => {
   gap: 8px;
 }
 
+/* 弹窗遮罩：固定在视口上，用 flex 双向居中。
+   不再依赖 top/left 百分比 + transform，内容高度变化时仍然精确居中，
+   40px 内边距保证贴边时不被裁切。 */
 .region-picker, .modal {
   position: fixed;
   top: 0;
@@ -1117,9 +1787,15 @@ const saveProfile = async () => {
   right: 0;
   bottom: 0;
   z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  box-sizing: border-box;
 }
 
-.picker-mask, .modal {
+/* 地区选择：遮罩铺满视口，面板在遮罩之上居中（absolute 不参与 flex 布局） */
+.picker-mask {
   position: absolute;
   top: 0;
   left: 0;
@@ -1128,13 +1804,20 @@ const saveProfile = async () => {
   background: rgba(0,0,0,0.5);
 }
 
-.picker-content, .modal-content {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  background: white;
-  border-radius: 20px 20px 0 0;
+.modal { background: rgba(0,0,0,0.5); }
+
+/* 居中面板：宽度随视口收缩，最大高度不超过视口（扣掉内边距），
+   内容超出时由内部区域滚动，避免高内容把弹窗顶出可视区 */
+.picker-content {
+  position: relative;
+  width: 100%;
+  max-width: 420px;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface, #fff);
+  border-radius: 20px;
+  overflow: hidden;
 }
 
 .picker-header, .modal-header {
@@ -1142,96 +1825,455 @@ const saveProfile = async () => {
   align-items: center;
   justify-content: space-between;
   padding: 16px 20px;
-  border-bottom: 1px solid #f0f0f0;
+  border-bottom: 1px solid var(--divider);
 }
 
-.picker-cancel, .modal-btn.cancel { color: #999; cursor: pointer; }
-.picker-confirm, .modal-btn.confirm { color: var(--color-primary); font-weight: 500; cursor: pointer; }
-.picker-title, .modal-title { font-size: 16px; font-weight: bold; color: #333; }
-.modal-close { font-size: 24px; color: #999; cursor: pointer; }
+.picker-cancel { color: var(--text-muted); cursor: pointer; }
+.picker-confirm { color: var(--color-primary); font-weight: 500; cursor: pointer; }
+.picker-title { font-size: 16px; font-weight: bold; color: var(--text-primary); }
 
-.picker-body, .modal-body { display: flex; max-height: 300px; }
+/* 面板主体：跟随面板高度伸缩（min-height:0 让内部列可滚动），
+   不再写死 300px，短内容时面板自适应，长内容时在视口内滚动 */
+.picker-body {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
 .picker-column {
   flex: 1;
   overflow-y: auto;
-  border-right: 1px solid #f0f0f0;
+  border-right: 1px solid var(--divider);
 }
 
 .picker-item {
   padding: 14px 16px;
-  font-size: 15px;
-  color: #666;
+  font-size: var(--font-base);
+  color: var(--text-secondary);
   cursor: pointer;
 }
 
-.picker-item:hover { background: #f9f9f9; }
+.picker-item:hover { background: var(--surface-sunken, #f9f9f9); }
 .picker-item.active { color: var(--color-primary); font-weight: 500; background: rgba(102,126,234,0.05); }
 
-.modal-content { max-width: 360px; margin: auto; border-radius: 16px; position: relative; top: 50%; transform: translateY(-50%); }
-.modal-body { padding: 20px; display: block; }
-.modal-input { width: 100%; padding: 12px; font-size: 15px; border: 1px solid #e5e5e5; border-radius: 8px; box-sizing: border-box; margin-bottom: 12px; }
-.code-row { display: flex; gap: 10px; }
-.code { flex: 1; margin-bottom: 0; }
-.code-btn { padding: 0 16px; background: var(--color-primary); color: white; font-size: 14px; border: none; border-radius: 8px; white-space: nowrap; }
+/* 第 4 级详细地址输入：显式高度保证 uni-input 编译后可聚焦输入 */
+.picker-detail { padding: 12px 16px; border-top: 1px solid var(--divider); }
+.picker-detail-input {
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  font-size: 14px;
+  box-sizing: border-box;
+}
 
-.modal-footer { display: flex; border-top: 1px solid #f0f0f0; }
-.modal-btn { flex: 1; padding: 16px; text-align: center; font-size: 16px; border: none; background: none; cursor: pointer; }
-.modal-btn.cancel { border-right: 1px solid #f0f0f0; color: #666; }
-.modal-btn.confirm { color: var(--color-primary); font-weight: 500; }
+.code { flex: 1; margin-bottom: 0; }
+
+/* ===== 主页预览弹窗 =====
+   层级：封面 → 头像/昵称（主身份）→ 签名/画像 chips → 标签 → 统计 → 服务 → 操作
+   居中由外层 .modal 的 flex 负责；这里只负责卡片内部排版与动效 */
+.preview-overlay {
+  /* 仅本弹窗的遮罩观感：更深一点的底色 + 背景模糊，增强层次（不影响其他弹窗） */
+  background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  animation: preview-fade-in 180ms ease-out;
+}
+.preview-overlay.closing { animation: preview-fade-out 160ms ease-in forwards; }
 
 .preview-modal {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  width: 90%;
-  max-width: 360px;
-  background: white;
-  border-radius: 16px;
-  overflow: hidden;
-}
-
-.preview-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 16px;
-  border-bottom: 1px solid #f0f0f0;
-}
-
-.preview-title { font-size: 16px; font-weight: bold; }
-.preview-close { font-size: 24px; color: #999; cursor: pointer; }
-
-.preview-content { padding: 0; }
-
-.preview-bg {
-  height: 150px;
-  background-size: cover;
-  background-position: center;
-}
-
-.preview-info {
-  background: white;
-  padding: 20px;
-  text-align: center;
-  margin-top: -40px;
   position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 92%;
+  /* 主流屏幕适配：桌面端放宽到 480px，内容更舒展；手机端仍按 92% 收缩 */
+  max-width: 480px;
+  /* 上下各留 16px 呼吸位：矮视口下卡片不贴边，阴影不会被视口裁掉 */
+  max-height: calc(100% - 32px);
+  overflow: hidden;
+  background: var(--bg-card);
+  border-radius: 20px;
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.32), 0 0 0 1px rgba(15, 23, 42, 0.04);
+  animation: preview-pop-in 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.preview-modal.closing { animation: preview-pop-out 160ms ease-in forwards; }
+
+/* 关闭按钮固定在卡片右上角，内容滚动时不跟随移动 */
+.preview-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 3;
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-pill);
+  background: rgba(15, 23, 42, 0.42);
+  color: #fff;
+  cursor: pointer;
+  transition: transform 150ms ease, background 150ms ease;
+}
+
+.preview-close:active { transform: scale(0.97); background: rgba(15, 23, 42, 0.62); }
+
+/* 内容区独立滚动：矮视口下不裁切，封面与头像仍作为一个整体随内容滚动；底部留白避免内容贴住卡片圆角 */
+.preview-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 16px;
+}
+
+.preview-cover {
+  position: relative;
+  height: clamp(120px, 26vh, 168px);
+  /* 未设置背景图时用品牌渐变兜底，避免出现一块空白 */
+  background: var(--gradient-primary) center / cover no-repeat;
+}
+
+.preview-cover-shade {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.12) 0%, rgba(15, 23, 42, 0) 45%, rgba(15, 23, 42, 0.18) 100%);
+}
+
+.preview-cover-badge {
+  position: absolute;
+  top: 14px;
+  left: 16px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.32);
+  color: #fff;
+  font-size: var(--font-xs);
+  letter-spacing: 0.5px;
+}
+
+/* 头像压在封面下沿，负值用绝对定位实现，避免负 margin 被滚动容器裁掉 */
+.preview-avatar-wrap {
+  position: absolute;
+  left: 50%;
+  bottom: -42px;
+  margin-top: 100px;
+  margin-bottom: 100px;
+  width: 84px;
+  height: 84px;
+  transform: translateX(-50%);
+}
+
+/* 首字母兜底层：头像未加载/请求失败时展示品牌渐变圆，避免出现白色空洞 */
+.preview-avatar-fallback {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--gradient-primary);
+  color: #fff;
+  font-size: 28px;
+  font-weight: 600;
 }
 
 .preview-avatar {
-  width: 80px;
-  height: 80px;
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 84px;
+  height: 84px;
   border-radius: 50%;
-  border: 4px solid white;
-  object-fit: cover;
-  margin-bottom: 12px;
+  border: 3px solid #fff;
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.18);
 }
 
-.preview-name { font-size: 18px; font-weight: bold; color: #333; margin-bottom: 8px; }
-.preview-signature { font-size: 14px; color: #999; margin-bottom: 16px; }
+.preview-vip {
+  position: absolute;
+  right: -2px;
+  bottom: 2px;
+  padding: 2px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--gradient-gold);
+  color: #7a4b00;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.4;
+  border: 1px solid #fff;
+}
 
-.preview-stats { display: flex; justify-content: center; gap: 40px; }
-.preview-stat { text-align: center; }
-.stat-num { font-size: 18px; font-weight: bold; color: #333; }
-.stat-label { font-size: 12px; color: #999; }
+.preview-profile {
+  /* 名称/签名上移进入封面区域后，需抬高绘制层级，避免被封面渐变遮罩盖住 */
+  position: relative;
+  z-index: 1;
+  padding: 52px 20px 0;
+  text-align: center;
+}
+
+.preview-name-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: -100px;
+}
+
+.preview-name {
+  font-size: var(--font-xl);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+
+.preview-verified { color: var(--color-primary); flex: 0 0 auto; }
+
+/* 签名：极简纯文字，「签名：」前缀 + 灰色正文，无任何装饰 */
+.preview-signature {
+  display: block;
+  margin-top: 14px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-secondary, #666666);
+  word-break: break-word;
+  text-align: center;
+}
+
+.signature-tag {
+  margin-right: 4px;
+  color: var(--text-secondary, #666666);
+  font-size: 13px;
+}
+
+.preview-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin: 14px 20px 0;
+}
+
+.preview-meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-soft);
+  color: var(--text-secondary);
+  font-size: var(--font-xs);
+}
+
+.preview-tags {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.preview-tag {
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--gradient-primary-soft);
+  color: var(--color-primary);
+  font-size: var(--font-xs);
+}
+
+.preview-slogans {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.preview-slogan {
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-soft);
+  color: var(--text-secondary);
+  font-size: var(--font-xs);
+}
+
+.preview-stats {
+  display: flex;
+  align-items: stretch;
+  /* 已移入 .preview-profile（自带 20px 横向 padding）内，横向 margin 归零避免双重留白 */
+  margin: 25px 0 0;
+  padding: 3px 0;
+  background: var(--bg-soft);
+  border-radius: var(--radius-md);
+}
+
+.preview-stat {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+/* 用伪元素做竖向分隔线，不占布局宽度，三等分不会出现错位 */
+.preview-stat.divider::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 1px;
+  height: 24px;
+  background: rgba(15, 23, 42, 0.08);
+}
+
+.stat-num {
+  font-size: var(--font-lg);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-primary);
+}
+
+.stat-label { font-size: var(--font-xs); color: var(--text-muted); }
+
+.stat-skeleton {
+  width: 36px;
+  height: 16px;
+  border-radius: 8px;
+  background: linear-gradient(90deg, #e9ecf3 25%, #f4f6fa 37%, #e9ecf3 63%);
+  background-size: 400% 100%;
+  animation: preview-shimmer 1.2s ease infinite;
+}
+
+.preview-services { margin: 18px 20px 0; }
+
+.preview-section-title {
+  margin-bottom: 8px;
+  font-size: var(--font-xs);
+  color: var(--text-muted);
+}
+
+.preview-service {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-soft);
+}
+
+.preview-service:last-child { margin-bottom: 0; }
+
+.preview-service-name {
+  font-size: var(--font-base);
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.preview-service-price {
+  flex: 0 0 auto;
+  font-size: var(--font-xs);
+  color: var(--color-primary);
+}
+
+.preview-footer {
+  padding: 8px 10px;
+  text-align: center;
+}
+
+.preview-tip {
+  display: block;
+  margin-bottom: 12px;
+  font-size: var(--font-xs);
+  color: var(--text-muted);
+}
+
+.preview-done {
+  width: 100%;
+  /* 胶囊按钮统一缩小 20%：宽度保持满宽，只缩高度与字号 */
+  height: calc(44px * var(--ui-scale));
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: var(--gradient-primary);
+  color: #fff;
+  font-size: calc(var(--font-base) * var(--ui-scale));
+  font-weight: 500;
+  line-height: calc(44px * var(--ui-scale));
+  box-shadow: var(--shadow-primary-btn);
+  cursor: pointer;
+  transition: transform 150ms ease, box-shadow 150ms ease;
+}
+
+.preview-done:active { transform: scale(0.97); box-shadow: none; }
+
+@keyframes preview-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes preview-fade-out {
+  to { opacity: 0; }
+}
+
+@keyframes preview-pop-in {
+  from { opacity: 0; transform: translateY(14px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes preview-pop-out {
+  to { opacity: 0; transform: translateY(8px) scale(0.98); }
+}
+
+@keyframes preview-shimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
+}
+
+/* 窄屏（≤389，覆盖 320 / 360 / 375）收一档尺寸，保证头像/统计/服务不被挤压 */
+@media (max-width: 389px) {
+  .preview-cover { height: 128px; }
+  .preview-avatar,
+  .preview-avatar-wrap { width: 76px; height: 76px; }
+  .preview-avatar-fallback { font-size: 25px; }
+  .preview-avatar-wrap { bottom: -38px; }
+  .preview-profile { padding-top: 48px; }
+  .preview-name { font-size: var(--font-xl); }
+  .preview-meta,
+  .preview-services { margin-left: 16px; margin-right: 16px; }
+  .preview-footer { padding: 8px 10px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .preview-overlay,
+  .preview-modal { animation: none; }
+  .stat-skeleton { animation: none; }
+  .preview-close:active,
+  .preview-done:active { transform: none; }
+}
+/* 移动端服务名称统一 12px */
+@media (max-width: 767px) {
+  .service-name {
+    font-size: var(--font-xs);
+  }
+}
+
+/* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+@media (min-width: 768px) {
+  .content {
+    padding: 12px 0;
+  }
+}
 </style>

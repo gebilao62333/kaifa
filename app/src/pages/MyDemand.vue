@@ -1,12 +1,14 @@
 <template>
   <PageLayout>
     <template #nav>
-      <text class="back-btn" @click="goBack">←</text>
-      <text class="nav-title">我的需求</text>
-      <text class="nav-action" @click="goPublish">发布</text>
+      <NavBar title="我的需求">
+        <template #right>
+          <text class="nav-action" role="button" @click="goPublish">发布</text>
+        </template>
+      </NavBar>
     </template>
 
-    <view class="tabs">
+    <view class="tabs" role="tablist">
       <view
         v-for="tab in tabs"
         :key="tab.value"
@@ -18,22 +20,27 @@
 
     <view class="demand-list">
       <view class="list-summary" v-if="list.length > 0">共 {{ totalCount }} 条需求</view>
-      <view class="loading-tip" v-if="loading && list.length === 0">加载中...</view>
+      <StateBlock v-if="loading && list.length === 0" state="loading" loading-text="加载中…" />
 
-      <view class="load-failed" v-else-if="loadFailed && list.length === 0">
-        <text class="failed-text">加载失败，请检查网络后重试</text>
-        <button class="retry-btn" @click="loadList(true)">重新加载</button>
-      </view>
+      <StateBlock
+        v-else-if="loadFailed && list.length === 0"
+        class="load-failed"
+        state="error"
+        error-text="加载失败，请检查网络后重试"
+        retry-text="重新加载"
+        @retry="loadList(true)"
+      />
 
       <view
         class="demand-card"
         v-for="item in filteredList"
         :key="item.demandId"
+        role="button"
         @click="openDetail(item)">
         <view class="demand-header">
           <view class="game-info">
-            <text class="game-icon">🎮</text>
-            <text class="game-name">{{ item.game || '陪玩需求' }}</text>
+            <AppIcon name="gamepad" :size="20" class="game-icon" />
+            <text class="game-name">{{ item.game || '搭子需求' }}</text>
           </view>
           <text class="status" :class="getStatusClass(item.status)">{{ statusText(item.status) }}</text>
         </view>
@@ -44,10 +51,10 @@
         </view>
 
         <view class="demand-main">
-          <view class="demand-row">📅 {{ item.date }} {{ item.startTime }} - {{ item.endTime }}</view>
-          <view class="demand-row">⏱️ {{ item.duration }} 小时</view>
-          <view class="demand-row demand-budget">💰 预算 {{ formatAmount(item.budget) }} 金币</view>
-          <view class="demand-row demand-remark" v-if="item.remark">📝 {{ item.remark }}</view>
+          <view class="demand-row"><AppIcon name="calendar" :size="13" class="row-icon" /> {{ rangeText(item) }}</view>
+          <view class="demand-row"><AppIcon name="calendar" :size="13" class="row-icon" /> {{ Number(item.duration) }} 小时</view>
+          <view class="demand-row demand-budget"><AppIcon name="coins" :size="13" class="row-icon" /> 预算 {{ formatAmount(item.budget) }} 金币</view>
+          <view class="demand-row demand-remark" v-if="item.remark"><AppIcon name="file-text" :size="13" class="row-icon" /> {{ item.remark }}</view>
         </view>
 
         <view class="demand-footer" @click.stop>
@@ -59,30 +66,33 @@
         </view>
       </view>
 
-      <EmptyState
+      <StateBlock
         v-if="!loading && !loadFailed && filteredList.length === 0"
-        icon="📌"
-        :text="emptyText"
-        :hint="emptyHint"
+        state="empty"
+        empty-icon="pin"
+        :empty-text="emptyText"
+        :empty-hint="emptyHint"
         action-text="发布需求"
+        fill
         @action="goPublish" />
 
-      <template v-if="list.length > 0">
-        <view class="load-more" v-if="loadingMore">加载中...</view>
-        <view class="load-more" v-else-if="hasMore" @click="loadMore">加载更多</view>
-        <view class="load-more no-more" v-else>没有更多了</view>
-      </template>
+      <LoadMoreRow
+        v-if="list.length > 0"
+        :state="loadingMore ? 'loading' : (hasMore ? 'more' : 'end')"
+        @load-more="loadMore"
+      />
     </view>
 
-    <view class="modal-overlay" v-if="showDetail" @click.self="closeDetail">
-      <view class="detail-modal">
-        <view class="modal-header">
-          <text class="modal-title">需求详情</text>
-          <text class="modal-close" @click="closeDetail">×</text>
-        </view>
-        <view class="modal-body">
-          <text class="detail-loading" v-if="detailLoading">加载中...</text>
-          <template v-else-if="detail">
+    <CenterModal
+      :model-value="showDetail"
+      title="需求详情"
+      :teleport="false"
+      overlay-class="modal-overlay"
+      box-class="detail-modal"
+      @update:model-value="!$event && closeDetail()"
+    >
+      <text class="detail-loading" v-if="detailLoading">加载中…</text>
+      <template v-else-if="detail">
             <view class="detail-row">
               <text class="detail-label">需求号</text>
               <text class="detail-value">{{ detail.demandId }}</text>
@@ -101,7 +111,7 @@
             </view>
             <view class="detail-row">
               <text class="detail-label">预约日期</text>
-              <text class="detail-value">{{ detail.date || '-' }}</text>
+              <text class="detail-value">{{ detail.date }}{{ detail.endDate && detail.endDate !== detail.date ? ' ~ ' + detail.endDate : '' }}</text>
             </view>
             <view class="detail-row">
               <text class="detail-label">服务时段</text>
@@ -109,7 +119,7 @@
             </view>
             <view class="detail-row">
               <text class="detail-label">服务时长</text>
-              <text class="detail-value">{{ detail.duration }} 小时</text>
+              <text class="detail-value">{{ Number(detail.duration) }} 小时</text>
             </view>
             <view class="detail-row">
               <text class="detail-label">预算</text>
@@ -127,18 +137,17 @@
               <text class="detail-label">发布时间</text>
               <text class="detail-value">{{ formatTime(detail.createTime) }}</text>
             </view>
-          </template>
-        </view>
-        <view class="modal-footer">
-          <button class="btn-cancel" @click="closeDetail">关闭</button>
-          <button
-            class="btn-submit"
-            v-if="detail && detail.status === 'active'"
-            :disabled="cancelling"
-            @click="cancelDemand(detail)">{{ cancelling ? '取消中...' : '取消需求' }}</button>
-        </view>
-      </view>
-    </view>
+      </template>
+
+      <template #footer>
+        <button class="btn-cancel" @click="closeDetail">关闭</button>
+        <button
+          class="btn-submit"
+          v-if="detail && detail.status === 'active'"
+          :disabled="cancelling"
+          @click="cancelDemand(detail)">{{ cancelling ? '取消中…' : '取消需求' }}</button>
+      </template>
+    </CenterModal>
   </PageLayout>
 </template>
 
@@ -147,7 +156,11 @@ import { ref, computed, onMounted } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { useRouter } from '@/common/route'
 import PageLayout from '../components/PageLayout.vue'
-import EmptyState from '../components/EmptyState.vue'
+import NavBar from '../components/ui/NavBar.vue'
+import LoadMoreRow from '../components/ui/LoadMoreRow.vue'
+import CenterModal from '../components/ui/CenterModal.vue'
+import StateBlock from '../components/ui/StateBlock.vue'
+import AppIcon from '@/components/AppIcon.vue'
 import { demandService } from '../services/demandService'
 import { toast } from '../composables/useToast'
 
@@ -200,6 +213,13 @@ const getStatusClass = (status) => STATUS_CLASS[status] || ''
 
 const formatAmount = (val) => Number(val || 0).toFixed(2)
 
+// 跨天单展示：开始日期 时间 - 结束日期 时间；同日单不重复显示日期
+const rangeText = (demand) => {
+  if (!demand) return '-'
+  const endDate = demand.endDate && demand.endDate !== demand.date ? `${demand.endDate} ` : ''
+  return `${demand.date} ${demand.startTime} - ${endDate}${demand.endTime}`
+}
+
 const formatTime = (timestamp) => {
   if (!timestamp) return ''
   const value = Number(timestamp)
@@ -224,6 +244,8 @@ const loadList = async (reset = false, silent = false) => {
   }
   try {
     const res = await demandService.getDemandList(targetPage, PAGE_SIZE)
+    // 请求被静默中止（跳转/超时）时 request 返回 null，不打断当前列表
+    if (!res) return
     const data = res.data || res || {}
     const rows = Array.isArray(data.list) ? data.list.filter(Boolean) : []
     list.value = reset ? rows : list.value.concat(rows)
@@ -307,7 +329,7 @@ const cancelDemand = async (item) => {
     closeDetail()
     await loadList(true, true)
   } catch (err) {
-    toast.error(err && err.message ? err.message : '取消失败，请重试')
+    toast.error(err && err.message ? err.message : '取消失败，请稍后重试')
   } finally {
     cancelling.value = false
   }
@@ -332,49 +354,69 @@ onShow(() => {
 </script>
 
 <style scoped>
-.back-btn {
-  font-size: 24px;
-  color: white;
-  cursor: pointer;
-  width: 40px;
-  height: 40px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.nav-title {
-  flex: 1;
-  text-align: center;
-  font-size: 18px;
-  font-weight: bold;
-  color: white;
+/* 我的需求页返回按钮单独设为 30×30，不影响其他页面 */
+:deep(.back-btn) {
+  width: 30px !important;
+  height: 30px !important;
+  min-width: 30px !important;
+  min-height: 30px !important;
 }
 
 .nav-action {
-  width: 40px;
-  text-align: right;
-  font-size: 14px;
-  color: white;
+  flex: none;
+  font-size: var(--font-sm);
+  font-weight: 600;
+  color: var(--color-primary);
   cursor: pointer;
+  /* 导航右侧纯文字按钮只有 26×17，扩大命中区到约 38×33，负外边距保持视觉位置不变 */
+  padding: 8px 6px;
+  margin: -8px -6px;
 }
 
+/* 三个状态 Tab 横排等分，选中态用主色胶囊 */
 .tabs {
-  background: white;
+  background: var(--card-bg, #fff);
   display: flex;
-  justify-content: space-around;
-  padding: 12px 0 8px;
+  gap: var(--space-xs);
+  padding: 8px;
+  border: var(--card-border, 1px solid var(--border));
+  border-radius: var(--radius-md);
+  margin: 8px;
   overflow-x: auto;
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+  /* 横滑时右侧渐隐提示，避免窄屏最后一枚胶囊看起来被硬裁切 */
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+}
+
+.tabs::-webkit-scrollbar {
+  display: none;
 }
 
 .tab-item {
-  padding: 8px 16px;
-  border-radius: 20px;
-  font-size: 13px;
-  color: #666;
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  /* 等分胶囊 Tab：宽度由 flex 撑满，只缩高度、内边距与字号到 80% */
+  min-height: calc(44px * var(--ui-scale));
+  padding: 0 calc(var(--space-sm) * var(--ui-scale));
+  border-radius: var(--radius-pill);
+  font-size: calc(var(--font-sm) * var(--ui-scale));
+  line-height: 1;
+  color: var(--text-secondary);
+  background: var(--surface-sunken, #f2f3f7);
   cursor: pointer;
   white-space: nowrap;
-  flex-shrink: 0;
+  touch-action: manipulation;
+  transition: background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.tab-item:active {
+  transform: scale(0.97);
 }
 
 .tab-item.active {
@@ -383,52 +425,28 @@ onShow(() => {
 }
 
 .demand-list {
-  padding: 4px 16px 16px;
+  padding: 4px 12px 16px;
 }
 
 .list-summary {
-  padding: 12px 4px 0;
+  padding: 8px 0;
   font-size: 12px;
-  color: #999;
-}
-
-.loading-tip {
-  text-align: center;
-  padding: 32px 0;
-  color: #999;
-  font-size: 14px;
-}
-
-.load-failed {
-  text-align: center;
-  padding: 60px 20px;
-}
-
-.failed-text {
-  display: block;
-  font-size: 14px;
-  color: #999;
-  margin-bottom: 16px;
-}
-
-.retry-btn {
-  display: inline-block;
-  padding: 8px 24px;
-  border: none;
-  border-radius: 20px;
-  background: var(--gradient-primary);
-  color: #fff;
-  font-size: 14px;
-  cursor: pointer;
+  color: var(--text-muted);
 }
 
 .demand-card {
-  background: white;
-  border-radius: 0px;
-  padding: 16px 20px;
-  margin: 12px 4px 0;
+  background: var(--card-bg, #fff);
+  border-radius: var(--radius-md);
+  padding: 8px;
+  border: 1px solid var(--border);
+  margin: var(--space-sm) 0 0;
   cursor: pointer;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+}
+
+@media (hover: hover) {
+  .demand-card:hover {
+    border-color: var(--border-strong);
+  }
 }
 
 .demand-header {
@@ -445,21 +463,21 @@ onShow(() => {
 }
 
 .game-icon {
-  font-size: 20px;
+  display: inline-flex;
 }
 
 .game-name {
   font-size: 14px;
   font-weight: 500;
-  color: #333;
+  color: var(--text-primary);
 }
 
 .status {
   font-size: 13px;
   padding: 4px 12px;
   border-radius: 4px;
-  background: #f5f5f5;
-  color: #999;
+  background: var(--surface-sunken, #f2f3f7);
+  color: var(--text-muted);
 }
 
 .status.active {
@@ -473,23 +491,23 @@ onShow(() => {
 }
 
 .status.completed {
-  background: #f5f5f5;
-  color: #999;
+  background: var(--surface-sunken, #f2f3f7);
+  color: var(--text-muted);
 }
 
 .status.cancelled {
-  background: #f5f5f5;
-  color: #999;
+  background: var(--surface-sunken, #f2f3f7);
+  color: var(--text-muted);
 }
 
 .demand-meta {
   display: flex;
   justify-content: space-between;
   font-size: 12px;
-  color: #999;
+  color: var(--text-muted);
   margin-bottom: 12px;
   padding-bottom: 8px;
-  border-bottom: 1px dashed #f0f0f0;
+  border-bottom: 1px dashed var(--divider);
 }
 
 .demand-main {
@@ -497,7 +515,12 @@ onShow(() => {
   flex-direction: column;
   gap: 6px;
   font-size: 13px;
-  color: #555;
+  color: var(--text-secondary, #555555);
+}
+
+.row-icon {
+  vertical-align: -2px;
+  margin-right: 2px;
 }
 
 .demand-budget {
@@ -506,7 +529,7 @@ onShow(() => {
 }
 
 .demand-remark {
-  color: #999;
+  color: var(--text-muted);
   word-break: break-all;
 }
 
@@ -516,15 +539,17 @@ onShow(() => {
   align-items: center;
   margin-top: 12px;
   padding-top: 10px;
-  border-top: 1px dashed #f0f0f0;
+  border-top: 1px dashed var(--divider);
 }
 
 .demand-no {
   font-size: 12px;
-  color: #999;
+  color: var(--text-muted);
 }
 
 .action-btn {
+  /* 胶囊统一缩小 20%（视觉与占位同步） */
+  zoom: var(--ui-scale);
   padding: 6px 16px;
   border: none;
   border-radius: 18px;
@@ -533,88 +558,26 @@ onShow(() => {
 }
 
 .action-btn.secondary {
-  background: #f5f5f5;
-  color: #666;
+  background: var(--surface-sunken, #f2f3f7);
+  color: var(--text-secondary);
 }
 
-.load-more {
-  text-align: center;
-  padding: 16px;
-  color: var(--color-primary);
-  font-size: 14px;
-  cursor: pointer;
-}
-
-.load-more.no-more {
-  color: #ccc;
-  cursor: default;
-}
-
-.modal-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
-  z-index: 1000;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.detail-modal {
-  width: 86%;
-  max-width: 520px;
-  max-height: 80vh;
-  background: #fff;
-  border-radius: 16px;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.modal-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 16px 20px;
-  border-bottom: 1px solid #f0f0f0;
-}
-
-.modal-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: #333;
-}
-
-.modal-close {
-  font-size: 24px;
-  color: #999;
-  cursor: pointer;
-  line-height: 1;
-}
-
-.modal-body {
-  padding: 8px 20px;
-  overflow-y: auto;
-}
-
+/* 弹层容器/标题/滚动区由 CenterModal 提供（overlay-class/box-class 保留旧类名） */
 .detail-loading {
   display: block;
   text-align: center;
-  padding: 24px 0;
-  color: #999;
-  font-size: 13px;
+  padding: var(--space-lg) 0;
+  color: var(--text-muted);
+  font-size: var(--font-sm);
 }
 
 .detail-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 10px 0;
-  border-bottom: 1px solid #f7f7f7;
-  gap: 12px;
+  gap: var(--space-sm);
+  padding: var(--space-xs) 0;
+  border-bottom: 1px solid var(--divider);
 }
 
 .detail-row:last-child {
@@ -622,52 +585,58 @@ onShow(() => {
 }
 
 .detail-label {
-  flex-shrink: 0;
-  font-size: 13px;
-  color: #999;
+  flex: none;
+  font-size: var(--font-sm);
+  color: var(--text-muted);
 }
 
 .detail-value {
-  font-size: 13px;
-  color: #333;
+  font-size: var(--font-sm);
+  color: var(--text-primary);
   text-align: right;
   word-break: break-all;
 }
 
 .detail-price {
-  color: #ff9500;
+  color: var(--color-price);
   font-weight: 600;
-}
-
-.modal-footer {
-  display: flex;
-  gap: 12px;
-  padding: 14px 20px;
-  border-top: 1px solid #f0f0f0;
+  font-variant-numeric: tabular-nums;
 }
 
 .btn-cancel,
 .btn-submit {
   flex: 1;
-  padding: 10px 0;
+  height: 44px;
   border: none;
-  border-radius: 22px;
-  font-size: 14px;
+  border-radius: var(--radius-md);
+  font-size: var(--font-base);
+  font-weight: 600;
   cursor: pointer;
 }
 
 .btn-cancel {
-  background: #f5f5f5;
-  color: #666;
+  background: var(--surface-sunken, #f2f3f7);
+  color: var(--text-secondary);
 }
 
 .btn-submit {
-  background: var(--gradient-primary);
+  background: var(--gradient-danger);
   color: #fff;
 }
 
 .btn-submit[disabled] {
   opacity: 0.6;
   cursor: not-allowed;
+}
+
+/* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+@media (min-width: 768px) {
+  .section-tabs {
+    margin: var(--space-sm) 0 0;
+  }
+
+  .demand-list {
+    padding: var(--space-xs) 0 var(--space-md);
+  }
 }
 </style>

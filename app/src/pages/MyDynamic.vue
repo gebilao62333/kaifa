@@ -1,67 +1,97 @@
 <template>
   <PageLayout>
     <template #nav>
-      <text class="back-btn" @click="goBack">←</text>
-      <text class="nav-title">我的动态</text>
-      <text class="add-btn" @click="goPublish">发动态</text>
+      <NavBar title="我的动态" />
     </template>
 
-    <view class="posts-tabs">
-      <text
-        v-for="tab in tabs"
-        :key="tab.id"
-        :class="['tab-item', { active: activeTab === tab.id }]"
-        @click="activeTab = tab.id"
-      >
-        {{ tab.name }}
-        <text class="tab-count">{{ tab.count }}</text>
-      </text>
-    </view>
-
-    <view class="posts-list" v-if="filteredPosts.length > 0">
-      <view class="post-card" v-for="post in filteredPosts" :key="post.id" @click="goDetail(post.id)">
-        <view class="post-header">
-          <image mode="aspectFill" :src="userInfo.avatar" class="post-avatar" />
-          <view class="post-user">
-            <text class="post-nickname">{{ userInfo.nickName }}</text>
-            <text class="post-time">{{ post.createTime }}</text>
-          </view>
-          <text class="post-status" :class="'status-' + post.status">{{ getStatusText(post.status) }}</text>
-        </view>
-        <view class="post-body">
-          <view class="post-content">{{ post.content }}</view>
-          <view class="post-images" v-if="post.images.length > 0">
-            <image
-              mode="aspectFill"
-              v-for="(img, idx) in post.images.slice(0, 3)"
-              :key="idx"
-              :src="img"
-              class="post-img"
-              :class="{ single: post.images.length === 1 }"
-            />
-          </view>
-        </view>
-        <view class="post-footer">
-          <text class="footer-item">❤️ {{ post.likeCount }}</text>
-          <text class="footer-item">💬 {{ post.commentCount }}</text>
-          <text class="footer-item">🔄 {{ post.shareCount }}</text>
-          <text class="post-actions">
-            <text class="action-btn" @click.stop="deletePost(post)">🗑️ 删除</text>
-          </text>
+    <view class="content">
+      <!-- 分段控件：全部/已发布/审核中/未通过，带各自数量 -->
+      <view class="posts-tabs" role="tablist">
+        <view
+          v-for="tab in tabs"
+          :key="tab.id"
+          class="tab-item"
+          :class="{ active: activeTab === tab.id }"
+          role="tab"
+          :aria-selected="activeTab === tab.id ? 'true' : 'false'"
+          @click="activeTab = tab.id"
+        >
+          <text>{{ tab.name }}</text>
+          <text class="tab-count">{{ tab.count }}</text>
         </view>
       </view>
-    </view>
 
-    <EmptyState v-else :text="emptyText" actionText="发第一条动态" @action="goPublish" />
+      <StateBlock v-if="requesting && filteredPosts.length === 0" state="loading" loading-text="加载动态…" />
+
+      <view v-else-if="filteredPosts.length > 0" class="posts-list">
+        <view class="post-card" v-for="post in filteredPosts" :key="post.id" role="button" @click="goDetail(post.id)">
+          <view class="post-header">
+            <SafeImage mode="aspectFill" :src="userInfo.avatar" :fallback="userInfo.nickName || '用户'" class="post-avatar" />
+            <view class="post-user">
+              <text class="post-nickname">{{ userInfo.nickName }}</text>
+              <text class="post-time">{{ post.createTime }}</text>
+            </view>
+            <text class="post-status" :class="`status-${post.status}`">{{ getStatusText(post.status) }}</text>
+          </view>
+
+          <view class="post-body">
+            <view class="post-content">{{ post.content }}</view>
+            <view class="post-images" v-if="post.images.length > 0">
+              <SafeImage
+                mode="aspectFill"
+                v-for="(img, idx) in post.images.slice(0, 3)"
+                :key="idx"
+                :src="img"
+                :fallback="userInfo.nickName || '动态'"
+                class="post-img"
+                :class="{ single: post.images.length === 1 }"
+                lazy
+              />
+            </view>
+          </view>
+
+          <view class="post-footer">
+            <text class="footer-item">
+              <AppIcon name="heart-filled" :size="14" class="icon-like" />
+              <text>{{ post.likeCount }}</text>
+            </text>
+            <text class="footer-item">
+              <AppIcon name="message" :size="14" />
+              <text>{{ post.commentCount }}</text>
+            </text>
+            <text class="footer-item">
+              <AppIcon name="refresh" :size="14" />
+              <text>{{ post.shareCount }}</text>
+            </text>
+            <text class="action-btn" role="button" @click.stop="deletePost(post)">
+              <AppIcon name="trash" :size="14" />
+              <text>删除</text>
+            </text>
+          </view>
+        </view>
+      </view>
+
+      <StateBlock
+        v-else
+        state="empty"
+        empty-icon="file-text"
+        :empty-text="emptyText"
+        action-text="发第一条动态"
+        @action="goPublish"
+      />
+    </view>
   </PageLayout>
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { useRouter } from '@/common/route'
 import PageLayout from '../components/PageLayout.vue'
-import EmptyState from '../components/EmptyState.vue'
+import NavBar from '../components/ui/NavBar.vue'
+import StateBlock from '../components/ui/StateBlock.vue'
+import AppIcon from '@/components/AppIcon.vue'
+import SafeImage from '../components/SafeImage.vue'
 import circleService from '../services/circleService'
 import { toast } from '../composables/useToast'
 import { useUserStore } from '../store/user-info'
@@ -86,6 +116,8 @@ const tabs = ref([
 ])
 
 const allPosts = ref([])
+// 并发守卫：阻止 onMounted 首载与 onShow 静默刷新同时发起
+const requesting = ref(false)
 
 const filteredPosts = computed(() => {
   if (activeTab.value === 'all') return allPosts.value
@@ -100,10 +132,6 @@ const emptyText = computed(() => {
 const getStatusText = (status) => {
   const map = { published: '已发布', review: '审核中', rejected: '未通过' }
   return map[status] || ''
-}
-
-const goBack = () => {
-  router.back()
 }
 
 const goPublish = () => {
@@ -134,7 +162,7 @@ const confirmAction = (message) => new Promise((resolve) => {
 })
 
 const deletePost = async (post) => {
-  if (!(await confirmAction('确定要删除这条动态吗？相关图片/视频也会一并删除'))) return
+  if (!(await confirmAction('确定要删除这条动态吗？相关图片和视频也会一并删除。'))) return
   try {
     await circleService.deletePost(post.id)
     const idx = allPosts.value.findIndex(p => p.id === post.id)
@@ -144,7 +172,7 @@ const deletePost = async (post) => {
     }
     toast.success('删除成功')
   } catch (error) {
-    toast.error(error.message || '删除失败')
+    toast.error(error.message || '删除失败，请稍后重试')
   }
 }
 
@@ -167,6 +195,8 @@ const mapPost = (p) => ({
 })
 
 const loadPosts = async (silent = false) => {
+  if (requesting.value) return
+  requesting.value = true
   try {
     const res = await circleService.getMyPosts({ page: 1, pageSize: 50 })
     const rows = res?.data?.list || []
@@ -178,6 +208,7 @@ const loadPosts = async (silent = false) => {
       toast.error('加载动态失败，请稍后重试')
     }
   } finally {
+    requesting.value = false
     updateTabCounts()
   }
 }
@@ -201,151 +232,154 @@ onShow(() => {
 </script>
 
 <style scoped>
-.back-btn {
-  font-size: 24px;
-  color: white;
-  cursor: pointer;
-  width: 40px;
-  height: 40px;
+/* 我的动态页返回按钮单独设为 30×30，不影响其他页面 */
+:deep(.back-btn) {
+  width: 30px !important;
+  height: 30px !important;
+  min-width: 30px !important;
+  min-height: 30px !important;
+}
+
+.content {
   display: flex;
-  align-items: center;
-  justify-content: center;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--page-gutter) 0;
 }
 
-.nav-title {
-  flex: 1;
-  text-align: center;
-  font-size: 18px;
-  font-weight: bold;
-  color: white;
-}
-
-.add-btn {
-  font-size: 15px;
-  color: white;
-  cursor: pointer;
-}
-
+/* 分段控件：与消息页一致，选中态用白卡 + 主色文字 */
 .posts-tabs {
   display: flex;
-  background-color: #fff;
-  gap: 12px;
-  padding: 62px 16px 12px;
+  /* 固定 50px 高，Tab 38px 在容器内垂直居中 */
+  align-items: center;
+  height: 50px;
+  gap: var(--space-2xs);
+  padding: var(--space-2xs);
+  background: var(--surface-sunken, #f2f3f7);
+  border-radius: var(--radius-md);
 }
 
 .tab-item {
   flex: 1;
-  text-align: center;
-  padding: 10px 0;
-  font-size: 14px;
-  color: #666;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2xs);
+  /* 分段 Tab 热区 38px */
+  height: 38px;
+  border-radius: var(--radius-sm);
+  font-size: var(--font-sm);
+  color: var(--text-secondary);
   cursor: pointer;
-  border-radius: 24px;
-  transition: all 0.2s;
+  touch-action: manipulation;
+  transition: background-color var(--duration-base) var(--ease-standard),
+    color var(--duration-base) var(--ease-standard),
+    box-shadow var(--duration-base) var(--ease-standard);
 }
 
 .tab-item.active {
-  background: var(--gradient-primary);
-  color: white;
+  background: var(--surface, #fff);
+  color: var(--color-primary);
   font-weight: 600;
+  box-shadow: var(--shadow-sm);
 }
 
 .tab-count {
-  font-size: 12px;
-  margin-left: 4px;
-}
-
-.tab-item.active .tab-count {
-  color: rgba(255, 255, 255, 0.8);
+  font-size: var(--font-xs);
+  opacity: 0.75;
 }
 
 .posts-list {
-  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
 }
 
 .post-card {
-  background: white;
-  border-radius: 0px;
-  margin: 12px 20px 0;
-  padding: 16px 20px;
+  background: var(--card-bg, #fff);
+  border-radius: var(--radius-md);
+  padding: var(--space-md);
+  border: 1px solid var(--border);
   cursor: pointer;
-  transition: transform 0.2s;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
 }
 
-.post-card:hover {
-  transform: translateY(-1px);
+@media (hover: hover) {
+  .post-card:hover {
+    border-color: var(--border-strong);
+  }
 }
 
 .post-header {
   display: flex;
   align-items: center;
-  margin-bottom: 12px;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-sm);
 }
 
 .post-avatar {
   width: 40px;
   height: 40px;
+  flex: none;
   border-radius: 50%;
   object-fit: cover;
-  margin-right: 12px;
 }
 
 .post-user {
   flex: 1;
+  min-width: 0;
 }
 
 .post-nickname {
-  font-size: 15px;
+  font-size: var(--font-base);
   font-weight: 600;
-  color: #333;
+  color: var(--text-primary);
   display: block;
   margin-bottom: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .post-time {
-  font-size: 12px;
-  color: #999;
+  font-size: var(--font-xs);
+  color: var(--text-muted);
 }
 
 .post-status {
-  font-size: 12px;
-  padding: 4px 10px;
-  border-radius: 10px;
+  flex: none;
+  font-size: var(--font-xs);
+  padding: 2px var(--space-xs);
+  border-radius: var(--radius-pill);
 }
 
 .post-status.status-published {
-  color: #10b981;
-  background: rgba(16, 185, 129, 0.1);
+  color: var(--color-success);
+  background: var(--color-success-soft);
 }
 
 .post-status.status-review {
-  color: #f59e0b;
-  background: rgba(245, 158, 11, 0.1);
+  color: var(--color-warning);
+  background: var(--color-warning-soft);
 }
 
 .post-status.status-rejected {
-  color: #ef4444;
-  background: rgba(239, 68, 68, 0.1);
-}
-
-.post-body {
-  margin-bottom: 12px;
+  color: var(--color-danger);
+  background: var(--color-danger-soft);
 }
 
 .post-content {
-  font-size: 15px;
-  color: #333;
+  font-size: var(--font-base);
+  color: var(--text-primary);
   line-height: 1.6;
-  margin-bottom: 12px;
+  margin-bottom: var(--space-sm);
   word-break: break-all;
 }
 
 .post-images {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 4px;
-  border-radius: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2xs);
+  border-radius: var(--radius-sm);
   overflow: hidden;
 }
 
@@ -363,23 +397,55 @@ onShow(() => {
 .post-footer {
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding-top: 12px;
-  border-top: 1px solid #f5f5f5;
+  gap: var(--space-md);
+  padding-top: var(--space-sm);
+  border-top: 1px solid var(--divider);
 }
 
 .footer-item {
-  font-size: 13px;
-  color: #999;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  font-size: var(--font-sm);
+  color: var(--text-muted);
 }
 
-.post-actions {
-  margin-left: auto;
+.icon-like {
+  color: var(--color-danger);
 }
 
 .action-btn {
-  font-size: 13px;
-  color: #ef4444;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  font-size: var(--font-sm);
+  color: var(--color-danger);
   cursor: pointer;
+  /* 命中区 44×44；负外侧边距保证右对齐位置不变 */
+  min-width: 44px;
+  min-height: 44px;
+  justify-content: flex-end;
+  padding: 0 4px;
+  margin: -14px -4px -14px auto;
+  touch-action: manipulation;
+}
+
+.action-btn:active {
+  opacity: 0.7;
+}
+
+/* 移动端动态正文统一 12px（桌面端沿用 14px） */
+@media (max-width: 767px) {
+  .post-content {
+    font-size: var(--font-xs);
+  }
+}
+
+/* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+@media (min-width: 768px) {
+  .content {
+    padding: var(--space-sm) 0 0;
+  }
 }
 </style>

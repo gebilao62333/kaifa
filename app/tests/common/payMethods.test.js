@@ -15,7 +15,7 @@ describe('common/payMethods', () => {
       const m = mod.payMethods[k]
       expect(m.id).toBe(k)
       expect(typeof m.name).toBe('string')
-      expect(typeof m.icon).toBe('string')
+      expect(typeof (m.icon ?? m.iconName)).toBe('string')
       expect(typeof m.desc).toBe('string')
       expect(typeof m.bg).toBe('string')
     })

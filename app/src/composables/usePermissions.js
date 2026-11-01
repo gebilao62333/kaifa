@@ -108,7 +108,7 @@ const requestCameraPermission = async () => {
     return {
       granted: false,
       error: 'not_supported',
-      message: '您的浏览器不支持相机功能'
+      message: '当前浏览器不支持相机功能'
     }
   }
   
@@ -162,7 +162,7 @@ const requestMicrophonePermission = async () => {
     return {
       granted: false,
       error: 'not_supported',
-      message: '您的浏览器不支持录音功能'
+      message: '当前浏览器不支持录音功能'
     }
   }
   
@@ -278,14 +278,15 @@ const getBrowserInfo = () => {
 
 const getPermissionGuideSteps = (permissionType) => {
   const permissionName = permissionType === 'camera' ? '相机' : '麦克风'
-  const icon = permissionType === 'camera' ? '📷' : '🎤'
+  // icon 为 AppIcon 注册名，由消费页面用 <AppIcon :name> 渲染
+  const icon = permissionType === 'camera' ? 'camera' : 'mic'
 
   // App 端没有浏览器地址栏/网站设置，引导去系统应用权限页
   if (isApp) {
     return [
-      { step: 1, icon: '⚙️', text: '打开手机「设置」→「应用管理」' },
+      { step: 1, icon: 'settings', text: '打开手机「设置」→「应用管理」' },
       { step: 2, icon, text: `找到本应用，进入「权限管理」开启${permissionName}权限` },
-      { step: 3, icon: '🔄', text: '返回应用重新操作' }
+      { step: 3, icon: 'refresh', text: '返回应用重新操作' }
     ]
   }
 
@@ -293,30 +294,30 @@ const getPermissionGuideSteps = (permissionType) => {
   
   if (browser === 'chrome' || browser === 'edge') {
     return [
-      { step: 1, icon: '🔒', text: '点击地址栏左侧的锁形图标或"不安全"标识' },
+      { step: 1, icon: 'lock', text: '点击地址栏左侧的锁形图标或"不安全"标识' },
       { step: 2, icon, text: `找到"${permissionName}"选项，将其设置为"允许"` },
-      { step: 3, icon: '🔄', text: '刷新页面使设置生效' }
+      { step: 3, icon: 'refresh', text: '刷新页面使设置生效' }
     ]
   } else if (browser === 'safari') {
     return [
-      { step: 1, icon: '⚙️', text: '点击菜单栏的"Safari"，选择"设置"' },
-      { step: 2, icon: '🌐', text: '切换到"网站"标签页' },
+      { step: 1, icon: 'settings', text: '点击菜单栏的"Safari"，选择"设置"' },
+      { step: 2, icon: 'globe', text: '切换到"网站"标签页' },
       { step: 3, icon, text: `在左侧找到"${permissionName}"，将其设置为"允许"` },
-      { step: 4, icon: '🔄', text: '刷新页面使设置生效' }
+      { step: 4, icon: 'refresh', text: '刷新页面使设置生效' }
     ]
   } else if (browser === 'firefox') {
     return [
-      { step: 1, icon: '🔒', text: '点击地址栏左侧的图标' },
+      { step: 1, icon: 'lock', text: '点击地址栏左侧的图标' },
       { step: 2, icon, text: `找到"${permissionName}"权限，选择"允许"` },
-      { step: 3, icon: '🔄', text: '刷新页面使设置生效' }
+      { step: 3, icon: 'refresh', text: '刷新页面使设置生效' }
     ]
   }
   
   return [
-    { step: 1, icon: '⚙️', text: '打开浏览器设置' },
-    { step: 2, icon: '🔒', text: '找到隐私或网站设置' },
+    { step: 1, icon: 'settings', text: '打开浏览器设置' },
+    { step: 2, icon: 'lock', text: '找到隐私或网站设置' },
     { step: 3, icon, text: `允许${permissionName}权限` },
-    { step: 4, icon: '🔄', text: '刷新页面使设置生效' }
+    { step: 4, icon: 'refresh', text: '刷新页面使设置生效' }
   ]
 }
 

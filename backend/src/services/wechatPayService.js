@@ -2,6 +2,7 @@ const https = require('https');
 const crypto = require('crypto');
 const { OrderChong, RechargePackage } = require('../models');
 const { getTimestamp, generateOrderNo } = require('../utils/helper');
+const { convertToCoins } = require('../utils/currency');
 const logger = require('../utils/logger');
 // 入账统一收口到 payService.settleRechargeOrder（原子占用订单 + 金额核对 + 加币同一事务）。
 // 这里只负责「与微信对话 + 验签」，不自己写一遍入账逻辑，避免两条回调路径的校验强度再次分叉。
@@ -96,10 +97,24 @@ const request = (url, data, isPost = true) => {
 //   - NATIVE（默认）：PC/H5 扫码支付，统一下单返回 code_url，前端渲染二维码；
 //   - JSAPI：微信内浏览器支付，必须由调用方提供 openid（需公众号网页授权，当前链路未接入）。
 const createUnifiedOrder = async (userId, packageId, options = {}) => {
-  const pkg = await RechargePackage.findByPk(packageId);
-  
-  if (!pkg || pkg.status !== 1) {
-    throw new Error('充值套餐不存在');
+  // packageId=0：不指定套餐（自定义金额），金额取 options.amount（元），按汇率换算金币、无赠币
+  let pkg = null;
+  let amount;
+  let coins;
+  if (Number(packageId) === 0) {
+    amount = Number(options.amount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new Error('请填写充值金额');
+    }
+    coins = convertToCoins(amount);
+  } else {
+    pkg = await RechargePackage.findByPk(packageId);
+
+    if (!pkg || pkg.status !== 1) {
+      throw new Error('充值套餐不存在');
+    }
+    amount = Number(pkg.price);
+    coins = Number(pkg.coins) + Number(pkg.bonus_coins || 0);
   }
 
   const tradeType = options.tradeType === 'JSAPI' ? 'JSAPI' : 'NATIVE';
@@ -109,13 +124,13 @@ const createUnifiedOrder = async (userId, packageId, options = {}) => {
   }
 
   const orderNo = generateOrderNo();
-  const totalFee = Math.round(Number(pkg.price) * 100);
+  const totalFee = Math.round(amount * 100);
 
   const params = {
     appid: config.appid,
     mch_id: config.mchid,
     nonce_str: crypto.randomBytes(16).toString('hex').toUpperCase(),
-    body: `eu搭子充值-${pkg.name}`,
+    body: pkg ? `eu搭子充值-${pkg.name}` : 'eu搭子充值-自定义金额',
     out_trade_no: orderNo,
     total_fee: totalFee,
     spbill_create_ip: '127.0.0.1',
@@ -133,8 +148,8 @@ const createUnifiedOrder = async (userId, packageId, options = {}) => {
     const order = await OrderChong.create({
       user_id: userId,
       order_no: orderNo,
-      amount: Number(pkg.price),
-      coins: Number(pkg.coins) + Number(pkg.bonus_coins || 0),
+      amount,
+      coins,
       pay_type: 1,
       status: 0,
       create_time: getTimestamp()
@@ -146,7 +161,7 @@ const createUnifiedOrder = async (userId, packageId, options = {}) => {
       prepayId: result.prepay_id,
       codeUrl: tradeType === 'NATIVE' ? (result.code_url || '') : '',
       tradeType,
-      amount: Number(pkg.price)
+      amount
     };
   } catch (error) {
     throw error;

@@ -1,15 +1,16 @@
-const { Game, CompanionProfile, GameOrder, User } = require('../models');
-const { getTimestamp, generateOrderNo, parseQuery } = require('../utils/helper');
+const { Game, CompanionProfile, GameOrder, User, SystemSettings, UserPref } = require('../models');
+const { getTimestamp, parseQuery } = require('../utils/helper');
 const { Op } = require('sequelize');
 const sequelize = require('../config/mysql');
 const { getCommissionRate } = require('./settingsService');
-const { moneyMinus } = require('../utils/sql');
-const levelService = require('./levelService');
 const { getPrivacyPrefsForUsers, getPriorityUserIds } = require('../utils/privacyPrefs');
+const { getPublicOnlineMap } = require('../utils/presence');
 const notificationCenterService = require('./notificationCenterService');
+const { isVipActive } = require('../utils/vipStatus');
+const { PROFILE_EXTRA_KEY, parsePrefData } = require('./userPrefService');
 const logger = require('../utils/logger');
 
-// 订单分账比例（陪玩师分成）默认值：系统设置 order_commission_rate 缺省时使用
+// 订单分账比例（搭子分成）默认值：系统设置 order_commission_rate 缺省时使用
 const ORDER_COMMISSION_DEFAULT = 0.7;
 
 const getCategories = async () => {
@@ -53,7 +54,7 @@ const getCompanions = async (gameId, page, pageSize, options = {}) => {
     include: [{
       model: User,
       as: 'user',
-      attributes: ['id', 'nickname', 'avatar', 'city', 'lv', 'fans_num']
+      attributes: ['id', 'nickname', 'avatar', 'city', 'fans_num']
     }],
     offset,
     limit,
@@ -62,6 +63,8 @@ const getCompanions = async (gameId, page, pageSize, options = {}) => {
   
   // U-20：优先匹配（VIP priorityPush）在当页内优先展示
   const priorityIds = await getPriorityUserIds(rows.map(profile => profile.user_id));
+  // 在线状态：批量取当页搭子的可见在线标记（隐私开关关闭/隐身按离线）
+  const onlineMap = await getPublicOnlineMap(rows.map(profile => profile.user_id));
   const orderedRows = [...rows].sort((a, b) => Number(priorityIds.has(Number(b.user_id))) - Number(priorityIds.has(Number(a.user_id))));
   const companions = await Promise.all(orderedRows.map(async (profile) => {
     const user = await User.findByPk(profile.user_id);
@@ -71,11 +74,18 @@ const getCompanions = async (gameId, page, pageSize, options = {}) => {
       nickname: user?.nickname || '',
       avatar: user?.avatar || '',
       city: user?.city || profile.city || '',
-      level: user?.lv || 1,
       fansCount: user?.fans_num || 0,
+      // 在线状态：C 端搭子卡片据此显示「在线/离线」（隐私开关关闭或隐身时为 false）
+      online: onlineMap[Number(profile.user_id)] === true,
       // 前端 ChatUsers 性别筛选依赖 sex（0=未设置 1=男 2=女），与详情页 gender 字段并行保留
       sex: user?.sex || 0,
+      // VIP 标识：按全站唯一口径 isVipActive（vip=1 且未过期）判定，
+      // 只看标志位会把过期 VIP 误标成有效 VIP
+      vip: isVipActive(user),
       gameId: profile.game_id,
+      // 服务类型（线上/线下）：C 端搭子卡片按它显示「线上搭子 / 线下搭子」，
+      // 详情接口 DTO 已有该字段，列表此前漏发导致卡片一律回落成「线上/线下」
+      serviceType: profile.service_type || 'online',
       servicePrice: Number(profile.price),
       tags: profile.tags ? profile.tags.split(',') : [],
       voiceIntro: profile.voice_intro,
@@ -97,75 +107,126 @@ const getCompanions = async (gameId, page, pageSize, options = {}) => {
   };
 };
 
-const createOrder = async (userId, targetUserId, gameId, num = 1, price) => {
-  const game = await Game.findByPk(gameId);
-  if (!game) {
-    throw new Error('游戏不存在');
+// 交友页热榜固定返回条数：按综合热度取前 15
+const HOT_RECOMMEND_LIMIT = 15;
+
+// 搭子卡片 DTO 组装：交友页热榜与首页「猜你喜欢」运营推荐位共用。
+// users 为 xn_user 行（需含 id/nickname/avatar/city/sex/fans_num/vip/vip_expire_time，可带 heat），
+// 传入顺序即返回顺序；有搭子档案(status=2)的带出服务卡片字段（线上/线下多份档案优先线上），
+// 普通用户按空档案回落（tags 展示其交友口号、servicePrice=0），保持 DTO 与 getCompanions 同形。
+const buildCompanionCards = async (users) => {
+  const userIds = users.map(u => Number(u.id));
+  if (userIds.length === 0) return [];
+
+  const profiles = await CompanionProfile.findAll({
+    where: { user_id: { [Op.in]: userIds }, status: 2 }
+  });
+  const profileMap = new Map();
+  for (const profile of profiles) {
+    const key = Number(profile.user_id);
+    const existing = profileMap.get(key);
+    if (!existing || (existing.service_type !== 'online' && profile.service_type === 'online')) {
+      profileMap.set(key, profile);
+    }
   }
 
-  let unitPrice;
-  if (targetUserId) {
-    // 指定陪玩师：单价取该陪玩师的服务定价
-    const targetProfile = await CompanionProfile.findOne({
-      where: {
-        user_id: targetUserId,
-        status: 2
-      }
-    });
-
-    if (!targetProfile) {
-      throw new Error('陪玩师不存在或未认证');
-    }
-    unitPrice = Number(targetProfile.price);
-  } else {
-    // 不指定陪玩师：派单大厅悬赏单，单价由发布者指定
-    if (!price || Number(price) <= 0) {
-      throw new Error('请填写悬赏单价');
-    }
-    unitPrice = Number(price);
+  // 交友口号：普通用户卡片标签位展示口号（搭子沿用其服务标签）
+  const prefRows = await UserPref.findAll({
+    where: { user_id: { [Op.in]: userIds } },
+    attributes: ['user_id', 'data']
+  });
+  const slogansMap = new Map();
+  for (const prefRow of prefRows) {
+    const extra = parsePrefData(prefRow)[PROFILE_EXTRA_KEY];
+    const slogans = Array.isArray(extra && extra.slogans)
+      ? extra.slogans.filter(s => typeof s === 'string' && s.trim())
+      : [];
+    if (slogans.length) slogansMap.set(Number(prefRow.user_id), slogans);
   }
 
-  const orderNo = generateOrderNo();
-  const totalPrice = unitPrice * num;
-  
-  // 下单即从用户余额中真实扣款，与订单创建保持事务一致性
-  const transaction = await User.sequelize.transaction();
-  
-  try {
-    const order = await GameOrder.create({
-      order_no: orderNo,
-      user_id: userId,
-      // 悬赏单 target_user_id=0，等待陪玩师抢单后回填
-      target_user_id: targetUserId || 0,
-      game_id: gameId,
-      game_name: game?.name || '',
-      price: unitPrice,
-      num,
-      total_price: totalPrice,
-      status: 0,
-      create_time: getTimestamp()
-    }, { transaction });
-    
-    // 原子扣款：仅当余额充足时才扣减，避免并发超扣
-    const [affected] = await User.update(
-      { money: moneyMinus('money', totalPrice) },
-      { where: { id: userId, money: { [Op.gte]: totalPrice } }, transaction }
-    );
-    if (!affected) {
-      throw new Error('余额不足');
-    }
-    
-    await transaction.commit();
-    
+  const onlineMap = await getPublicOnlineMap(userIds);
+
+  return users.map((u) => {
+    const userId = Number(u.id);
+    const profile = profileMap.get(userId);
+    const slogans = slogansMap.get(userId) || [];
     return {
-      orderId: order.id,
-      orderNo: order.order_no,
-      totalPrice
+      userId,
+      nickname: u.nickname || '',
+      avatar: u.avatar || '',
+      city: u.city || (profile && profile.city) || '',
+      fansCount: Number(u.fans_num) || 0,
+      online: onlineMap[userId] === true,
+      sex: Number(u.sex) || 0,
+      vip: isVipActive(u),
+      gameId: profile ? profile.game_id : null,
+      serviceType: profile ? (profile.service_type || 'online') : 'online',
+      servicePrice: profile ? Number(profile.price) : 0,
+      tags: profile ? (profile.tags ? profile.tags.split(',') : []) : slogans,
+      voiceIntro: profile ? profile.voice_intro : null,
+      voiceDuration: profile ? profile.voice_time : null,
+      skillLevel: profile ? (profile.skill_level || '') : '',
+      zone: profile ? (profile.zone || '') : '',
+      position: profile ? (profile.position || '') : '',
+      playType: profile ? (profile.play_type || '') : '',
+      totalOrders: profile ? profile.order_num : 0,
+      rating: profile ? Number(profile.star) : 0,
+      ratingCount: profile ? profile.pingjia_num : 0,
+      slogans,
+      heat: Number(u.heat) || 0
     };
-  } catch (error) {
-    await transaction.rollback();
-    throw error;
+  });
+};
+
+// 交友页（ChatUsers）热榜推荐：
+//   推荐池 = 编辑资料页选好「交友口号」(profileExtra.slogans 非空) 的用户 ∪ 审核通过的搭子(status=2)，
+//   热度 = 粉丝数(xn_user.fans_num) + 获赞数(Σ xn_post.thumb_num)，降序取前 HOT_RECOMMEND_LIMIT。
+const getHotRecommendCompanions = async () => {
+  const [rows] = await sequelize.query(`
+    SELECT u.id, u.nickname, u.avatar, u.city, u.sex, u.fans_num, u.vip, u.vip_expire_time,
+           (u.fans_num + COALESCE(pl.likes, 0)) AS heat
+    FROM xn_user u
+    LEFT JOIN (
+      SELECT user_id, SUM(thumb_num) AS likes FROM xn_post GROUP BY user_id
+    ) pl ON pl.user_id = u.id
+    WHERE u.status = 1 AND u.id IN (
+      SELECT p.user_id FROM xn_user_pref p
+      WHERE p.data LIKE '%"slogans"%' AND JSON_VALID(p.data)
+        AND JSON_LENGTH(JSON_EXTRACT(p.data, '$."${PROFILE_EXTRA_KEY}".slogans')) > 0
+      UNION
+      SELECT cp.user_id FROM xn_companion_profile cp WHERE cp.status = 2
+    )
+    ORDER BY heat DESC, u.id DESC
+    LIMIT :limit
+  `, { replacements: { limit: HOT_RECOMMEND_LIMIT } });
+
+  const list = await buildCompanionCards(rows);
+  return { total: list.length, list };
+};
+
+// 首页「猜你喜欢」运营推荐位存储键：管理端「推荐管理」手动推荐列表
+// （xn_system_settings 存 JSON 用户ID数组，数组顺序即展示顺序）
+const HOME_RECOMMEND_KEY = 'home_recommend_users';
+
+// 首页「猜你喜欢」：优先返回管理端配置的推荐用户（按配置顺序分页）；
+// 未配置时 configured=false，由控制器回落默认搭子列表，前端据此区分是否重置分页。
+const getHomeRecommendCompanions = async (page = 1, pageSize = 6) => {
+  const row = await SystemSettings.findOne({ where: { key: HOME_RECOMMEND_KEY } });
+  let ids = [];
+  try { ids = row && row.value ? JSON.parse(row.value) : []; } catch { ids = []; }
+  ids = (Array.isArray(ids) ? ids : []).map(Number).filter(n => Number.isInteger(n) && n > 0);
+  if (ids.length === 0) {
+    return { configured: false, total: 0, list: [] };
   }
+
+  const { offset, limit } = parseQuery({ page, pageSize });
+  // 已注销/封禁用户不下发
+  const users = await User.findAll({ where: { id: { [Op.in]: ids }, status: 1 }, raw: true });
+  const orderMap = new Map(ids.map((id, idx) => [id, idx]));
+  users.sort((a, b) => orderMap.get(Number(a.id)) - orderMap.get(Number(b.id)));
+
+  const list = await buildCompanionCards(users.slice(offset, offset + limit));
+  return { configured: true, total: users.length, list };
 };
 
 // 派单大厅：列出待抢的悬赏单（target_user_id=0，不含自己发布的）
@@ -195,7 +256,6 @@ const getPool = async (userId, gameId, page, pageSize) => {
       userId: order.user_id,
       nickName: publisher?.nickname || '',
       avatar: publisher?.avatar || '',
-      level: publisher?.lv || 1,
       gameId: order.game_id,
       gameName: order.game_name,
       price: Number(order.price),
@@ -219,18 +279,27 @@ const grabOrder = async (companionId, orderId) => {
   if (order.user_id === companionId) {
     throw new Error('不能接自己发布的订单');
   }
+
+  // 指定搭子订单（target_user_id>0）只能由该搭子「接单」，不能从派单大厅抢走，
+  // 否则知道 orderId 的其他搭子可以截胡别人的直单。
+  if (Number(order.target_user_id) !== 0) {
+    throw new Error('该订单已指定搭子，不可抢单');
+  }
   
+  // 抢单要求搭子在「订单业务类型」下已通过审核（线上/线下档案各自独立）
+  const orderGame = await Game.findByPk(order.game_id).catch(() => null);
+  const orderServiceType = orderGame && orderGame.name === '线下服务' ? 'offline' : 'online';
   const profile = await CompanionProfile.findOne({
-    where: { user_id: companionId }
+    where: { user_id: companionId, service_type: orderServiceType }
   });
 
   if (!profile || profile.status !== 2) {
-    throw new Error('您不是在线接单的陪玩师');
+    throw new Error('您不是在线接单的搭子');
   }
 
   const companion = await User.findByPk(companionId);
   
-  // 原子抢单：仅当订单仍为待接单(0)时才更新，避免并发被两名陪玩师同时抢到
+  // 原子抢单：仅当订单仍为待接单(0)时才更新，避免并发被两名搭子同时抢单
   const [affected] = await GameOrder.update({
     status: 1,
     target_user_id: companionId,
@@ -238,17 +307,125 @@ const grabOrder = async (companionId, orderId) => {
     companion_name: companion?.nickname || '',
     add_time: getTimestamp()
   }, {
-    where: { id: orderId, status: 0 }
+    where: { id: orderId, status: 0, target_user_id: 0 }
   });
   
   if (!affected) {
     throw new Error('订单已被抢或已取消');
   }
-  
+
+  try {
+    await notificationCenterService.create(
+      order.user_id,
+      'order',
+      '订单已被接单',
+      `订单 ${order.order_no || order.id} 已被搭子接单`,
+      { orderId: Number(order.id) }
+    );
+  } catch (e) { /* 通知失败降级 */ }
+
   return {
     orderId: order.id,
     orderNo: order.order_no
   };
+};
+
+// 指定搭子订单：搭子接单（status 0 -> 1）。直单必须显式接单，不能依赖派单大厅抢单。
+const acceptOrder = async (companionId, orderId) => {
+  const order = await GameOrder.findByPk(orderId);
+
+  if (!order) {
+    throw new Error('订单不存在');
+  }
+
+  if (Number(order.target_user_id) !== Number(companionId)) {
+    throw new Error('无权操作此订单');
+  }
+
+  if (order.status !== 0) {
+    throw new Error('订单状态不正确');
+  }
+
+  const [affected] = await GameOrder.update(
+    { status: 1, add_time: getTimestamp() },
+    { where: { id: orderId, target_user_id: companionId, status: 0 } }
+  );
+
+  if (!affected) {
+    throw new Error('订单状态不正确');
+  }
+
+  try {
+    await notificationCenterService.create(
+      order.user_id,
+      'order',
+      '搭子已接单',
+      `订单 ${order.order_no || order.id} 已被接单，可随时开始服务`,
+      { orderId: Number(order.id) }
+    );
+  } catch (e) { /* 通知失败降级 */ }
+
+  return true;
+};
+
+// 指定搭子订单：搭子拒单（status 0 -> 4），用户已支付金额全额退回
+const rejectOrder = async (companionId, orderId, reason = '') => {
+  const order = await GameOrder.findByPk(orderId);
+
+  if (!order) {
+    throw new Error('订单不存在');
+  }
+
+  if (Number(order.target_user_id) !== Number(companionId)) {
+    throw new Error('无权操作此订单');
+  }
+
+  if (order.status !== 0) {
+    throw new Error('订单状态不正确');
+  }
+
+  const totalPrice = Number(order.total_price) || 0;
+  const transaction = await User.sequelize.transaction();
+
+  try {
+    const [claimed] = await GameOrder.update(
+      { status: 4, end_time: getTimestamp() },
+      { where: { id: orderId, target_user_id: companionId, status: 0 }, transaction }
+    );
+
+    if (!claimed) {
+      await transaction.rollback();
+      throw new Error('订单状态不正确');
+    }
+
+    if (totalPrice > 0) {
+      await User.increment('money', {
+        by: totalPrice,
+        where: { id: order.user_id },
+        transaction
+      });
+    }
+
+    await transaction.commit();
+  } catch (error) {
+    if (!transaction.finished) {
+      try { await transaction.rollback(); } catch (e) { /* 已回滚 */ }
+    }
+    throw error;
+  }
+
+  try {
+    const reasonText = reason ? `（原因：${String(reason).slice(0, 100)}）` : '';
+    await notificationCenterService.create(
+      order.user_id,
+      'order',
+      '搭子已拒单',
+      `订单 ${order.order_no || order.id} 已被拒单${reasonText}，${totalPrice} 金币已原路退回余额`,
+      { orderId: Number(order.id), refundAmount: totalPrice }
+    );
+  } catch (e) { /* 通知失败降级 */ }
+
+  return { refundAmount: totalPrice };
 };
 
 const startOrder = async (companionId, orderId) => {
@@ -297,7 +474,7 @@ const completeOrder = async (userId, orderId) => {
   const companionUserId = order.target_user_id || order.companion_id;
   const totalPrice = Number(order.total_price) || 0;
   
-  // 完成订单：给陪玩师分账 + 累加其资料（收入/单量），全部在同一事务内保证一致
+  // 完成订单：给搭子分账 + 累加其资料（收入/单量），全部在同一事务内保证一致
   const transaction = await User.sequelize.transaction();
   
   try {
@@ -309,7 +486,7 @@ const completeOrder = async (userId, orderId) => {
 
     const [claimed] = await GameOrder.update({
       status: 3,
-      // 复用 amount 列记录陪玩师实际到手收入，供钱包收入聚合
+      // 复用 amount 列记录搭子实际到手收入，供钱包收入聚合
       amount: companionIncome,
       user_time: getTimestamp(),
       end_time: getTimestamp()
@@ -335,11 +512,14 @@ const completeOrder = async (userId, orderId) => {
       });
     }
     
-    // 锁住陪玩师资料行：income_total/order_num 是「读旧值再写新值」，
+    // 锁住搭子资料行：income_total/order_num 是「读旧值再写新值」，
     // 不加锁时并发完成两单会丢掉其中一单的累加（同 skinService 的处理）。
     const lock = transaction.LOCK ? transaction.LOCK.UPDATE : undefined;
+    // 收入/单量累加到「订单业务类型」对应的档案（线上/线下各自独立统计）
+    const orderGame = await Game.findByPk(order.game_id, { transaction }).catch(() => null);
+    const orderServiceType = orderGame && orderGame.name === '线下服务' ? 'offline' : 'online';
     const profile = await CompanionProfile.findOne({
-      where: { user_id: companionUserId },
+      where: { user_id: companionUserId, service_type: orderServiceType },
       transaction,
       lock
     });
@@ -367,16 +547,6 @@ const completeOrder = async (userId, orderId) => {
   } catch (error) {
     await transaction.rollback();
     throw error;
-  }
-
-  // 经验来源：完成陪玩订单 +50（给接单方）。
-  // 必须在分账事务提交之后再记，经验失败不能回滚订单，也不能影响已完成的主流程。
-  if (companionUserId) {
-    try {
-      await levelService.addExp(companionUserId, 'order_completed');
-    } catch (e) {
-      logger.error('[订单] 记录完成经验失败:', e.message);
-    }
   }
 
   return true;
@@ -525,9 +695,26 @@ const normalizeApplyField = (value, maxLength) => {
 };
 
 const applyAsCompanion = async (userId, gameId, price, tags, profile = {}) => {
-  const existing = await CompanionProfile.findOne({
-    where: { user_id: userId }
-  });
+  // 档案按 (user_id, service_type, game_id) 三维唯一：
+  // - 同一用户对同一游戏在同一类型下只能有一条档案（拦截重复提交/编辑）
+  // - 同一用户可在同类型下拥有多条不同游戏的档案（如王者荣耀+英雄联盟）
+  // - 同一用户可在不同类型下同时拥有档案（线上+线下）
+  // 请求显式带类型时按类型定位档案；旧客户端/编辑请求未带类型时沿用该用户最新档案的类型，无档案默认 online。
+  let serviceType = ['online', 'offline'].includes(profile.serviceType) ? profile.serviceType : null;
+  let existing;
+  if (serviceType) {
+    // 同用户 + 同类型 + 同 gameId 视为同一条档案（编辑/重复提交拦截）
+    // 同用户 + 同类型 + 不同 gameId 允许多条共存（如「线上搭子·王者荣耀」+「线上搭子·英雄联盟」）
+    existing = await CompanionProfile.findOne({
+      where: { user_id: userId, service_type: serviceType, game_id: gameId }
+    });
+  } else {
+    existing = await CompanionProfile.findOne({
+      where: { user_id: userId, game_id: gameId },
+      order: [['update_time', 'DESC'], ['id', 'DESC']]
+    });
+    serviceType = existing?.service_type || 'online';
+  }
 
   // 仅写入模型实际存在的列，避免 Unknown column
   const hasOwn = (key) => Object.prototype.hasOwnProperty.call(profile, key);
@@ -536,10 +723,7 @@ const applyAsCompanion = async (userId, gameId, price, tags, profile = {}) => {
     description: profile.description || null,
     voice_intro: profile.voiceIntro || null,
     voice_time: parseInt(profile.voiceTime) || 0,
-    // 未显式带类型时沿用原服务类型，避免编辑线上服务把线下类型改没
-    service_type: ['online', 'offline'].includes(profile.serviceType)
-      ? profile.serviceType
-      : (existing?.service_type || 'online')
+    service_type: serviceType
   };
   // P1-9：5 个入驻字段只在请求体显式携带时写入；旧客户端/局部编辑未传时沿用既有值，
   // 避免「编辑服务一次就把已填的城市/等级等清空」。显式传空串表示清空（写 NULL）。
@@ -557,22 +741,31 @@ const applyAsCompanion = async (userId, gameId, price, tags, profile = {}) => {
   }
 
   const isEdit = !!profile.edit;
+  // 后台「暂停业务申请」只拦截新的入驻申请与被拒后重新提交；
+  // 已上架服务的编辑（edit=true）不受影响，已通过搭子照常接单。
+  if (!isEdit) {
+    const pauseSetting = await SystemSettings.findOne({ where: { key: 'companionAllPaused' } }).catch(() => null);
+    if (String(pauseSetting?.value) === 'true') {
+      throw new Error('业务申请已暂停，请稍后再试');
+    }
+  }
   if (existing) {
-    // 编辑已上架服务（MyServices）允许修改认证资料，但不能把状态打回审核中；
+    // 编辑已上架服务（MyServices）保存后直接生效，不触发复审：
+    // 已通过(2)/已暂停(3)保留原状态，审核中(1)/被拒(0)的编辑仍回到审核中(1)。
     // 新申请/重新提交仍要求未在审核且未认证。
     if (!isEdit && existing.status === 1) {
       throw new Error('申请正在审核中');
     }
     if (!isEdit && existing.status === 2) {
-      throw new Error('您已经是认证陪玩师');
+      throw new Error('您已经是认证搭子');
     }
-    
+
     await existing.update({
       game_id: gameId,
       price,
       tags,
       ...extraFields,
-      // 编辑已通过(2)/已暂停(3)的服务必须保留原状态；只有新申请/被拒重提才回到审核中(1)。
+      // 产品口径：已上架服务的编辑免审核即时生效；只有新申请/被拒重提才进入审核中(1)
       status: (isEdit && (existing.status === 2 || existing.status === 3)) ? existing.status : 1,
       update_time: getTimestamp()
     });
@@ -592,20 +785,62 @@ const applyAsCompanion = async (userId, gameId, price, tags, profile = {}) => {
   return true;
 };
 
-const getApplyStatus = async (userId) => {
-  const profile = await CompanionProfile.findOne({
-    where: { user_id: userId }
+const getApplyStatus = async (userId, serviceType) => {
+  // 一个用户在同一业务类型下可拥有多条档案（按 game_id 区分）；
+  // 指定类型时返回该类型下所有档案（数组）；未指定时返回该用户所有档案。
+  const where = { user_id: userId };
+  if (serviceType === 'online' || serviceType === 'offline') where.service_type = serviceType;
+  const profiles = await CompanionProfile.findAll({
+    where,
+    order: [['update_time', 'DESC'], ['id', 'DESC']]
   });
-  
-  if (!profile) {
-    return { status: 0 };
+
+  if (!profiles || profiles.length === 0) {
+    return { status: 0, hasApplied: false, list: [] };
   }
-  
+
+  // 业务名拼接：线上查 xn_game.name；线下所有档案共用同一 game_id（占位「线下服务」），
+  // 真实服务名从 tags 首项取
+  const gameIds = [...new Set(profiles.map(p => p.game_id).filter(Boolean))];
+  const games = gameIds.length
+    ? await Game.findAll({ where: { id: gameIds }, attributes: ['id', 'name'] }).catch(() => [])
+    : [];
+  const gameMap = new Map(games.map(g => [g.id, g.name]));
+
+  const list = profiles.map(profile => {
+    let gameName = '';
+    if (profile.service_type === 'offline') {
+      gameName = (profile.tags || '').split(',').map(t => t.trim()).filter(Boolean)[0] || '';
+    } else if (profile.game_id) {
+      gameName = gameMap.get(profile.game_id) || '';
+    }
+    return {
+      id: profile.id,
+      status: profile.status,
+      hasApplied: true,
+      gameId: profile.game_id,
+      gameName,
+      price: Number(profile.price),
+      tags: profile.tags ? profile.tags.split(',') : [],
+      serviceType: profile.service_type || 'online',
+      rejectReason: profile.reject_reason || '',
+      approveTime: profile.approve_time || null
+    };
+  });
+
+  // 兼容旧客户端：顶层 status/gameId/... 仍取最新一条；新客户端读 list 数组
+  const latest = list[0];
   return {
-    status: profile.status,
-    gameId: profile.game_id,
-    price: Number(profile.price),
-    tags: profile.tags ? profile.tags.split(',') : []
+    status: latest.status,
+    hasApplied: true,
+    gameId: latest.gameId,
+    gameName: latest.gameName,
+    price: latest.price,
+    tags: latest.tags,
+    serviceType: latest.serviceType,
+    rejectReason: latest.rejectReason,
+    approveTime: latest.approveTime,
+    list
   };
 };
 
@@ -623,11 +858,24 @@ const OFFLINE_SERVICES = [
 ];
 
 const getOfflineServices = async () => {
-  let game = await Game.findOne({ where: { name: '线下服务' } });
-  if (!game) {
-    game = await Game.create({ name: '线下服务', status: 1, sort: 99, image: '', create_time: getTimestamp() });
+  // 每个线下服务在 xn_game 表都有自己的记录（按 name 区分），
+  // 这样 (user_id, service_type, game_id) 唯一索引可以真正区分「逛街购物」「看电影」等不同档案
+  // 同时保留服务目录的元数据（图标/价格/渐变色）由后端 OFFLINE_SERVICES 常量统一维护
+  const result = [];
+  for (const item of OFFLINE_SERVICES) {
+    let game = await Game.findOne({ where: { name: item.name } });
+    if (!game) {
+      game = await Game.create({
+        name: item.name,
+        status: 1,
+        sort: 100 + item.serviceId,
+        image: '',
+        create_time: getTimestamp()
+      });
+    }
+    result.push({ ...item, gameId: Number(game.id) });
   }
-  return OFFLINE_SERVICES.map(item => ({ ...item, gameId: Number(game.id) }));
+  return result;
 };
 
 const searchCompanions = async (keyword, gameId, page, pageSize) => {
@@ -649,14 +897,14 @@ const searchCompanions = async (keyword, gameId, page, pageSize) => {
     include: [{
       model: User,
       as: 'user',
-      attributes: ['id', 'nickname', 'avatar', 'city', 'lv', 'fans_num', 'sex']
+      attributes: ['id', 'nickname', 'avatar', 'city', 'fans_num', 'sex']
     }],
     offset,
     limit,
     order: [['star', 'DESC'], ['order_num', 'DESC']]
   });
 
-  // C-9：allowSearch —— 关闭「允许被搜索」的陪玩师不返回；批量读取偏好避免 N+1
+  // C-9：allowSearch —— 关闭「允许被搜索」的搭子不返回；批量读取偏好避免 N+1
   const prefsMap = await getPrivacyPrefsForUsers(rows.map(profile => profile.user_id));
   const visibleRows = rows.filter(profile => prefsMap[profile.user_id]?.allowSearch !== false);
 
@@ -670,7 +918,6 @@ const searchCompanions = async (keyword, gameId, page, pageSize) => {
       nickname: user?.nickname || '',
       avatar: user?.avatar || '',
       city: user?.city || profile.city || '',
-      level: user?.lv || 1,
       fansCount: user?.fans_num || 0,
       // 与列表保持一致：前端性别筛选统一读 sex（0=未设置 1=男 2=女）
       sex: user?.sex || 0,
@@ -696,17 +943,19 @@ const searchCompanions = async (keyword, gameId, page, pageSize) => {
 };
 
 const getCompanionDetail = async (companionId) => {
+  // 一个用户可能同时有线上/线下两条档案：取最新更新的一条展示
   const profile = await CompanionProfile.findOne({
     where: { user_id: companionId, status: 2 },
+    order: [['update_time', 'DESC'], ['id', 'DESC']],
     include: [{
       model: User,
       as: 'user',
-      attributes: ['id', 'nickname', 'avatar', 'city', 'lv', 'fans_num', 'sex', 'dec']
+      attributes: ['id', 'nickname', 'avatar', 'city', 'fans_num', 'sex', 'dec']
     }]
   });
 
   if (!profile) {
-    throw new Error('陪玩师不存在');
+    throw new Error('搭子不存在');
   }
 
   const user = profile.user || await User.findByPk(profile.user_id);
@@ -715,7 +964,6 @@ const getCompanionDetail = async (companionId) => {
     nickname: user?.nickname || '',
     avatar: user?.avatar || '',
     city: user?.city || profile.city || '',
-    level: user?.lv || 1,
     fansCount: user?.fans_num || 0,
     signature: user?.dec || '',
     // gender 为历史字段名保持不动，新增 sex 供列表/筛选统一消费
@@ -762,13 +1010,13 @@ const evaluateOrder = async (userId, orderId, rating, comment) => {
 
   const companionUserId = order.target_user_id || order.companion_id;
 
-  // 评价：写订单并回写陪玩师滚动平均分与评价数，事务内完成避免半更新
+  // 评价：写订单并回写搭子滚动平均分与评价数，事务内完成避免半更新
   const transaction = await User.sequelize.transaction();
   try {
     const lock = transaction.LOCK ? transaction.LOCK.UPDATE : undefined;
 
     // 审计 H-7：锁住订单行后重读，两个并发评价只有一个能落库；
-    // 否则同一单会被计两次，陪玩师的滚动平均分与评价数一并虚增。
+    // 否则同一单会被计两次，搭子的滚动平均分与评价数一并虚增。
     const freshOrder = await GameOrder.findByPk(orderId, { transaction, lock });
     if (!freshOrder || freshOrder.status !== 3 || freshOrder.user_id !== userId) {
       throw new Error('订单尚未完成');
@@ -890,7 +1138,7 @@ const getStatistics = async (userId) => {
   };
 };
 
-// 我的服务（陪玩师端）：CompanionProfile 每用户一行，携带游戏名与接单状态
+// 我的服务（搭子端）：CompanionProfile 每用户一行，携带游戏名与接单状态
 const getMyServices = async (userId) => {
   const profiles = await CompanionProfile.findAll({
     where: { user_id: userId },
@@ -918,8 +1166,9 @@ const getMyServices = async (userId) => {
       zone: profile.zone || '',
       position: profile.position || '',
       playType: profile.play_type || '',
-      // status: 1=审核中 2=接单中 3=已暂停
+      // status: 0=不通过 1=审核中 2=接单中 3=已暂停
       status: profile.status,
+      rejectReason: profile.reject_reason || '',
       orderCount: profile.order_num || 0,
       incomeTotal: Number(profile.income_total) || 0,
       rating: Number(profile.star) || 0,
@@ -948,21 +1197,105 @@ const toggleServiceStatus = async (userId, serviceId) => {
   return { serviceId: profile.id, status: next };
 };
 
+// 放弃被拒档案：仅 status=0（不通过）可删除，审核中/已上架的服务不允许从这里误删
+const abandonService = async (userId, serviceId) => {
+  const profile = await CompanionProfile.findByPk(serviceId);
+
+  if (!profile || profile.user_id !== userId) {
+    throw new Error('服务不存在');
+  }
+
+  if (profile.status !== 0) {
+    throw new Error('当前状态不可放弃');
+  }
+
+  await profile.destroy();
+  return { serviceId: profile.id };
+};
+
+// 待接单超时自动取消：直单 30 分钟、悬赏单 24 小时；取消时把已扣款全额退回用户
+const DIRECT_ORDER_PENDING_TTL = 30 * 60;
+const POOL_ORDER_PENDING_TTL = 24 * 60 * 60;
+
+const expirePendingOrders = async ({
+  now = getTimestamp(),
+  directTtl = DIRECT_ORDER_PENDING_TTL,
+  poolTtl = POOL_ORDER_PENDING_TTL
+} = {}) => {
+  const rows = await GameOrder.findAll({
+    where: {
+      status: 0,
+      [Op.or]: [
+        { target_user_id: { [Op.ne]: 0 }, create_time: { [Op.lt]: now - directTtl } },
+        { target_user_id: 0, create_time: { [Op.lt]: now - poolTtl } }
+      ]
+    }
+  });
+
+  let expired = 0;
+  for (const order of Array.isArray(rows) ? rows : []) {
+    const totalPrice = Number(order.total_price) || 0;
+    const transaction = await User.sequelize.transaction();
+    try {
+      const [claimed] = await GameOrder.update(
+        { status: 4, end_time: now },
+        { where: { id: order.id, status: 0 }, transaction }
+      );
+      if (!claimed) {
+        await transaction.rollback();
+        continue;
+      }
+      if (totalPrice > 0) {
+        await User.increment('money', {
+          by: totalPrice,
+          where: { id: order.user_id },
+          transaction
+        });
+      }
+      await transaction.commit();
+      expired++;
+    } catch (e) {
+      if (!transaction.finished) {
+        try { await transaction.rollback(); } catch (err) { /* 已回滚 */ }
+      }
+      continue;
+    }
+
+    try {
+      await notificationCenterService.create(
+        order.user_id,
+        'order',
+        '订单超时已取消',
+        `订单 ${order.order_no || order.id} 长时间无人接单，已取消并退回 ${totalPrice} 金币`,
+        { orderId: Number(order.id), refundAmount: totalPrice }
+      );
+    } catch (e) { /* 通知失败降级 */ }
+  }
+
+  return expired;
+};
+
 module.exports = {
   getCategories,
   getOfflineServices,
   getCompanions,
+  getHotRecommendCompanions,
+  getHomeRecommendCompanions,
+  HOME_RECOMMEND_KEY,
   searchCompanions,
-  createOrder,
   getPool,
   grabOrder,
+  acceptOrder,
+  rejectOrder,
   startOrder,
   completeOrder,
   cancelOrder,
+  expirePendingOrders,
   getOrders,
   applyAsCompanion,
   getApplyStatus,
   getMyServices,
+  abandonService,
   toggleServiceStatus,
   getCompanionDetail,
   evaluateOrder,

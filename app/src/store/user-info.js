@@ -7,6 +7,7 @@ import socketService from '../services/socketService'
 import { socketUrl as configSocketUrl } from '../common/config'
 import noticeService from '../services/noticeService'
 import { useChatStore } from './chat'
+import { isVipActive } from '../utils/vipStatus'
 
 // 数字规范化：对象/NaN/null/undefined 一律兜底为 0，字符串数字转为数字
 const toNumber = (value) => {
@@ -28,16 +29,13 @@ export const useUserStore = defineStore('user', {
 
   getters: {
     isLogin: (state) => !!state.token,
-    isVip: (state) => state.profile?.vip === 1,
+    isVip: (state) => isVipActive(state.profile),
     isHomeSearchOpen: (state) => state.configInfo?.isHomeSearchOpen === 1,
     userId: (state) => state.profile?.userId || 0,
     nickName: (state) => state.profile?.nickName || '',
     avatar: (state) => state.profile?.avatar || DEFAULT_AVATAR,
-    level: (state) => state.profile?.level || 0,
     vip: (state) => state.profile?.vip || 0,
-    vipLevel: (state) => state.profile?.vipLevel || 0,
     balance: (state) => toNumber(state.profile?.balance),
-    score: (state) => toNumber(state.profile?.score),
     fansCount: (state) => state.profile?.fansCount || 0,
     followCount: (state) => state.profile?.followCount || 0,
     likeCount: (state) => state.profile?.likeCount || 0,
@@ -77,17 +75,15 @@ export const useUserStore = defineStore('user', {
         userId: userInfo.userId || 0,
         nickName: userInfo.nickName || userInfo.nickname || '',
         avatar: userInfo.avatar || '',
-        level: userInfo.level || userInfo.lv || 0,
         vip: userInfo.vip || 0,
-        vipLevel: userInfo.vipLevel || userInfo.vip_lv || 0,
+        vipExpireTime: toNumber(userInfo.vipExpireTime ?? userInfo.vip_expire_time),
         balance: toNumber(userInfo.balance ?? userInfo.money),
-        score: toNumber(userInfo.score),
         fansCount: userInfo.fansCount || userInfo.fans_num || 0,
         followCount: userInfo.followCount || userInfo.follow_num || 0,
         likeCount: userInfo.likeCount || userInfo.like_num || 0,
         gender: userInfo.gender || (userInfo.sex === 1 ? 'male' : userInfo.sex === 2 ? 'female' : 'unknown'),
         region: userInfo.region || userInfo.city || '',
-        signature: userInfo.signature || userInfo.dec || '',
+        signature: userInfo.signature || userInfo.description || userInfo.dec || '',
         phone: userInfo.phone || userInfo.mobile || ''
       }
     },
@@ -206,10 +202,10 @@ export const useUserStore = defineStore('user', {
       }
     },
 
-    async register(phone, password, code) {
+    async register(phone, password, code, inviteCode) {
       try {
         this.loading = true
-        const result = await authService.register(phone, password, code)
+        const result = await authService.register(phone, password, code, inviteCode)
         
         // 后端注册返回 { userId, accessToken, refreshToken, nickname }，与登录同构；
         // 此前按 { token, userInfo } 解构，导致注册成功后并未真正登录。
@@ -318,13 +314,6 @@ export const useUserStore = defineStore('user', {
       this.profile.balance = toNumber(balance)
     },
 
-    setScore(score) {
-      if (!this.profile) {
-        this.profile = {}
-      }
-      this.profile.score = toNumber(score)
-    },
-
     setConfigInfo(info) {
       this.configInfo = info
     },
@@ -361,10 +350,9 @@ export const useUserStore = defineStore('user', {
       const rawToken = storage.getItem(STORAGE_KEYS.TOKEN)
       if (rawToken && rawToken !== 'undefined' && rawToken !== 'null') {
         this.token = rawToken
-        // 自愈：持久化恢复的 profile.balance/score 可能是历史遗留的对象/脏类型，强制修正为数字
+        // 自愈：持久化恢复的 profile.balance 可能是历史遗留的对象/脏类型，强制修正为数字
         if (this.profile) {
           if (!Number.isFinite(Number(this.profile.balance))) this.profile.balance = 0
-          if (!Number.isFinite(Number(this.profile.score))) this.profile.score = 0
         }
       } else {
         this.token = ''

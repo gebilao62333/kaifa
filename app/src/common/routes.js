@@ -77,7 +77,7 @@ export const ROUTES = [
     "name": "CompanionList",
     "view": "CompanionList",
     "page": "/pages/CompanionList",
-    "title": "陪玩列表",
+    "title": "搭子列表",
     "requiresAuth": true,
     "fullscreen": false
   },
@@ -397,24 +397,6 @@ export const ROUTES = [
     "fullscreen": true
   },
   {
-    "path": "/level-acceleration",
-    "name": "LevelAcceleration",
-    "view": "LevelAcceleration",
-    "page": "/pages/LevelAcceleration",
-    "title": "等级加速",
-    "requiresAuth": true,
-    "fullscreen": false
-  },
-  {
-    "path": "/identity-badge",
-    "name": "IdentityBadge",
-    "view": "IdentityBadge",
-    "page": "/pages/IdentityBadge",
-    "title": "身份标识",
-    "requiresAuth": true,
-    "fullscreen": false
-  },
-  {
     "path": "/avatar-frame",
     "name": "AvatarFrame",
     "view": "AvatarFrame",
@@ -478,11 +460,11 @@ export const ROUTES = [
     "fullscreen": false
   },
   {
-    "path": "/tag-manager",
-    "name": "TagManager",
-    "view": "TagManager",
-    "page": "/pages/TagManager",
-    "title": "标签管理",
+    "path": "/invite-reward",
+    "name": "InviteReward",
+    "view": "InviteReward",
+    "page": "/pages/InviteReward",
+    "title": "邀请有礼",
     "requiresAuth": true,
     "fullscreen": false
   }

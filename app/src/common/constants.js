@@ -21,13 +21,22 @@ export const STORAGE_KEYS = {
 }
 
 // 默认头像 SVG Data URI，防止空 src 导致浏览器加载当前页为图片
+// 人形图案在 100x100 画布内整体上移居中：头顶留白 12、底部留白 10（原图案下沿超出画布被裁掉）
 export const DEFAULT_AVATAR = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">' +
   '<rect fill="#e8e8e8" width="100" height="100" rx="12"/>' +
-  '<circle fill="#c0c0c0" cx="50" cy="38" r="18"/>' +
-  '<ellipse fill="#c0c0c0" cx="50" cy="80" rx="28" ry="22"/>' +
+  '<circle fill="#c0c0c0" cx="50" cy="30" r="18"/>' +
+  '<ellipse fill="#c0c0c0" cx="50" cy="68" rx="28" ry="22"/>' +
   '</svg>'
 )
+
+// 「交友口号」标签唯一真源：EditProfile 个人资料编辑页的可选池，
+// 交友页（ChatUsers）分类标签直接引用，新增/改名只需改这里
+export const SLOGAN_TAGS = ['真诚交友', '有趣的灵魂', '一起上分', '干饭搭子', '话痨上线', '慢热但靠谱', '周末去哪玩', '夜猫子出没', '随缘遇见']
+
+// 「兴趣爱好」「擅长游戏」默认候选：EditProfile 资料编辑页与发布动态话题池共用，避免两处写死不同步
+export const HOBBY_TAGS = ['游戏', '音乐', '电影', '美食', '旅行', '运动', '阅读', '摄影', '绘画']
+export const GAME_TAGS = ['王者荣耀', '和平精英', '英雄联盟', '绝地求生', '守望先锋', 'DOTA2', '我的世界', '原神']
 
 // 无需登录即可访问的路由名称列表（显式 meta.requiresAuth 的路由不受此表影响）
 export const PUBLIC_ROUTE_NAMES = ['Login', 'Home', 'Search', 'Square', 'PostDetail', 'Preferred', 'Mine', 'Friend', 'NotFound']

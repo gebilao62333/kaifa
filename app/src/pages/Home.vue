@@ -2,13 +2,13 @@
   <PageLayout>
     <template #nav>
       <view class="search-box" @click="goSearch">
-        <text class="search-icon">🔍</text>
+        <AppIcon name="search" :size="18" />
         <text class="search-text">搜索用户、帖子、游戏</text>
       </view>
       <button class="friend-btn" @click="goFriend">交友</button>
     </template>
 
-    <view class="content-container">
+    <view class="page-content">
       <HomeBanner :banners="bannerList" @banner-click="onBannerClick" />
       <HomeNotice />
       <HomeQuickNav @navigate="handleNavigate" />
@@ -21,6 +21,8 @@
         @user-click="goUserProfile"
         @retry="refreshHomeData"
       />
+      <!-- 独立板块：与热门推荐零耦合（自带数据请求），二次修改互不影响 -->
+      <HomeGuessLike />
     </view>
   </PageLayout>
 </template>
@@ -30,6 +32,7 @@ import { ref, onMounted } from 'vue'
 import { onHide, onPageScroll, onShow, onUnload } from '@dcloudio/uni-app'
 import { useRouter } from '@/common/route'
 import { useUserStore } from '../store/user-info'
+import { resolveMediaUrl } from '../utils/mediaUrl'
 import {
   readScrollTop,
   restoreScrollTop,
@@ -39,10 +42,12 @@ import {
   setTabStateOwner
 } from '../common/tabState'
 import PageLayout from '../components/PageLayout.vue'
+import AppIcon from '@/components/AppIcon.vue'
 import HomeBanner from '../components/HomeBanner.vue'
 import HomeNotice from '../components/HomeNotice.vue'
 import HomeQuickNav from '../components/HomeQuickNav.vue'
 import HomeRecommend from '../components/HomeRecommend.vue'
+import HomeGuessLike from '../components/HomeGuessLike.vue'
 import homeService from '../services/homeService'
 import { genCover } from '../utils/placeholder'
 
@@ -60,6 +65,8 @@ const loadingCompanions = ref(true)
 const loadError = ref(false)
 const currentPage = ref(1)
 const hasMore = ref(true)
+// 请求中标志：阻止 onMounted 首载与 onShow 静默刷新并发，避免后发请求 abort 前一个（net::ERR_ABORTED）
+const refreshing = ref(false)
 
 const userStore = useUserStore()
 const TAB_STATE_PATH = '/home'
@@ -117,12 +124,9 @@ const handleNavigate = (payload) => {
     return
   }
   const str = String(payload)
-  // 已带 query 字符串（如 'companion-list?type=online'）直接跳转
-  if (str.includes('?')) {
-    router.push(str)
-  } else {
-    router.push(`/${str}`)
-  }
+  // 快捷入口会传不带前导斜杠的路径（含 query，如 'companion-list?type=online'）：
+  // 统一补 '/'，避免 resolve 失败后 uni.navigateTo 把相对路径解析成 /pages/companion-list 而 404
+  router.push(str.startsWith('/') ? str : `/${str}`)
 }
 
 // 后端 banner.image 可能是裸文件名（如 banner1.png）、/uploads/xxx 或完整 URL。
@@ -131,8 +135,9 @@ const resolveBannerImage = (image) => {
   const src = String(image || '').trim()
   if (!src) return ''
   if (/^(https?:)?\/\//i.test(src) || /^(data|blob):/i.test(src)) return src
-  if (src.startsWith('/')) return src
-  return '/uploads/' + src
+  // App 端相对路径会解析成本地页面路径，统一补成绝对域名
+  if (src.startsWith('/')) return resolveMediaUrl(src)
+  return resolveMediaUrl('/uploads/' + src)
 }
 
 const loadBanners = async () => {
@@ -148,6 +153,9 @@ const loadBanners = async () => {
     console.error('加载Banner失败:', error)
   }
 }
+
+// 热门推荐首屏只展示 6 个，更多用户通过「更多」按钮按页追加
+const RECOMMEND_PAGE_SIZE = 6
 
 const loadRecommendCompanions = async (reset = false, silent = false) => {
   if (reset) {
@@ -170,7 +178,7 @@ const loadRecommendCompanions = async (reset = false, silent = false) => {
 
     const result = await homeService.getRecommendCompanions({
       page: currentPage.value,
-      pageSize: 10
+      pageSize: RECOMMEND_PAGE_SIZE
     })
 
     // 兼容后端成功码 200 / 0，避免仅判断 ===200 漏掉有效数据
@@ -185,7 +193,7 @@ const loadRecommendCompanions = async (reset = false, silent = false) => {
       // reset 时普通刷新已清空列表；静默刷新未清空，按替换而非追加
       recommendList.value = reset ? [...list] : [...recommendList.value, ...list]
       currentPage.value++
-      hasMore.value = list.length >= 10
+      hasMore.value = list.length >= RECOMMEND_PAGE_SIZE
     } else if (reset) {
       recommendList.value = []
       hasMore.value = false
@@ -217,7 +225,14 @@ const onBannerClick = (banner) => {
   }
 }
 
+// 返回首页时静默刷新（onShow），不重复首载、不闪骨架屏
+// 静默刷新会把分页重置回第 1 页，因此加节流：短时间内反复切 Tab 不重复请求、不打断已翻页的列表
+const SHOW_REFRESH_THROTTLE_MS = 30 * 1000
+let lastRefreshAt = 0
+
 const refreshHomeData = async (silent = false) => {
+  if (refreshing.value) return
+  refreshing.value = true
   try {
     await Promise.all([
       loadBanners(),
@@ -225,11 +240,14 @@ const refreshHomeData = async (silent = false) => {
     ])
   } catch (error) {
     console.error('刷新首页数据失败:', error)
+  } finally {
+    refreshing.value = false
+    lastRefreshAt = Date.now()
   }
 }
 
-// 返回首页时静默刷新（onShow），不重复首载、不闪骨架屏
 const refreshOnShow = () => {
+  if (Date.now() - lastRefreshAt < SHOW_REFRESH_THROTTLE_MS) return
   refreshHomeData(true)
 }
 
@@ -270,33 +288,38 @@ defineExpose({
 </script>
 
 <style scoped>
-.content-container {
-  background: #fff;
-  margin: 12px 0 0;
-  padding: 20px;
-  overflow: hidden;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
-}
+/* 内容壳口径（留白 / 模块间距）统一由 global.css 的 .page-content 提供 */
 
 .search-box {
   display: flex;
   align-items: center;
   flex: 1;
   min-width: 0;
-  background-color: rgba(255, 255, 255, 0.2);
-  border-radius: 50px;
-  padding: 12px 20px;
-  color: rgba(255, 255, 255, 0.8);
-  height: 40px;
+  gap: var(--space-xs);
+  /* 灰底圆角块：浅底填充比描边更轻，与卡片化首页风格一致 */
+  background-color: var(--surface-sunken, #f2f3f7);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 0 var(--space-md);
+  color: var(--text-muted);
+  /* 手机端热区 44px：搜索框本身是「点击进入搜索页」的入口 */
+  height: 44px;
+  cursor: pointer;
+  transition: border-color var(--duration-fast) var(--ease-standard);
 }
 
-.search-icon {
-  font-size: 18px;
+@media (hover: hover) {
+  .search-box:hover {
+    border-color: var(--border-strong);
+  }
+}
+
+.search-box:active {
+  opacity: 0.7;
 }
 
 .search-text {
-  margin-left: 10px;
-  font-size: 14px;
+  font-size: var(--font-base);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -305,51 +328,63 @@ defineExpose({
 
 .friend-btn {
   flex: none;
-  width: 60px;
-  height: 40px;
-  padding-left: 10px;
-  padding-right: 10px;
-  margin: 0;
-  background-color: rgba(255, 255, 255, 0.25);
-  border: 1px solid rgba(255, 255, 255, 0.4);
-  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2xs);
+  /* 手机端热区 44px，与搜索框同高 */
+  height: 44px;
+  padding: 0 var(--space-md);
+  /* 始终贴右：宽屏预览下搜索框有最大宽度，留白会让按钮停在中间 */
+  margin: 0 0 0 auto;
+  /* 与广场「发布」统一的主按钮：主色渐变胶囊 + 白字 */
+  background: var(--gradient-primary);
+  border: none;
+  border-radius: var(--radius-pill, 999px);
   color: #fff;
-  font-size: 15px;
+  font-size: var(--font-lg);
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: transform var(--duration-fast) var(--ease-standard),
+    opacity var(--duration-fast) var(--ease-standard);
   white-space: nowrap;
+  box-shadow: var(--shadow-primary-btn);
 }
 
 .friend-btn:active {
-  background-color: rgba(255, 255, 255, 0.4);
-  transform: scale(0.95);
+  transform: scale(0.97);
+}
+
+/* 移动端导航控件收紧：搜索框与「交友」按钮高度 30px */
+@media (max-width: 767px) {
+  .search-box {
+    height: 30px;
+  }
+
+  .friend-btn {
+    height: 30px;
+    font-size: 12px;
+    padding: 0 10px;
+    border-radius: 6px;
+  }
 }
 
 /* PC 端内容卡片与导航栏内元素的微调（居中由 PageLayout 统一处理） */
 @media (min-width: 768px) {
-  .content-container {
-    padding: 20px 24px;
-  }
-
   .search-box {
-    width: auto;
-    flex: 1;
     max-width: 420px;
-    padding: 8px 18px;
+    padding: 0 var(--space-sm);
     height: 36px;
   }
 
   .search-text {
-    font-size: 13px;
+    font-size: var(--font-sm);
   }
 
   .friend-btn {
-    margin-left: 16px;
-    margin-right: 0;
-    width: auto;
-    padding: 8px 16px;
+    padding: 0 var(--space-sm);
     height: 36px;
+    font-size: var(--font-base);
   }
 }
 

@@ -1,26 +1,32 @@
 <template>
   <PageLayout>
     <template #nav>
-      <text class="back-btn" @click="goBack">←</text>
-      <text class="nav-title">VIP会员</text>
+      <NavBar title="VIP会员" />
     </template>
-    
-    <view class="vip-card">
+
+    <view class="content">
+    <section class="vip-card">
       <view class="card-background">
-        <view class="vip-level">VIP {{ userVipLevel }}</view>
+        <view class="vip-level">{{ isVip ? 'VIP会员' : '普通用户' }}</view>
         <view class="expire-time">{{ expireTimeText }}</view>
       </view>
-    </view>
+    </section>
 
     <!-- P2-10：VIP 订单记录入口（消费 /api/vip/orders 与 /api/vip/order/status） -->
-    <view class="orders-entry" @click="openOrders">
-      <text class="orders-entry-icon">🧾</text>
-      <text class="orders-entry-text">我的 VIP 订单</text>
-      <text class="orders-entry-hint">查看开通记录与状态 ›</text>
-    </view>
+    <ListRow
+      class="orders-entry"
+      label="我的 VIP 订单"
+      icon="receipt"
+      arrow
+      clickable
+      @click="openOrders"
+    >
+      <template #value>
+        <text class="orders-entry-hint">查看开通记录与状态</text>
+      </template>
+    </ListRow>
 
-    <view class="packages">
-      <view class="section-title">套餐选择</view>
+    <SectionPanel title="套餐选择">
       <view class="package-list">
         <view 
           v-for="pkg in packages" 
@@ -29,7 +35,7 @@
           @click="selectPackage(pkg.id)"
         >
           <view class="pkg-top">
-            <view class="pkg-icon">{{ pkg.icon }}</view>
+            <view class="pkg-icon"><AppIcon :name="pkgIconName(pkg.icon)" :size="40" /></view>
             <view class="pkg-info">
               <view class="pkg-level">{{ pkg.name }}</view>
               <view class="pkg-desc">{{ pkg.desc }}</view>
@@ -56,21 +62,21 @@
             <view class="benefit-line" v-for="b in pkg.benefits" :key="b">{{ b }}</view>
           </view>
           <button class="pkg-buy-btn" :class="{ active: selectedPkgId === pkg.id }" @click.stop="buyPackage(pkg)">
-            {{ isLoading && selectedPkgId === pkg.id ? '处理中...' : '立即开通' }}
+            {{ isLoading && selectedPkgId === pkg.id ? '处理中…' : '立即开通' }}
           </button>
         </view>
       </view>
-    </view>
+    </SectionPanel>
 
-    <view class="privileges">
-      <view class="section-title">专属特权</view>
+    <SectionPanel title="专属特权">
       <view class="privilege-grid">
         <view class="privilege-item" v-for="p in privileges" :key="p.id" @click="goPrivilege(p)">
-          <text class="icon">{{ p.icon }}</text>
+          <AppIcon :name="p.icon" :size="32" :style="p.color ? { color: p.color } : null" />
           <text class="name">{{ p.name }}</text>
-          <text class="vip-level-badge" :class="'vip' + p.vipLevel">{{ p.vipLabel }}</text>
+          <text class="vip-badge">VIP 专属</text>
         </view>
       </view>
+    </SectionPanel>
     </view>
 
     <!-- P2-10：VIP 订单弹层；空态与加载失败都静默展示，不影响套餐/会员信息 -->
@@ -78,16 +84,21 @@
       <view class="orders-sheet">
         <view class="orders-header">
           <text class="orders-title">我的 VIP 订单</text>
-          <text class="orders-close" @click="showOrders = false">×</text>
+          <text class="orders-close" role="button" @click="showOrders = false">
+            <AppIcon name="x" :size="20" />
+          </text>
         </view>
-        <view class="orders-empty" v-if="orders.length === 0">
-          <text class="orders-empty-icon">🧾</text>
-          <text class="orders-empty-text">{{ ordersLoading ? '加载中...' : '暂无 VIP 订单' }}</text>
-        </view>
+        <StateBlock
+          v-if="orders.length === 0"
+          :state="ordersLoading ? 'loading' : 'empty'"
+          loading-text="加载中…"
+          empty-icon="receipt"
+          empty-text="暂无 VIP 订单"
+        />
         <view class="orders-list" v-else>
           <view class="order-item" v-for="order in orders" :key="order.orderNo">
             <view class="order-top">
-              <text class="order-package">{{ order.packageName || 'VIP会员' }}</text>
+              <text class="order-package">{{ order.packageName || 'VIP 会员' }}</text>
               <text class="order-status" :class="'status-' + order.status">{{ vipOrderStatusText(order.status) }}</text>
             </view>
             <view class="order-meta">
@@ -98,13 +109,15 @@
               <text class="order-amount">{{ order.amount }} 金币</text>
               <text class="order-duration" v-if="order.duration">{{ order.duration }} 天</text>
               <text class="order-refresh" v-if="order.status === 0" @click.stop="refreshOrderStatus(order)">
-                {{ refreshingOrderNo === order.orderNo ? '刷新中...' : '刷新状态' }}
+                {{ refreshingOrderNo === order.orderNo ? '刷新中…' : '刷新状态' }}
               </text>
             </view>
           </view>
-          <view class="orders-more" v-if="ordersHasMore" @click="loadOrders(true)">
-            {{ ordersLoading ? '加载中...' : '加载更多' }}
-          </view>
+          <LoadMoreRow
+            v-if="ordersHasMore || ordersLoading"
+            :state="ordersLoading ? 'loading' : 'more'"
+            @load-more="loadOrders(true)"
+          />
         </view>
       </view>
     </view>
@@ -119,11 +132,17 @@ import { useUserStore } from '../store/user-info'
 import { toast } from '../composables/useToast'
 import { getVipPackages, getUserVipInfo, createVipOrder, completeVipOrder, getVipOrders, getVipOrderStatus } from '../services/vipService'
 import PageLayout from '../components/PageLayout.vue'
+import NavBar from '../components/ui/NavBar.vue'
+import SectionPanel from '../components/ui/SectionPanel.vue'
+import ListRow from '../components/ui/ListRow.vue'
+import StateBlock from '../components/ui/StateBlock.vue'
+import LoadMoreRow from '../components/ui/LoadMoreRow.vue'
+import AppIcon from '@/components/AppIcon.vue'
 
 const router = useRouter()
 const userStore = useUserStore()
 
-const userVipLevel = ref(0)
+const isVip = ref(false)
 const vipExpireTime = ref(null)
 const selectedPkgId = ref(null)
 const selectedDurations = ref({})
@@ -140,18 +159,22 @@ const ordersPage = ref(1)
 const ordersTotal = ref(0)
 const refreshingOrderNo = ref('')
 
+// 用户体系二元化：特权不再有黄金/铂金/钻石分级，全部为 VIP 专属。
+// ⚠️ 这里的 name 是导航文案，需与后端 utils/vipBenefits.js 的权益真源保持一致；
+// icon/route 属于端侧展示信息，保留在前端。
 const privileges = ref([
-  { id: 1, name: '专属头像框', icon: '👑', route: '/avatar-frame', vipLevel: 1, vipLabel: '黄金' },
-  { id: 2, name: '身份标识', icon: '⭐', route: '/identity-badge', vipLevel: 1, vipLabel: '黄金' },
-  { id: 3, name: '隐身访问', icon: '👻', route: '/stealth-visit', vipLevel: 1, vipLabel: '黄金' },
-  { id: 4, name: '等级加速', icon: '🚀', route: '/level-acceleration', vipLevel: 2, vipLabel: '铂金' },
-  { id: 5, name: '优先匹配', icon: '⚡', route: '/priority-matching', vipLevel: 2, vipLabel: '铂金' },
-  { id: 6, name: '装扮商城', icon: '🎨', route: '/skin-shop', vipLevel: 2, vipLabel: '铂金' },
-  { id: 7, name: '专属客服', icon: '🎧', route: '/customer-service', vipLevel: 3, vipLabel: '钻石' },
+  { id: 1, name: '专属头像框', icon: 'crown', color: '#f59e0b', route: '/avatar-frame' },
+  { id: 3, name: '隐身访问', icon: 'ghost', route: '/stealth-visit' },
+  { id: 5, name: '优先匹配', icon: 'zap', route: '/priority-matching' },
+  { id: 6, name: '装扮商城', icon: 'palette', route: '/skin-shop' },
 ])
 
+// 后端下发的套餐 icon 可能是旧 emoji，统一翻译成 AppIcon 注册名
+const PKG_ICON_MAP = { '🥇': 'medal', '🥈': 'medal', '🥉': 'medal', '💎': 'gem', '👑': 'crown', '⭐': 'star-filled' }
+const pkgIconName = (icon) => PKG_ICON_MAP[icon] || icon || 'crown'
+
 const expireTimeText = computed(() => {
-  if (!vipExpireTime.value || vipExpireTime.value === 0) {
+  if (!isVip.value || !vipExpireTime.value || vipExpireTime.value === 0) {
     return '尚未开通VIP'
   }
   const date = new Date(vipExpireTime.value * 1000)
@@ -186,10 +209,6 @@ const buyPackage = (pkg) => {
   buyVip()
 }
 
-const goBack = () => {
-  router.back()
-}
-
 const goPrivilege = (p) => {
   if (p.route) {
     router.push(p.route)
@@ -216,67 +235,63 @@ const loadVipPackages = async () => {
   // 快照当前选择：本函数会被 onShow 反复调用，刷新不能重置用户选择
   const prevPkgId = selectedPkgId.value
   const prevDurations = { ...selectedDurations.value }
+  // 默认套餐与后端初始化数据一致（VIP月卡/季卡/年卡/永久）。
+  // 权益文案现已由后端 utils/vipBenefits.js 随套餐下发，此处仅为「后端未下发」时的兜底，
+  // 不要在 short-term 改动里往这个数组加新权益——改文案请改后端。
+  const defaultBenefits = ['专属头像框', '隐身访问', '优先匹配', '装扮商城']
   const defaultPackages = [
     {
       id: 1,
-      name: '黄金会员',
-      icon: '🥇',
-      desc: '入门VIP体验',
-      level: 1,
-      benefits: ['专属头像框', '身份标识', '隐身访问'],
-      durations: [
-        { label: '1个月', months: 1, price: '980', original: '1980' },
-        { label: '季度', months: 3, price: '2680', original: '4980' },
-        { label: '半年', months: 6, price: '4980', original: '8980' },
-        { label: '1年', months: 12, price: '8980', original: '15980' },
-      ]
+      name: 'VIP月卡',
+      icon: 'medal',
+      desc: '30天VIP体验',
+      benefits: defaultBenefits,
+      durations: [{ label: '30天', months: 1, price: '18', original: '30' }]
     },
     {
       id: 2,
-      name: '铂金会员',
-      icon: '💎',
-      desc: '热门精选 · 性价比最高',
-      level: 2,
-      benefits: ['含黄金全部权益', '等级加速1.5x', '优先匹配', '装扮商城折扣'],
-      durations: [
-        { label: '1个月', months: 1, price: '2680', original: '4980' },
-        { label: '季度', months: 3, price: '6980', original: '12980' },
-        { label: '半年', months: 6, price: '12980', original: '23980' },
-        { label: '1年', months: 12, price: '23980', original: '43980' },
-      ]
+      name: 'VIP季卡',
+      icon: 'gem',
+      desc: '90天 · 更划算',
+      benefits: defaultBenefits,
+      durations: [{ label: '90天', months: 1, price: '48', original: '90' }]
     },
     {
       id: 3,
-      name: '钻石会员',
-      icon: '👑',
-      desc: '尊享全部特权',
-      level: 3,
-      benefits: ['含铂金全部权益', '等级加速2.0x', '专属客服', '所有装扮免费'],
-      durations: [
-        { label: '1个月', months: 1, price: '6680', original: '12980' },
-        { label: '季度', months: 3, price: '16980', original: '32980' },
-        { label: '半年', months: 6, price: '31980', original: '59980' },
-        { label: '1年', months: 12, price: '59980', original: '119980' },
-      ]
+      name: 'VIP年卡',
+      icon: 'crown',
+      desc: '365天 · 热门精选',
+      hot: true,
+      benefits: defaultBenefits,
+      durations: [{ label: '365天', months: 1, price: '128', original: '360' }]
+    },
+    {
+      id: 4,
+      name: 'VIP永久',
+      icon: 'star-filled',
+      desc: '一次开通 · 长期有效',
+      benefits: defaultBenefits,
+      durations: [{ label: '3650天', months: 1, price: '298', original: null }]
     }
   ]
   try {
-    // 套餐的价格、时长、等级由后端（管理端维护）下发；icon/desc/benefits 为展示文案，
-    // 库表暂无对应列，缺失时按等级回退到内置文案。
-    const metaByLevel = {}
-    defaultPackages.forEach(p => { metaByLevel[p.level] = p })
+    // 价格/时长/description/benefits 均由后端下发（前者管理端维护，后者取自 utils/vipBenefits.js）；
+    // icon 为纯展示资源，库表无对应列，缺失时按套餐名回退到内置文案。
+    const metaByName = {}
+    defaultPackages.forEach(p => { metaByName[p.name] = p })
     // request() 返回完整响应 { code, data }，套餐数组在 data 中；此前虽然解了一层 list，
     // 但 data 仍是响应壳，list 恒为空并静默回退到下面的硬编码套餐。
     const res = await getVipPackages()
     const data = res && res.data !== undefined ? res.data : res
     const list = Array.isArray(data) ? data : (data && Array.isArray(data.list) ? data.list : [])
     packages.value = list.map(pkg => {
-      const meta = metaByLevel[pkg.level] || {}
+      const meta = metaByName[pkg.name] || {}
       return {
         ...pkg,
-        icon: pkg.icon || meta.icon || '👑',
-        desc: pkg.desc || meta.desc || `VIP${pkg.level} · ${pkg.duration}天`,
-        benefits: pkg.benefits || meta.benefits || [],
+        icon: pkg.icon || meta.icon || 'crown',
+        // description 来自管理端维护的 xn_vip_package.description，pkg.desc 兼容旧接口字段
+        desc: pkg.description || pkg.desc || meta.desc || `${pkg.duration}天VIP权益`,
+        benefits: pkg.benefits || meta.benefits || defaultBenefits,
         durations: (pkg.durations && pkg.durations.length)
           ? pkg.durations
           : [{ label: `${pkg.duration}天`, months: 1, price: String(pkg.price), original: pkg.original ? String(pkg.original) : null }]
@@ -285,31 +300,31 @@ const loadVipPackages = async () => {
     if (packages.value.length === 0) {
       packages.value = defaultPackages
     }
-    // 默认回退套餐沿用原来的「铂金(id=2)」选择，避免首次加载失败时行为变化
-    restoreSelection(prevPkgId, prevDurations, 2)
+    // 默认回退套餐沿用热门套餐优先，避免首次加载失败时行为变化
+    restoreSelection(prevPkgId, prevDurations, 3)
   } catch (error) {
     console.error('获取VIP套餐失败:', error)
     packages.value = defaultPackages
-    restoreSelection(prevPkgId, prevDurations, 2)
+    restoreSelection(prevPkgId, prevDurations, 3)
   }
 }
 
 const loadUserVipInfo = async () => {
   if (!userStore.isLogin) {
-    userVipLevel.value = 0
+    isVip.value = false
     vipExpireTime.value = null
     return
   }
-  
+
   try {
-    // request() 返回完整响应，会员信息在 data 中；此前取响应壳导致等级/到期时间恒 undefined。
+    // request() 返回完整响应，会员信息在 data 中；此前取响应壳导致身份/到期时间恒 undefined。
     const res = await getUserVipInfo()
     const data = (res && res.data) || res || {}
-    userVipLevel.value = data.vipLevel
+    isVip.value = !!data.isVip
     vipExpireTime.value = data.expireTime
   } catch (error) {
     console.error('获取VIP信息失败:', error)
-    userVipLevel.value = userStore.vipLevel || 2
+    isVip.value = userStore.isVip
     vipExpireTime.value = null
   }
 }
@@ -397,6 +412,9 @@ const buyVip = async () => {
   const months = selectedDurations.value[pkg?.id] || 1
   const dur = pkg?.durations.find(d => d.months === months)
   const price = Number(dur?.price || 0)
+  // 这里保留了余额预判：createVipOrder 会先落一条 status=0 的待支付单，
+  // 若交给服务端在 completeVipOrder 里因余额不足失败，每次尝试都会留一条垃圾订单。
+  // 前提是余额已在 onMounted/onShow 用服务端数据刷新过，否则旧快照会误挡。
   if (price > 0 && userStore.balance < price) {
     toast.error('金币不足，请先充值')
     router.push('/recharge')
@@ -419,7 +437,7 @@ const buyVip = async () => {
     // 服务端已完成扣币，刷新本地余额
     await userStore.fetchUserInfo()
 
-    toast.success(`开通成功！${order.packageName || (pkg ? pkg.name : '')}`)
+    toast.success(`开通成功，${order.packageName || (pkg ? pkg.name : '')}`)
     router.back()
   } catch (error) {
     console.error('开通VIP失败:', error)
@@ -434,10 +452,22 @@ const buyVip = async () => {
   }
 }
 
-// 从充值页返回时余额可能已补足，静默刷新套餐与当前 VIP 等级/到期时间
+// 余额是本地持久化快照，可能已过期（换设备登录、在别处充值）。进入/返回本页都先同步一次，
+// 否则 buyVip 的余额预判会用旧值挡住真实可支付的购买。
+const refreshBalance = async () => {
+  if (!userStore.fetchUserInfo) return
+  try {
+    await userStore.fetchUserInfo()
+  } catch (err) {
+    // 刷新失败沿用本地快照，不阻断购买流程
+  }
+}
+
+// 从充值页返回时余额可能已补足，静默刷新套餐、余额与当前 VIP 身份/到期时间
 const refreshOnShow = () => {
   loadVipPackages()
   loadUserVipInfo()
+  refreshBalance()
 }
 
 // 首次 onShow 由 onMounted 首载，后续 onShow（返回本页）才静默刷新
@@ -453,158 +483,122 @@ onShow(() => {
 onMounted(() => {
   loadVipPackages()
   loadUserVipInfo()
+  refreshBalance()
 })
 </script>
 
 <style scoped>
-.back-btn {
-  font-size: 24px;
-  cursor: pointer;
-  color: #fff;
-  line-height: 1;
+/* VIP 中心页返回按钮单独设为 30×30，不影响其他页面 */
+:deep(.back-btn) {
+  width: 30px !important;
+  height: 30px !important;
+  min-width: 30px !important;
+  min-height: 30px !important;
 }
 
-.nav-title {
-  flex: 1;
-  text-align: center;
-  font-size: 18px;
-  font-weight: 700;
-  color: #fff;
+.content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--page-gutter) 0;
 }
 
 .vip-card {
-  margin: 12px 0 0;
-  background: white;
-  border-radius: 0px;
+  background: var(--gradient-gold);
+  border-radius: var(--card-radius, 12px);
   overflow: hidden;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
-  position: relative;
-  z-index: 1;
 }
 
 .card-background {
-  background: linear-gradient(135deg, #ffd700, #ff8c00);
-  padding: 24px;
-  padding-top: 8px;
-  padding-bottom: 8px;
+  /* 固定 50px 高：纵向留白收到 8px，标题与到期时间两行居中 */
+  padding: 8px var(--space-lg);
   text-align: center;
-  color: #FFFFFF;
-  border-radius: 0px;
-  width: 650px;
-  max-width: 100%;
+  color: #fff;
+  width: 100%;
+  height: 50px;
   box-sizing: border-box;
-  height: 80px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
 }
 
 .vip-level {
-  font-size: 28px;
-  font-weight: bold;
-  margin-bottom: 8px;
+  font-size: 26px;
+  font-weight: 700;
+  margin-bottom: var(--space-2xs);
 }
 
 .expire-time {
-  font-size: 13px;
+  font-size: var(--font-sm);
   opacity: 0.9;
-}
-
-.section-title {
-  font-size: 16px;
-  font-weight: bold;
-  color: #333;
-  padding: 16px 20px 12px;
 }
 
 .privilege-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
-  padding: 20px;
-  background: white;
-  /* 负 margin 抵消外层 padding，水平铺满页面限制框 */
-  margin: 0;
-  border-radius: 0px;
-  gap: 16px 0;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+  gap: var(--space-md) 0;
 }
 
 .privilege-item {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
-}
-
-.privilege-item .icon {
-  font-size: 32px;
+  gap: var(--space-xs);
+  color: var(--color-warning);
+  cursor: pointer;
 }
 
 .privilege-item .name {
-  font-size: 12px;
-  color: #666;
+  font-size: var(--font-xs);
+  color: var(--text-secondary);
 }
 
-.vip-level-badge {
-  font-size: 10px;
+.vip-badge {
+  font-size: var(--font-xs);
   font-weight: 600;
-  padding: 2px 8px;
-  border-radius: 8px;
-  color: white;
+  padding: 2px var(--space-xs);
+  border-radius: var(--radius-sm);
   line-height: 1.5;
-}
-
-.vip-level-badge.vip1 {
-  background: linear-gradient(135deg, #ffd700, #ffaa00);
+  background: var(--gradient-gold);
   color: #7a5a00;
-}
-
-.vip-level-badge.vip2 {
-  background: linear-gradient(135deg, #c0c0c0, #a0a0c0);
-  color: #3a3a5a;
-}
-
-.vip-level-badge.vip3 {
-  background: linear-gradient(135deg, #00b4d8, #0077b6);
-  color: white;
-}
-
-.packages {
-  margin-bottom: 8px;
 }
 
 .package-list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 0 20px;
+  gap: var(--space-sm);
 }
 
 .package-item {
-  background: white;
-  border-radius: 0px;
-  padding: 20px;
+  background: var(--surface-sunken, #f7f8fa);
+  border-radius: var(--radius-md);
+  /* 四边内边距统一收到 8px */
+  padding: 8px;
   border: 2px solid transparent;
   cursor: pointer;
-  transition: all 0.3s ease;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
-  /* 负 margin 抵消 .package-list 的 20px padding，水平铺满页面限制框 */
-  margin: 0 -20px;
+  transition: border-color var(--duration-base) var(--ease-standard),
+    background-color var(--duration-base) var(--ease-standard),
+    box-shadow var(--duration-base) var(--ease-standard);
 }
 
 .package-item.active {
-  border-color: #ff8c00;
-  background: #fffaf0;
-  box-shadow: 0 4px 20px rgba(255, 140, 0, 0.15);
+  border-color: var(--color-gold);
+  background: rgba(255, 215, 0, 0.08);
 }
 
 .pkg-top {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 14px;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-sm);
 }
 
 .pkg-icon {
-  font-size: 40px;
-  flex-shrink: 0;
+  flex: none;
+  display: flex;
+  align-items: center;
+  color: var(--color-warning);
 }
 
 .pkg-info {
@@ -613,21 +607,21 @@ onMounted(() => {
 }
 
 .pkg-level {
-  font-size: 18px;
-  font-weight: bold;
-  color: #333;
+  font-size: var(--font-xl);
+  font-weight: 700;
+  color: var(--text-primary);
   margin-bottom: 2px;
 }
 
 .pkg-desc {
-  font-size: 13px;
-  color: #999;
+  font-size: var(--font-sm);
+  color: var(--text-muted);
   line-height: 1.4;
 }
 
 .pkg-price-block {
   text-align: right;
-  flex-shrink: 0;
+  flex: none;
 }
 
 .package-item .price {
@@ -638,122 +632,112 @@ onMounted(() => {
 }
 
 .price-value {
-  font-size: 26px;
-  font-weight: bold;
-  color: #ff6b6b;
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--color-price);
   line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
 
 .price-unit {
-  font-size: 12px;
-  color: #ff6b6b;
+  font-size: var(--font-xs);
+  color: var(--color-price);
 }
 
 .package-item .original {
-  font-size: 12px;
-  color: #ccc;
+  font-size: var(--font-xs);
+  color: var(--text-hint);
   margin-top: 2px;
 }
 
 .duration-selector {
   display: flex;
-  gap: 8px;
-  margin-bottom: 14px;
+  gap: var(--space-xs);
+  margin-bottom: var(--space-sm);
 }
 
 .duration-option {
   flex: 1;
-  font-size: 13px;
+  font-size: var(--font-sm);
   font-weight: 500;
+  /* 固定 30px 高：纵向留白收到 7px，配合 14px 行高与 1px 描边正好占满 */
+  height: 30px;
   padding: 7px 0;
-  border-radius: 8px;
-  background: #f5f5f5;
-  color: #888;
+  border-radius: var(--radius-sm);
+  background: var(--surface, #fff);
+  color: var(--text-secondary);
+  border: 1px solid var(--border);
   cursor: pointer;
   text-align: center;
-  transition: all 0.2s;
+  transition: background var(--duration-base) var(--ease-standard),
+    color var(--duration-base) var(--ease-standard);
 }
 
 .duration-option.active {
-  background: linear-gradient(135deg, #ffd700, #ff8c00);
-  color: white;
+  background: var(--gradient-gold);
+  color: #fff;
+  border-color: transparent;
   font-weight: 600;
-}
-
-.package-item.active .duration-option.active {
-  background: linear-gradient(135deg, #ff8c00, #ff6b00);
 }
 
 .pkg-benefits {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 14px;
+  gap: var(--space-xs);
+  margin-bottom: var(--space-sm);
 }
 
 .benefit-line {
-  font-size: 12px;
-  color: #666;
-  padding: 4px 12px;
-  background: #f9f9f9;
-  border-radius: 12px;
+  font-size: var(--font-xs);
+  color: var(--text-secondary);
+  padding: var(--space-2xs) var(--space-sm);
+  background: var(--surface, #fff);
+  border-radius: var(--radius-pill);
   line-height: 1.4;
 }
 
 .package-item.active .benefit-line {
-  background: rgba(255, 140, 0, 0.1);
+  background: rgba(255, 215, 0, 0.14);
   color: #8c5a00;
 }
 
 .pkg-buy-btn {
   width: 100%;
-  padding: 10px 0;
+  /* 开通按钮固定 30px 高 */
+  height: 30px;
   border: none;
-  border-radius: 22px;
-  font-size: 14px;
+  border-radius: var(--radius-pill);
+  /* 与 13px 档动作按钮同视觉（0.8 缩放后同为 10.4px） */
+  font-size: calc(var(--font-sm) * var(--ui-scale));
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.3s;
-  background: #f0f0f0;
-  color: #bbb;
+  touch-action: manipulation;
+  transition: background var(--duration-base) var(--ease-standard);
+  background: var(--surface-sunken, #f2f3f7);
+  color: var(--text-hint);
 }
 
+/* 只有选中的套餐按钮才是可点的主行动，未选中保持禁用灰底 */
 .pkg-buy-btn.active {
-  background: linear-gradient(135deg, #ff8c00, #ff6b00);
-  color: white;
+  background: var(--gradient-gold);
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(255, 140, 0, 0.24);
 }
 
-.pkg-buy-btn:not(.active):hover {
-  background: #e0e0e0;
+.pkg-buy-btn.active:active {
+  opacity: 0.7;
 }
 
-/* P2-10：VIP 订单入口与弹层 */
-.orders-entry {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 2px;
-  padding: 14px 20px;
-  background: #fff;
-  cursor: pointer;
-  border-bottom: 1px solid #f5f5f5;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
-}
-
-.orders-entry-icon {
-  font-size: 22px;
-}
-
-.orders-entry-text {
-  flex: 1;
-  font-size: 15px;
-  font-weight: 600;
-  color: #333;
+/* 我的 VIP 订单行固定 50px 高：纵向留白收到 7px，避免两行文字溢出 */
+.list-row.orders-entry {
+  height: 50px;
+  padding-top: 7px;
+  padding-bottom: 7px;
 }
 
 .orders-entry-hint {
-  font-size: 12px;
-  color: #999;
+  font-size: var(--font-xs);
+  color: var(--text-muted);
 }
 
 .orders-mask {
@@ -763,22 +747,24 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 200;
+  z-index: var(--z-overlay, 1000);
+  padding: var(--space-lg);
 }
 
 .orders-sheet {
-  width: min(90vw, 420px);
+  width: 100%;
+  max-width: 420px;
   max-height: 80vh;
   overflow-y: auto;
-  background: #fff;
-  border-radius: 16px;
-  padding: 20px;
+  background: var(--surface-elevated, #fff);
+  border-radius: var(--radius-lg);
+  padding: var(--space-lg);
   animation: modal-pop 0.25s ease;
   -webkit-overflow-scrolling: touch;
 }
 
 @keyframes modal-pop {
-  from { opacity: 0; transform: scale(0.9); }
+  from { opacity: 0; transform: scale(0.96); }
   to { opacity: 1; transform: scale(1); }
 }
 
@@ -786,126 +772,117 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 16px;
+  margin-bottom: var(--space-md);
 }
 
 .orders-title {
-  font-size: 17px;
-  font-weight: bold;
-  color: #333;
+  font-size: var(--font-lg);
+  font-weight: 700;
+  color: var(--text-primary);
 }
 
 .orders-close {
-  font-size: 26px;
-  line-height: 1;
-  color: #999;
-  cursor: pointer;
-}
-
-.orders-empty {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 8px;
-  padding: 40px 0;
-}
-
-.orders-empty-icon {
-  font-size: 40px;
-}
-
-.orders-empty-text {
-  font-size: 13px;
-  color: #999;
+  color: var(--text-muted);
+  cursor: pointer;
 }
 
 .orders-list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-sm);
 }
 
 .order-item {
-  padding: 14px;
-  background: #fafafa;
-  border-radius: 12px;
+  padding: var(--space-sm) var(--space-md);
+  background: var(--surface-sunken, #f7f8fa);
+  border-radius: var(--radius-md);
 }
 
 .order-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 8px;
+  gap: var(--space-xs);
+  margin-bottom: var(--space-xs);
 }
 
 .order-package {
-  font-size: 15px;
+  font-size: var(--font-lg);
   font-weight: 600;
-  color: #333;
+  color: var(--text-primary);
 }
 
 .order-status {
-  font-size: 12px;
+  flex: none;
+  font-size: var(--font-xs);
   font-weight: 600;
-  padding: 2px 8px;
-  border-radius: 10px;
-  background: #f0f0f0;
-  color: #999;
+  padding: 2px var(--space-xs);
+  border-radius: var(--radius-pill);
+  background: var(--surface-sunken, #f2f3f7);
+  color: var(--text-muted);
 }
 
 .order-status.status-0 {
-  background: #fff4e5;
-  color: #ff8c00;
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
 }
 
 .order-status.status-1 {
-  background: #e8f8ef;
-  color: #10b981;
+  background: var(--color-success-soft);
+  color: var(--color-success);
 }
 
 .order-status.status-2 {
-  background: #f2f2f2;
-  color: #999;
+  background: var(--surface-sunken, #f2f3f7);
+  color: var(--text-muted);
 }
 
 .order-meta {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  margin-bottom: 8px;
-  font-size: 12px;
-  color: #999;
+  gap: var(--space-2xs);
+  margin-bottom: var(--space-xs);
+  font-size: var(--font-xs);
+  color: var(--text-muted);
+  word-break: break-all;
 }
 
 .order-bottom {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-xs);
 }
 
 .order-amount {
-  font-size: 14px;
+  font-size: var(--font-base);
   font-weight: 600;
-  color: #ff6b6b;
+  color: var(--color-price);
 }
 
 .order-duration {
-  font-size: 12px;
-  color: #999;
+  font-size: var(--font-xs);
+  color: var(--text-muted);
 }
 
 .order-refresh {
   margin-left: auto;
-  font-size: 12px;
+  font-size: var(--font-xs);
   color: var(--color-primary);
   cursor: pointer;
 }
+/* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+@media (min-width: 768px) {
+  .content {
+    padding: var(--space-sm) 0 0;
+  }
+}
 
-.orders-more {
-  padding: 12px 0 4px;
-  text-align: center;
-  font-size: 13px;
-  color: var(--color-primary);
-  cursor: pointer;
+/* 320 窄屏：右侧说明文字会把「我的 VIP 订单」挤成省略号，窄屏隐藏说明保留完整标题 */
+@media (max-width: 359px) {
+  .orders-entry-hint {
+    display: none;
+  }
 }
 </style>

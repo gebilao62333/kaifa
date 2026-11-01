@@ -113,7 +113,9 @@ describe('Service - payService 支付入账幂等与归属（H-2）', () => {
   // 审计 H-2 归属：/order-status 只按 (order_no, user_id) 查，查不到就报「订单不存在」，
   // 不给「存在但不属于你」这种可枚举的差异化信息。
   it('getOrderStatus 用他人订单号查不到，且不区分“不存在”和“不属于你”', async () => {
-    OrderChong.findOne.mockResolvedValue(makeOrder());
+    OrderChong.findOne.mockImplementation(async ({ where }) =>
+      where.user_id === 1001 ? makeOrder() : null
+    );
     const err = await bizCode(getOrderStatus, [2002, 'DKTEST0001']);
     expect(err).toBe(PAY_ERRORS.NOT_FOUND);
     expect(OrderChong.findOne).toHaveBeenLastCalledWith({

@@ -9,12 +9,12 @@
         @click="handleSelect(item)"
       >
         <view class="offline-icon-wrap" :style="{ background: item.bgColor }">
-          <text class="offline-icon">{{ item.icon }}</text>
+          <AppIcon :name="item.icon" :size="28" class="offline-icon" style="color:#fff" />
         </view>
         <view class="offline-info">
           <text class="offline-name">{{ item.name }}</text>
         </view>
-        <view v-if="selectedIds.includes(item.id)" class="selected-check">✓</view>
+        <view v-if="selectedIds.includes(item.id)" class="selected-check"><AppIcon name="check" :size="14" /></view>
       </view>
     </view>
     <view class="selection-hint" v-if="selectedIds.length > 0">
@@ -25,6 +25,7 @@
 
 <script setup>
 import { ref, watch, onMounted } from 'vue'
+import AppIcon from '@/components/AppIcon.vue'
 import gamesService from '../services/gamesService'
 
 const emit = defineEmits(['update:modelValue', 'change'])
@@ -81,27 +82,31 @@ const handleSelect = (item) => {
 <style scoped>
 .offline-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 12px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
   margin-bottom: 16px;
 }
 
 .offline-card {
-  background: white;
-  border-radius: 0px;
-  padding: 16px;
+  background: var(--card-bg, #fff);
+  border-radius: 12px;
+  padding: 12px 6px;
   cursor: pointer;
   transition: all 0.3s;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
   position: relative;
-  border: 2px solid transparent;
-  width: 140px;
-  height: 140px;
+  border: 2px solid var(--border);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
 }
 
 .offline-card:hover {
   transform: translateY(-4px);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  border-color: var(--border-strong);
 }
 
 .offline-card-active {
@@ -110,44 +115,34 @@ const handleSelect = (item) => {
 }
 
 .offline-icon-wrap {
-  width: 56px;
-  height: 56px;
+  width: 48px;
+  height: 48px;
   border-radius: 14px;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-top: 10px;
-  margin-bottom: 10px;
-  padding-left: 25px;
-  padding-right: 25px;
-  padding-top: 0;
-  padding-bottom: 0;
-  margin-left: 25px;
-  margin-right: 25px;
+  flex-shrink: 0;
 }
 
 .offline-icon {
-  font-size: 28px;
-  height: 40px;
-  width: 40px;
-  margin-left: 20px;
-  margin-right: 20px;
+  width: 26px;
+  height: 26px;
 }
 
 .offline-info {
-  margin-bottom: 8px;
+  width: 100%;
+  min-width: 0;
 }
 
 .offline-name {
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 600;
-  color: #333;
+  color: var(--text-primary);
   display: block;
   text-align: center;
-  padding-top: 0;
-  padding-bottom: 0;
-  margin-top: 0;
-  margin-bottom: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .selected-check {
@@ -162,8 +157,6 @@ const handleSelect = (item) => {
   align-items: center;
   justify-content: center;
   color: white;
-  font-size: 14px;
-  font-weight: bold;
 }
 
 .selection-hint {
@@ -171,7 +164,7 @@ const handleSelect = (item) => {
   font-size: 13px;
   color: var(--color-primary);
   padding: 12px;
-  background: rgba(102, 126, 234, 0.1);
+  background: var(--bg-primary-soft);
   border-radius: 12px;
   margin-bottom: 16px;
 }

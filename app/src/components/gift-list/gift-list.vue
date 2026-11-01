@@ -2,8 +2,8 @@
   <view class="gift-list-overlay" v-if="visible" @click.self="close">
     <view class="gift-list-panel">
       <view class="panel-header">
-        <text class="panel-title">🎁 发送礼物</text>
-        <text class="panel-close" @click="close">✕</text>
+        <text class="panel-title"><AppIcon name="gift" :size="20" /> 发送礼物</text>
+        <text class="panel-close" @click="close"><AppIcon name="x" :size="20" /></text>
       </view>
 
       <view class="gift-tabs">
@@ -25,14 +25,14 @@
           @click="selectGift(gift)"
         >
           <view class="gift-icon">
-            <image v-if="gift.icon" mode="aspectFit" class="gift-img" :src="gift.icon" />
+            <SafeImage v-if="gift.icon" mode="aspectFit" class="gift-img" :src="gift.icon" :fallback="gift.name || '礼物'" />
             <text v-else>🎁</text>
             <text class="gift-badge" v-if="gift.giftType === 1">豪华</text>
             <text class="gift-badge vip-badge" v-else-if="gift.isVip">VIP</text>
           </view>
           <view class="gift-name">{{ gift.name }}</view>
           <view class="gift-price">
-            <text class="coin-icon">🪙</text>
+            <AppIcon class="coin-icon" name="coins" :size="12" />
             <text class="price-value">{{ gift.price }}</text>
           </view>
         </view>
@@ -40,7 +40,7 @@
 
       <view class="panel-footer">
         <view class="balance-info">
-          <text class="balance-label">我的金币</text>
+          <text class="balance-label">金币余额</text>
           <text class="balance-value">{{ userBalance }}</text>
         </view>
         <view class="gift-count" v-if="selectedGift">
@@ -81,6 +81,8 @@
 import { ref, computed, watch, onMounted } from 'vue'
 import giftService from '../../services/giftService'
 import { toast } from '../../composables/useToast'
+import AppIcon from '@/components/AppIcon.vue'
+import SafeImage from '@/components/SafeImage.vue'
 
 const props = defineProps({
   visible: {
@@ -244,6 +246,8 @@ const sendGift = () => {
   max-height: 70vh;
   overflow: hidden;
   position: relative;
+  display: flex;
+  flex-direction: column;
 }
 
 .panel-header {
@@ -252,18 +256,29 @@ const sendGift = () => {
   justify-content: space-between;
   padding: 20px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  flex: 0 0 auto;
 }
 
 .panel-title {
   font-size: 18px;
   font-weight: bold;
   color: white;
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .panel-close {
-  font-size: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* 关闭按钮热区 44×44 */
+  width: 44px;
+  height: 44px;
+  margin: -10px -10px -10px 0;
   color: rgba(255, 255, 255, 0.6);
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 .panel-close:hover {
@@ -274,16 +289,22 @@ const sendGift = () => {
   display: flex;
   padding: 16px 20px;
   gap: 16px;
+  flex: 0 0 auto;
 }
 
 .tab-item {
   flex: 1;
-  text-align: center;
-  padding: 10px 0;
-  font-size: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* 等分胶囊 Tab：宽度由 flex 撑满，只缩高度与字号到 80% */
+  min-height: calc(44px * var(--ui-scale));
+  padding: 0 0;
+  font-size: calc(14px * var(--ui-scale));
   color: rgba(255, 255, 255, 0.6);
-  border-radius: 20px;
+  border-radius: 22px;
   cursor: pointer;
+  touch-action: manipulation;
   transition: all 0.3s;
 }
 
@@ -294,11 +315,14 @@ const sendGift = () => {
 
 .gift-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  /* minmax(0,1fr)：礼物名/价格的 min-content 不能把 4 列撑出面板宽度 */
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 16px;
   padding: 16px 20px;
-  max-height: 40vh;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .gift-item {
@@ -354,7 +378,7 @@ const sendGift = () => {
   position: absolute;
   top: -8px;
   right: -14px;
-  font-size: 9px;
+  font-size: 12px;
   color: #fff;
   background: linear-gradient(135deg, #ffd700, #ff9d00);
   padding: 1px 5px;
@@ -381,7 +405,9 @@ const sendGift = () => {
 }
 
 .coin-icon {
-  font-size: 12px;
+  display: flex;
+  align-items: center;
+  color: #ffd700;
 }
 
 .price-value {
@@ -393,19 +419,22 @@ const sendGift = () => {
 .panel-footer {
   display: flex;
   align-items: center;
+  gap: 12px;
   padding: 16px 20px;
   background: rgba(0, 0, 0, 0.3);
   border-top: 1px solid rgba(255, 255, 255, 0.1);
   padding-bottom: calc(16px + env(safe-area-inset-bottom));
+  flex: 0 0 auto;
 }
 
 .balance-info {
   display: flex;
   flex-direction: column;
+  flex: none;
 }
 
 .balance-label {
-  font-size: 11px;
+  font-size: 12px;
   color: rgba(255, 255, 255, 0.6);
 }
 
@@ -436,7 +465,9 @@ const sendGift = () => {
 }
 
 .count-btn {
-  width: 32px;
+  position: relative;
+  /* 数量加减热区 44×44（视觉按键仍为 44 宽 × 32 高 + 上下透明扩展） */
+  width: 44px;
   height: 32px;
   display: flex;
   align-items: center;
@@ -444,6 +475,17 @@ const sendGift = () => {
   font-size: 18px;
   color: white;
   cursor: pointer;
+  touch-action: manipulation;
+}
+
+/* 视觉保持 32px，热区扩到 44px，不额外撑宽底部操作栏 */
+.count-btn::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -6px;
+  bottom: -6px;
 }
 
 .count-btn:hover {
@@ -465,8 +507,9 @@ const sendGift = () => {
   border: none;
   padding: 12px 32px;
   border-radius: 24px;
-  font-size: 15px;
+  font-size: var(--font-base);
   font-weight: bold;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -540,6 +583,47 @@ const sendGift = () => {
   }
   50% {
     transform: translateY(-10px);
+  }
+}
+
+/* 320 窄屏：收紧宫格间距与图标尺寸，保证第 4 列完整可见。
+   放在文件末尾，确保覆盖上方同优先级的 .gift-item/.gift-icon 基础尺寸 */
+@media (max-width: 359px) {
+  .gift-grid {
+    gap: 10px;
+    padding: 14px 12px;
+  }
+
+  .gift-item {
+    padding: 10px 4px;
+  }
+
+  .gift-icon,
+  .gift-img {
+    width: 40px;
+    height: 40px;
+  }
+}
+
+/* 手机端：选中礼物后「余额 + 数量控件 + 发送按钮」单行放不下，
+   发送按钮换到第二行并铺满，避免文案被压成两行或横向溢出 */
+@media (max-width: 767px) {
+  .panel-footer {
+    flex-wrap: wrap;
+    row-gap: 10px;
+  }
+
+  .balance-info {
+    flex: 1 1 auto;
+  }
+
+  .gift-count {
+    margin-left: auto;
+  }
+
+  .send-btn {
+    flex: 1 0 100%;
+    margin-left: 0;
   }
 }
 </style>

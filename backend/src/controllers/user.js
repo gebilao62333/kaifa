@@ -1,9 +1,10 @@
-const { authService, smsService, levelService, skinService } = require('../services');
+const { authService, smsService, skinService } = require('../services');
 const { User, Post, PostLike, UserFollow, UserVisit, UserPref } = require('../models');
 const { Op } = require('sequelize');
 const response = require('../utils/response');
 const logger = require('../utils/logger');
-const { isLevelGateError, handleLevelGate } = require('../utils/levelGate');
+const { isVipGateError, handleVipGate } = require('../utils/vipGate');
+const { requireVip } = require('../utils/vipStatus');
 const pii = require('../utils/pii');
 const { buildMobileWhere } = require('../utils/mobile');
 // C-9：allowVisit
@@ -15,6 +16,10 @@ const blockService = require('../services/blockService');
 // P1-8：换绑手机号单独成服务（避免与 authService 的登录/注册改动互相冲突），
 // 与上面 tokenRevocation / blockService 一样直接 require 具体服务文件。
 const mobileChangeService = require('../services/mobileChangeService');
+// 第三方登录开关：管理后台「系统设置」关闭后，接口层同步拒绝（不能只靠前端隐藏按钮）
+const settingsService = require('../services/settingsService');
+// 邀请有礼：时效邀请码（Redis 存储，24h 过期，支持手动刷新）
+const inviteService = require('../services/inviteService');
 
 // 审计低危项：账号枚举。此前「用户不存在 / 密码错误 / 该用户未设置密码」分别返回
 // 不同文案并定位到不同字段，登录接口因此成了一个「手机号是否已注册」的枚举 oracle
@@ -38,16 +43,20 @@ const login = async (req, res) => {
     if (LOGIN_CREDENTIAL_ERRORS.has(error.message)) {
       return response.unprocessableEntity(res, '手机号或密码错误');
     }
+    // BUG-01：管理员禁用后登录入口同步拦截，不再下发令牌
+    if (error.message === '账号已被禁用') {
+      return response.unprocessableEntity(res, '账号已被禁用');
+    }
     response.error(res, '登录失败');
   }
 };
 
 const register = async (req, res) => {
   try {
-    const { phone, password, code } = req.body;
+    const { phone, password, code, inviteCode } = req.body;
 
-    if (!phone || !password || !code) {
-      return response.badRequest(res, '手机号、密码和验证码不能为空');
+    if (!phone || !password || !code || !inviteCode) {
+      return response.badRequest(res, '手机号、密码、验证码和邀请码不能为空');
     }
 
     if (!/^1[3-9]\d{9}$/.test(phone)) {
@@ -58,7 +67,12 @@ const register = async (req, res) => {
       return response.badRequest(res, '密码长度6-16位');
     }
 
-    const result = await authService.register(phone, password, `用户${phone.slice(-4)}`, code);
+    if (!/^[A-Za-z0-9]{8}$/.test(String(inviteCode).trim())) {
+      return response.badRequest(res, '邀请码格式不正确（8位字母数字）');
+    }
+
+    // 仅允许邀请码注册：inviteCode 由 authService 向 Redis 反向索引校验，无效即拒绝
+    const result = await authService.register(phone, password, `用户${phone.slice(-4)}`, code, 'app', inviteCode);
     response.created(res, result, '注册成功');
   } catch (error) {
     logger.error('注册错误:', error);
@@ -219,20 +233,32 @@ const getUserInfo = async (req, res) => {
     response.success(res, userInfo);
   } catch (error) {
     logger.error('获取用户信息错误:', error);
+    if (String(error.message).includes('用户不存在')) {
+      return response.notFound(res, error.message);
+    }
     response.error(res, error.message);
   }
 };
 
+// BUG-03 / SEC-06：昵称超长会触发 MySQL「Data too long for column 'nickname'」并回 500 + 内部列名。
+// 入口按产品上限（前端 20 字、后端放宽到 30）先行校验，返回 400 而不是把数据库错误暴露出去。
+const NICKNAME_MAX_LENGTH = 30;
+
 const updateUserInfo = async (req, res) => {
   try {
-    // Lv.5 解锁个性签名：清空签名不受限，只有写入内容才需要等级
-    if (String(req.body.dec ?? '').trim() !== '') {
-      await levelService.requireLevel(req.userId, 'signature');
+    const payload = req.body && typeof req.body === 'object' ? req.body : {};
+    if (payload.nickname !== undefined && payload.nickname !== null) {
+      if (typeof payload.nickname !== 'string' || !payload.nickname.trim()) {
+        return response.badRequest(res, '昵称不能为空');
+      }
+      if (payload.nickname.trim().length > NICKNAME_MAX_LENGTH) {
+        return response.badRequest(res, `昵称不能超过${NICKNAME_MAX_LENGTH}个字符`);
+      }
     }
-    await authService.updateUserInfo(req.userId, req.body);
+    // 用户体系二元化后个性签名全员开放，不再有等级门槛
+    await authService.updateUserInfo(req.userId, payload);
     response.success(res, {}, '更新成功');
   } catch (error) {
-    if (isLevelGateError(error)) return handleLevelGate(res, error);
     logger.error('更新用户信息错误:', error);
     response.error(res, error.message);
   }
@@ -276,15 +302,32 @@ const loginMobile = async (req, res) => {
   }
 };
 
+// 第三方登录类型 → 系统设置开关键（未列出的类型如 apple 不受这两个开关影响）
+const THIRD_LOGIN_SETTING_KEYS = {
+  wechat: 'wechatLoginEnabled',
+  weixin: 'wechatLoginEnabled',
+  qq: 'qqLoginEnabled'
+};
+
 const loginThird = async (req, res) => {
   try {
-    const { type, code, encryptedData, iv } = req.body;
+    const { type, code, encryptedData, iv, provider, openId } = req.body;
+    // C 端历史上提交的是 provider/openId，服务端早期实现按 type/code 取参；
+    // 两种字段都接受，避免客户端真正接入授权后因字段名不一致直接 400。
+    const loginType = type || provider;
+    const loginCode = code || openId;
     
-    if (!type || !code) {
+    if (!loginType || !loginCode) {
       return response.badRequest(res, '登录类型和授权码不能为空');
     }
+
+    // 开关默认开启：设置表异常/未配置时仍允许登录，避免误伤可用性
+    const settingKey = THIRD_LOGIN_SETTING_KEYS[String(loginType).toLowerCase()];
+    if (settingKey && !(await settingsService.getBooleanSetting(settingKey, true))) {
+      return response.forbidden(res, '该第三方登录方式已关闭');
+    }
     
-    const result = await authService.loginWithThird(type, code, encryptedData, iv);
+    const result = await authService.loginWithThird(loginType, loginCode, encryptedData, iv);
     response.success(res, result, '登录成功');
   } catch (error) {
     logger.error('第三方登录错误:', error);
@@ -341,7 +384,6 @@ const getFans = async (req, res) => {
         userId: user?.id,
         nickname: user?.nickname || '',
         avatar: user?.avatar || '',
-        level: user?.lv || 1,
         isFollow: !!isFollow
       };
     }));
@@ -388,7 +430,6 @@ const getFollows = async (req, res) => {
         userId: user?.id,
         nickname: user?.nickname || '',
         avatar: user?.avatar || '',
-        level: user?.lv || 1,
         isFollow: !!isFollow
       };
     }));
@@ -489,6 +530,10 @@ const checkFollow = async (req, res) => {
 
 const submitRealName = async (req, res) => {
   try {
+    // 管理后台「系统设置 → 实名认证」总开关：关闭后接口同步拒绝，不能只靠前端隐藏入口
+    if (!(await settingsService.getBooleanSetting('realNameEnabled', true))) {
+      return response.forbidden(res, '实名认证功能暂未开放');
+    }
     const { realName, idCard, front, back } = req.body;
     if (!realName || !idCard || !front || !back) {
       return response.badRequest(res, '姓名、身份证号及正反面照片不能为空');
@@ -501,20 +546,27 @@ const submitRealName = async (req, res) => {
       return response.error(res, '用户不存在');
     }
     // 《未完成事项清单》B-2：已认证（status=2）不允许再提交，否则会把状态改回 1（审核中），
-    // 管理员再次「通过」就能重复触发实名经验发放；驳回后（3）仍可重新提交。
+    // 管理员再次「通过」就能重复触发审核动作；驳回后（3）仍可重新提交。
     if (Number(user.real_name_status) === 2) {
       return response.badRequest(res, '您已完成实名认证，无需重复提交');
     }
+    // 管理后台可开「自动通过」：提交即置已认证（status=2），跳过人工审核
+    const autoApprove = await settingsService.getBooleanSetting('realNameAutoApprove', false);
+    const nextStatus = autoApprove ? 2 : 1;
     await user.update({
       // 审计 M-8：实名敏感字段静态加密后落库（密钥见 utils/pii.js；生产缺失密钥时启动即被拒绝）
       real_name: pii.encryptField(realName),
       id_card: pii.encryptField(idCard),
       real_name_front: pii.encryptField(front),
       real_name_back: pii.encryptField(back),
-      real_name_status: 1,
+      real_name_status: nextStatus,
       real_name_time: Math.floor(Date.now() / 1000)
     });
-    response.success(res, { status: 1 }, '认证信息已提交，等待审核');
+    response.success(
+      res,
+      { status: nextStatus, autoApproved: autoApprove },
+      autoApprove ? '认证信息已提交并自动通过' : '认证信息已提交，等待审核'
+    );
   } catch (error) {
     logger.error('实名认证提交错误:', error);
     response.error(res, error.message);
@@ -529,12 +581,19 @@ const getRealNameStatus = async (req, res) => {
     }
     const maskName = (v) => (v ? String(v).replace(/.(?=.{1})/g, '*') : '');
     const maskIdCard = (v) => (v ? String(v).replace(/^(.{3}).*(.{4})$/, '$1***********$2') : '');
+    // 开关一并下发：用户端据此隐藏入口/提示自动通过，避免展示一个提交必失败的认证入口
+    const [enabled, autoApprove] = await Promise.all([
+      settingsService.getBooleanSetting('realNameEnabled', true),
+      settingsService.getBooleanSetting('realNameAutoApprove', false)
+    ]);
     response.success(res, {
       status: user.real_name_status || 0,
       // 审计 M-8：先解密再脱敏；存量明文行 decryptField 原样返回，行为与历史一致
       realName: maskName(pii.decryptField(user.real_name)),
       idCard: maskIdCard(pii.decryptField(user.id_card)),
-      time: user.real_name_time || 0
+      time: user.real_name_time || 0,
+      enabled,
+      autoApprove
     });
   } catch (error) {
     logger.error('查询实名状态错误:', error);
@@ -679,6 +738,28 @@ const getUserStats = async (req, res) => {
   }
 };
 
+// 获取当前用户的时效邀请码（24h 过期，不存在则自动生成）
+const getInviteCode = async (req, res) => {
+  try {
+    const result = await inviteService.getInviteCode(req.userId);
+    response.success(res, result);
+  } catch (error) {
+    logger.error('获取邀请码错误:', error);
+    response.error(res, '获取邀请码失败');
+  }
+};
+
+// 手动刷新邀请码：旧码立即失效，生成新码（24h 后过期）
+const refreshInviteCode = async (req, res) => {
+  try {
+    const result = await inviteService.refreshInviteCode(req.userId);
+    response.success(res, result);
+  } catch (error) {
+    logger.error('刷新邀请码错误:', error);
+    response.error(res, '刷新邀请码失败');
+  }
+};
+
 const recordVisit = async (req, res) => {
   try {
     const { targetUserId } = req.body;
@@ -713,41 +794,19 @@ const recordVisit = async (req, res) => {
   }
 };
 
-// ===== 等级与经验 =====
-const getLevelInfo = async (req, res) => {
-  try {
-    const data = await levelService.getInfo(req.userId);
-    response.success(res, data);
-  } catch (error) {
-    logger.error('获取等级信息错误:', error);
-    response.error(res, '获取等级信息失败');
-  }
-};
+// 容差解析开关值：历史客户端可能提交 1/'true' 而非严格布尔。
+const isTruthyFlag = (value) => value === true || value === 1 || value === '1' || value === 'true';
 
-const checkIn = async (req, res) => {
-  try {
-    const data = await levelService.checkIn(req.userId);
-    response.success(res, data, '签到成功');
-  } catch (error) {
-    if (error.message === '今日已签到') {
-      return response.unprocessableEntity(res, error.message);
-    }
-    logger.error('签到错误:', error);
-    response.error(res, '签到失败');
-  }
-};
-
-// 只在请求真正「开启」该权益时校验等级：
+// 只在请求真正「开启」VIP 专属权益时校验身份：
 // 关闭隐身、纯保存偏好都不该被门槛挡住。
-// 审计 H-6：skin_shop 的判定不再出现在这里——它由 POST /api/user/skins/purchase 无条件校验，
-// 因为改造前这里写的是 `data.skinShop && spendNum > 0`，客户端只要把 spend 传 0 就同时绕过了扣费和门槛。
-const benefitsRequested = (data) => {
-  const keys = [];
-  if (!data || typeof data !== 'object') return keys;
-  if (data.stealthSettings && data.stealthSettings.stealth === true) keys.push('stealth_visit');
-  if (data.selectedBadge) keys.push('identity_badge');
-  if (data.priorityMatchingSettings) keys.push('priority_matching');
-  return keys;
+// 用户体系二元化后：隐身访问、优先匹配为 VIP 专属，其余偏好全员开放。
+// 修复：此前只要 priorityMatchingSettings 出现在 body 里就拦截（哪怕 priorityPush=false），
+// 导致普通用户无法关闭自己从未开启过的优先匹配。
+const vipGateRequested = (data) => {
+  if (!data || typeof data !== 'object') return false;
+  if (data.stealthSettings && data.stealthSettings.stealth === true) return true;
+  if (data.priorityMatchingSettings && isTruthyFlag(data.priorityMatchingSettings.priorityPush)) return true;
+  return false;
 };
 
 // 审计 H-6：装扮所有权是服务端事实，通用偏好接口不再接受客户端提交的 skinShop 快照。
@@ -793,8 +852,8 @@ const savePref = async (req, res) => {
     const now = Math.floor(Date.now() / 1000);
     const sequelize = require('../config/mysql');
 
-    for (const benefit of benefitsRequested(safeData)) {
-      await levelService.requireLevel(req.userId, benefit);
+    if (vipGateRequested(safeData)) {
+      await requireVip(req.userId);
     }
 
     // 审计 B-04 的条件扣款已整体移入 skinService.purchase（金额取自服务端目录，
@@ -826,7 +885,7 @@ const savePref = async (req, res) => {
     }
     response.success(res, {}, '已保存');
   } catch (error) {
-    if (isLevelGateError(error)) return handleLevelGate(res, error);
+    if (isVipGateError(error)) return handleVipGate(res, error);
     logger.error('保存用户偏好错误:', error);
     response.error(res, error.message);
   }
@@ -838,11 +897,10 @@ const publicSkin = (skin) => ({
   type: skin.type,
   name: skin.name,
   price: Number(skin.price) || 0,
-  vipLevel: Number(skin.vipLevel) || 0
+  vipOnly: skin.vipOnly === true
 });
 
 const skinFailure = (res, error, label) => {
-  if (isLevelGateError(error)) return handleLevelGate(res, error);
   if (skinService.isBusinessError(error)) {
     return response.unprocessableEntity(res, error.message, { skin: [error.code] });
   }
@@ -903,6 +961,8 @@ module.exports = {
   changeMobile,
   getUserInfo,
   getUserStats,
+  getInviteCode,
+  refreshInviteCode,
   blockUser,
   unblockUser,
   getBlockedUsers,
@@ -925,7 +985,5 @@ module.exports = {
   savePref,
   listSkins,
   purchaseSkin,
-  useSkin,
-  getLevelInfo,
-  checkIn
+  useSkin
 };

@@ -12,7 +12,7 @@
     </div>
     <div v-if="loading" class="loading-wrap"><div class="spinner"></div><span>加载中...</span></div>
     <table class="data-table" v-else>
-      <thead><tr><th>订单号</th><th>用户ID</th><th>陪玩师</th><th>游戏</th><th>金额</th><th>时长</th><th>状态</th><th>时间</th><th>操作</th></tr></thead>
+      <thead><tr><th>订单号</th><th>用户ID</th><th>搭子</th><th>游戏</th><th>金额</th><th>时长</th><th>状态</th><th>时间</th><th>操作</th></tr></thead>
       <tbody>
         <tr v-for="o in list" :key="o.id">
           <td>{{ o.orderNo || o.id }}</td>
@@ -47,7 +47,7 @@
         <div class="detail-body">
           <div class="detail-row"><span class="detail-label">订单号</span><span>{{ detailItem.orderNo || detailItem.id }}</span></div>
           <div class="detail-row"><span class="detail-label">用户ID</span><span>{{ detailItem.userId }}</span></div>
-          <div class="detail-row"><span class="detail-label">陪玩师ID</span><span>{{ detailItem.targetUserId || '-' }}</span></div>
+          <div class="detail-row"><span class="detail-label">搭子ID</span><span>{{ detailItem.targetUserId || '-' }}</span></div>
           <div class="detail-row"><span class="detail-label">游戏</span><span>{{ detailItem.gameName || '-' }}</span></div>
           <div class="detail-row"><span class="detail-label">金额</span><span class="price">¥{{ detailItem.amount || detailItem.price || 0 }}</span></div>
           <div class="detail-row"><span class="detail-label">时长</span><span>{{ detailItem.hours || '-' }}h</span></div>
@@ -67,6 +67,7 @@ import { ref, onMounted } from 'vue'
 import adminService from '../../services/adminService'
 import { useAdminApi } from '../../composables/useAdminApi'
 import { useToast } from '../../composables/useToast'
+import { askConfirm } from '../../composables/useConfirm'
 const { page, pageSize, total, totalPages, searchKeyword, filterStatus, formatTime } = useAdminApi()
 const toast = useToast()
 const list = ref([])
@@ -86,8 +87,8 @@ const loadList = async () => {
   finally { loading.value = false }
 }
 const viewDetail = (o) => { detailItem.value = o; showDetail.value = true }
-const cancelOrder = async (o) => { if (!confirm('确定取消该订单?')) return; try { await adminService.updateOrderStatus(o.id, 3); toast.success('订单已取消'); loadList() } catch (e) { toast.error('操作失败: ' + (e.message || '网络错误')) } }
-const deleteOrder = async (o) => { if (!confirm('确定删除该订单?')) return; try { await adminService.deleteOrder(o.id); toast.success('订单已删除'); loadList() } catch (e) { toast.error('删除失败: ' + (e.message || '网络错误')) } }
+const cancelOrder = async (o) => { if (!(await askConfirm('确定取消该订单?'))) return; try { await adminService.updateOrderStatus(o.id, 3); toast.success('订单已取消'); loadList() } catch (e) { toast.error('操作失败: ' + (e.message || '网络错误')) } }
+const deleteOrder = async (o) => { if (!(await askConfirm('确定删除该订单?'))) return; try { await adminService.deleteOrder(o.id); toast.success('订单已删除'); loadList() } catch (e) { toast.error('删除失败: ' + (e.message || '网络错误')) } }
 
 onMounted(loadList)
 </script>

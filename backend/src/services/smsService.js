@@ -43,6 +43,14 @@ const requireSmsTemplate = (templateId, envKey, scene) => {
 const withRedisTimeout = (promise, ms = 2000) =>
   Promise.race([promise, new Promise((resolve) => setTimeout(() => resolve(null), ms))]);
 
+// 真实短信通道是否配置完整：三个凭据齐全才走真实发送；只配了部分视为「配置不完整」，
+// 生产环境直接报错，避免半配置静默回退成回传验证码、掩盖配置错误。
+const isSmsCredentialComplete = () =>
+  Boolean(config.sms.appId && config.sms.secretId && config.sms.secretKey);
+
+const hasAnySmsCredential = () =>
+  Boolean(config.sms.appId || config.sms.secretId || config.sms.secretKey);
+
 const sendSMS = async (mobile, scene = 'login') => {
   requireScene(scene);
   const redis = getRedisClient();
@@ -70,29 +78,34 @@ const sendSMS = async (mobile, scene = 'login') => {
   // 验证码不得写入日志（日志会被采集/展示给运维）；非生产环境也只打印掩码
   logger.info(`[SMS] ${scene} 验证码已发送至 ${maskMobile(mobile)}`);
 
-  // 测试/演示环境：短信通道未配置时，把本次随机验证码回传给调用方（前端会自动填入验证码输入框）。
-  // 默认关闭；SMS_TEST_PHONES 非空时只允许白名单手机号，留空表示全部手机号（仅限内测，存在账号接管风险）。
+  // 1) 显式测试模式：即使已配置真实短信，也按开关回传验证码（内测/联调专用）。
+  // 默认关闭；SMS_TEST_PHONES 非空时只允许白名单手机号，留空表示全部手机号。
   if (config.sms.testMode && (config.sms.testPhones.length === 0 || config.sms.testPhones.includes(mobile))) {
     logger.warn(`[SMS] 测试模式：${scene} 验证码直接回传（${config.sms.testPhones.length ? '白名单' : '全量手机号'}）`);
-    return { success: true, code };
+    return { success: true, code, fallback: 'test_mode' };
   }
-  
-  if (config.nodeEnv === 'production' && config.sms.appId) {
-    return await sendViaTencentCloud(mobile, code);
-  }
-  
+
+  // 2) 生产环境：配置了真实短信通道就优先真实发送
   if (config.nodeEnv === 'production') {
-    // 生产环境未配置短信通道时，绝不把验证码回传给调用方
-    throw new Error('短信服务未配置，请联系管理员');
+    if (isSmsCredentialComplete()) {
+      return await sendViaTencentCloud(mobile, code);
+    }
+    if (hasAnySmsCredential()) {
+      throw new Error('短信通道配置不完整：SMS_APP_ID / SMS_SECRET_ID / SMS_SECRET_KEY 需同时配置');
+    }
+    // 3) 生产环境未配置短信通道：由后台回传本次随机验证码兜底，保证注册/登录可用；
+    // 一旦补上真实短信凭据，会自动切换为真实发送（无需改开关）。
+    logger.warn(`[SMS] 未配置短信通道，${scene} 验证码回传调用方（配置 SMS_APP_ID/SMS_SECRET_ID/SMS_SECRET_KEY 后自动切换真实短信）`);
+    return { success: true, code, fallback: 'sms_not_configured' };
   }
-  
-  // 审计 M-5：只有「显式声明的非生产环境」才回传验证码（config.sms.returnCodeInDev）。
+
+  // 4) 非生产环境：只有「显式声明的 NODE_ENV」才回传验证码（审计 M-5）。
   // NODE_ENV 未设置时 nodeEnv 静默回落 'development'，若只看 nodeEnv，漏配的生产机器
   // 会把验证码直接交给调用方；此时宁可显式失败，也不留下账号接管入口。
   if (config.sms.returnCodeInDev) {
-    return { success: true, code };
+    return { success: true, code, fallback: 'dev' };
   }
-  
+
   throw new Error('短信服务未配置，请联系管理员');
 };
 

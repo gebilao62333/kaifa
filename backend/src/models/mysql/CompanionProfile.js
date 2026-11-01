@@ -9,8 +9,7 @@ const CompanionProfile = sequelize.define('xn_companion_profile', {
   },
   user_id: {
     type: DataTypes.BIGINT,
-    allowNull: false,
-    unique: true
+    allowNull: false
   },
   game_id: {
     type: DataTypes.INTEGER,
@@ -70,7 +69,7 @@ const CompanionProfile = sequelize.define('xn_companion_profile', {
   play_type: {
     type: DataTypes.STRING(20),
     allowNull: true,
-    comment: '陪玩类型'
+    comment: '搭子类型'
   },
   order_num: {
     type: DataTypes.INTEGER,
@@ -113,7 +112,9 @@ const CompanionProfile = sequelize.define('xn_companion_profile', {
   tableName: 'xn_companion_profile',
   timestamps: false,
   indexes: [
-    { fields: ['user_id'], unique: true },
+    // 一个用户可同时拥有线上/线下两条档案：唯一键为 (user_id, service_type)
+    { fields: ['user_id', 'service_type'], unique: true, name: 'uk_user_service_type' },
+    { fields: ['user_id'] },
     { fields: ['game_id', 'status'] },
     { fields: ['price'] }
   ]

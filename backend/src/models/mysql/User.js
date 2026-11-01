@@ -25,6 +25,13 @@ const User = sequelize.define('xn_user', {
     unique: true,
     allowNull: true
   },
+  // 审计 B-7：手机号盲索引（HMAC-SHA256(PII 密钥, 规范化手机号)）。
+  // 必须声明为模型属性，否则 Sequelize 会静默丢弃写入，而 where 仍按同名列查询——
+  // 结果是新用户的 mobile_hash 永远为 NULL，短信/密码登录每次都新建账号、注册查重失效。
+  mobile_hash: {
+    type: DataTypes.STRING(64),
+    allowNull: true
+  },
   password: {
     type: DataTypes.STRING(255),
     allowNull: true
@@ -53,35 +60,8 @@ const User = sequelize.define('xn_user', {
     type: DataTypes.DECIMAL(10, 2),
     defaultValue: 0
   },
-  score: {
-    type: DataTypes.INTEGER,
-    defaultValue: 0
-  },
-  lv: {
-    type: DataTypes.INTEGER,
-    defaultValue: 1
-  },
-  exp: {
-    type: DataTypes.INTEGER,
-    defaultValue: 0,
-    comment: '当前等级内已积累的经验值'
-  },
-  last_check_in_time: {
-    type: DataTypes.INTEGER(10),
-    defaultValue: 0,
-    comment: '最近一次每日签到时间戳（按自然日去重）'
-  },
-  level_backfill_time: {
-    type: DataTypes.INTEGER(10),
-    defaultValue: 0,
-    comment: '历史经验回填完成时间戳，0 表示尚未回填'
-  },
   vip: {
     type: DataTypes.TINYINT(1),
-    defaultValue: 0
-  },
-  vip_lv: {
-    type: DataTypes.INTEGER,
     defaultValue: 0
   },
   vip_expire_time: {
@@ -180,7 +160,6 @@ const User = sequelize.define('xn_user', {
     { fields: ['mobile'] },
     { unique: true, fields: ['mobile_hash'] },
     { fields: ['open_id'] },
-    { fields: ['lv'] },
     { fields: ['create_time'] }
   ]
 });

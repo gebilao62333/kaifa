@@ -1,14 +1,16 @@
 <template>
   <PageLayout>
     <template #nav>
-      <text class="back-btn" @click="goBack">←</text>
-      <text class="nav-title">动态详情</text>
-      <text class="more-btn" @click="showReport = true">•••</text>
+      <NavBar title="动态详情">
+        <template #right>
+          <text class="more-btn" role="button" @click="showReport = true">•••</text>
+        </template>
+      </NavBar>
     </template>
     
     <view class="post-content" v-if="!loading">
       <view class="locked-view" v-if="postData.locked">
-        <view class="lock-icon">🔒</view>
+        <AppIcon name="lock" :size="56" class="lock-icon" />
         <view class="lock-title">该动态为私密内容</view>
         <view class="lock-desc" v-if="postData.privateType === 2">
           解锁需 {{ postData.privatePrice }} 金币
@@ -42,7 +44,7 @@
 
       <template v-else>
       <view class="user-info" @click="goUserProfile">
-        <image mode="aspectFill" class="avatar" :src="postData.avatar || 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=200'" alt="" />
+        <SafeImage mode="aspectFill" class="avatar" :src="postData.avatar" :fallback="postData.nickname || '用户'" />
         <view class="info">
           <view class="nickname">{{ postData.nickname }}</view>
           <view class="time">{{ formatTime(postData.createTime) }}</view>
@@ -54,12 +56,13 @@
       <view class="content-text">{{ postData.content }}</view>
       
       <view class="images-grid" v-if="postData.images && postData.images.length">
-        <image mode="aspectFill" 
+        <SafeImage mode="aspectFill" 
           class="image" 
           v-for="(img, index) in postData.images" 
           :key="index" 
           :src="img" 
-          :alt="'图片' + index"
+          :fallback="postData.nickname || '动态'"
+          lazy
           @click="previewImage(img)"
         />
       </view>
@@ -68,25 +71,22 @@
       
       <view class="action-bar">
         <view class="action-item" @click="toggleLike">
-          <text class="icon">{{ postData.isLiked ? '❤️' : '🤍' }}</text>
+          <AppIcon :name="postData.isLiked ? 'heart-filled' : 'heart'" :size="20" class="icon" :style="postData.isLiked ? 'color:#ef4444' : ''" />
           <text class="count">{{ postData.likes || 0 }}</text>
         </view>
         <view class="action-item">
-          <text class="icon">💬</text>
+          <AppIcon name="message" :size="20" class="icon" />
           <text class="count">{{ postData.comments || 0 }}</text>
         </view>
         <view class="action-item" @click="openSharePopup">
-          <text class="icon">📤</text>
+          <AppIcon name="share" :size="20" class="icon" />
           <text class="text">分享</text>
         </view>
       </view>
       </template>
     </view>
     
-    <view class="loading-state" v-else>
-      <view class="loading-spinner"></view>
-      <view>加载中...</view>
-    </view>
+    <StateBlock v-else state="loading" loading-text="加载中..." />
     
     <view class="comments-section">
       <view class="section-header">
@@ -95,7 +95,7 @@
       
       <view class="comment-list">
         <view class="comment-item" v-for="comment in commentList" :key="comment.commentId">
-          <image mode="aspectFill" class="comment-avatar" :src="comment.avatar" alt="" />
+          <SafeImage mode="aspectFill" class="comment-avatar" :src="comment.avatar" :fallback="comment.nickname || '用户'" lazy />
           <view class="comment-content">
             <view class="comment-user">
               <text class="comment-nickname">{{ comment.nickname }}</text>
@@ -120,8 +120,8 @@
           @keyup.enter="sendComment"
         />
         <view class="tools">
-          <text class="tool">😊</text>
-          <text class="tool">📷</text>
+          <AppIcon name="smile" :size="20" class="tool" />
+          <AppIcon name="camera" :size="20" class="tool" />
           <text class="send-btn" @click="sendComment">发送</text>
         </view>
       </view>
@@ -153,6 +153,10 @@ import { ref, onMounted } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { useRouter, useRoute } from '@/common/route'
 import PageLayout from '../components/PageLayout.vue'
+import NavBar from '../components/ui/NavBar.vue'
+import StateBlock from '../components/ui/StateBlock.vue'
+import AppIcon from '@/components/AppIcon.vue'
+import SafeImage from '@/components/SafeImage.vue'
 import SharePopup from '../components/SharePopup.vue'
 import ReportModal from '../components/report-modal/report-modal.vue'
 import circleService from '../services/circleService'
@@ -225,14 +229,10 @@ const handleUnlock = async () => {
     await loadPostDetail()
     await loadComments()
   } catch (err) {
-    toast.error(err.message || '解锁失败，请重试')
+    toast.error(err.message || '解锁失败，请稍后重试')
   } finally {
     unlocking.value = false
   }
-}
-
-const goBack = () => {
-  router.back()
 }
 
 const goUserProfile = () => {
@@ -264,7 +264,7 @@ const toggleLike = async () => {
       postData.value.likes = (postData.value.likes || 0) + 1
     }
   } catch (err) {
-    toast.error('操作失败，请重试')
+    toast.error('操作失败，请稍后重试')
   }
 }
 
@@ -322,7 +322,7 @@ const sendComment = async () => {
       postData.value.comments++
     }
   } catch (err) {
-    toast.error('评论失败，请重试')
+    toast.error('评论失败，请稍后重试')
   }
 }
 
@@ -351,23 +351,13 @@ onShow(() => {
 </script>
 
 <style scoped>
-.back-btn, .more-btn {
-  font-size: 24px;
-  color: white;
+/* 导航结构由 NavBar 提供，这里只保留右上角「更多」的样式 */
+.more-btn {
+  flex: none;
+  font-size: var(--font-xl);
+  line-height: 1;
+  color: var(--color-primary);
   cursor: pointer;
-}
-
-.nav-title {
-  flex: 1;
-  text-align: center;
-  font-size: 18px;
-  font-weight: bold;
-  color: white;
-}
-
-.title {
-  font-size: 18px;
-  font-weight: bold;
 }
 
 .locked-view {
@@ -379,20 +369,20 @@ onShow(() => {
 }
 
 .lock-icon {
-  font-size: 56px;
   margin-bottom: 16px;
+  color: var(--text-muted);
 }
 
 .lock-title {
-  font-size: 17px;
+  font-size: var(--font-xl);
   font-weight: bold;
-  color: #333;
+  color: var(--text-primary);
   margin-bottom: 8px;
 }
 
 .lock-desc {
   font-size: 14px;
-  color: #999;
+  color: var(--text-muted);
   margin-bottom: 20px;
 }
 
@@ -400,9 +390,9 @@ onShow(() => {
   width: 100%;
   max-width: 260px;
   padding: 10px 14px;
-  border: 1px solid #e5e5e5;
+  border: 1px solid var(--border-strong);
   border-radius: 8px;
-  font-size: 15px;
+  font-size: var(--font-base);
   outline: none;
   margin-bottom: 20px;
   box-sizing: border-box;
@@ -415,26 +405,27 @@ onShow(() => {
 .unlock-btn {
   width: 100%;
   max-width: 260px;
-  padding: 11px 0;
+  /* 胶囊按钮统一缩小 20%：宽度保持满宽，高度（内边距）与字号按 80% */
+  padding: calc(11px * var(--ui-scale)) 0;
   border: none;
   border-radius: 22px;
   background: var(--gradient-primary);
   color: white;
-  font-size: 15px;
+  font-size: calc(var(--font-base) * var(--ui-scale));
   font-weight: 500;
   cursor: pointer;
 }
 
 .unlock-btn:disabled {
-  opacity: 0.6;
+  opacity: 0.5;
 }
 
 .post-content {
-  background: white;
-  margin: 12px 0 0;
-  border-radius: 0px;
-  padding: 20px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+  background: var(--card-bg, #fff);
+  margin: 12px var(--page-gutter) 0;
+  border: var(--card-border, 1px solid var(--border));
+  border-radius: 12px;
+  padding: var(--space-md);
 }
 
 .user-info {
@@ -458,13 +449,13 @@ onShow(() => {
 .nickname {
   font-size: 16px;
   font-weight: bold;
-  color: #333;
+  color: var(--text-primary);
   margin-bottom: 4px;
 }
 
 .time {
   font-size: 12px;
-  color: #999;
+  color: var(--text-muted);
 }
 
 .follow-btn {
@@ -480,8 +471,8 @@ onShow(() => {
 }
 
 .content-text {
-  font-size: 15px;
-  color: #333;
+  font-size: var(--font-base);
+  color: var(--text-primary);
   line-height: 1.6;
   margin-bottom: 16px;
 }
@@ -511,7 +502,7 @@ onShow(() => {
   display: flex;
   justify-content: space-around;
   padding: 16px 0;
-  border-top: 1px solid #f0f0f0;
+  border-top: 1px solid var(--divider);
   margin-top: 16px;
 }
 
@@ -520,12 +511,8 @@ onShow(() => {
   align-items: center;
   gap: 6px;
   font-size: 14px;
-  color: #666;
+  color: var(--text-secondary);
   cursor: pointer;
-}
-
-.action-item .icon {
-  font-size: 20px;
 }
 
 .reply-target {
@@ -535,11 +522,11 @@ onShow(() => {
 }
 
 .comments-section {
-  background: white;
-  margin: 12px 0 0;
-  border-radius: 0px;
-  padding: 20px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+  background: var(--card-bg, #fff);
+  margin: 12px var(--page-gutter) 0;
+  border: var(--card-border, 1px solid var(--border));
+  border-radius: 12px;
+  padding: var(--space-md);
 }
 
 .section-header {
@@ -549,7 +536,7 @@ onShow(() => {
 .title {
   font-size: 16px;
   font-weight: bold;
-  color: #333;
+  color: var(--text-primary);
 }
 
 .comment-list {
@@ -584,17 +571,17 @@ onShow(() => {
 .comment-nickname {
   font-size: 14px;
   font-weight: 500;
-  color: #333;
+  color: var(--text-primary);
 }
 
 .comment-time {
   font-size: 12px;
-  color: #999;
+  color: var(--text-muted);
 }
 
 .comment-text {
   font-size: 14px;
-  color: #444;
+  color: var(--text-secondary, #444444);
   line-height: 1.5;
   margin-bottom: 8px;
 }
@@ -602,7 +589,7 @@ onShow(() => {
 .comment-actions {
   display: flex;
   gap: 16px;
-  color: #999;
+  color: var(--text-muted);
   font-size: 13px;
 }
 
@@ -610,41 +597,23 @@ onShow(() => {
   cursor: pointer;
 }
 
-.comment-like {
-  cursor: pointer;
-}
 
-.reply-list {
-  background: #f7f7f7;
-  padding: 10px;
-  border-radius: 8px;
-  margin-top: 8px;
-}
 
-.reply-item {
-  font-size: 13px;
-  color: #666;
-  line-height: 1.5;
-}
 
-.reply-nickname {
-  color: var(--color-primary);
-  font-weight: 500;
-}
 
 .bottom-bar {
   position: sticky;
   bottom: 0;
-  background: white;
+  background: var(--surface, #fff);
   padding: 10px 16px;
-  border-top: 1px solid #eee;
+  border-top: 1px solid var(--divider);
   padding-bottom: calc(10px + env(safe-area-inset-bottom));
 }
 
 .input-wrapper {
   display: flex;
   align-items: center;
-  background: #f5f5f5;
+  background: var(--surface-sunken, #f2f3f7);
   border-radius: 20px;
   padding: 8px 12px;
 }
@@ -666,7 +635,6 @@ onShow(() => {
 }
 
 .tool {
-  font-size: 20px;
   cursor: pointer;
 }
 
@@ -685,14 +653,14 @@ onShow(() => {
   align-items: center;
   justify-content: center;
   padding: 60px 20px;
-  color: #999;
+  color: var(--text-muted);
   font-size: 14px;
 }
 
 .loading-spinner {
   width: 32px;
   height: 32px;
-  border: 3px solid #f0f0f0;
+  border: 3px solid var(--divider);
   border-top-color: var(--color-primary);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
@@ -701,5 +669,19 @@ onShow(() => {
 
 @keyframes spin {
   to { transform: rotate(360deg); }
+}
+/* 移动端动态正文统一 12px（桌面端沿用 14px） */
+@media (max-width: 767px) {
+  .content-text {
+    font-size: var(--font-xs);
+  }
+}
+
+/* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+@media (min-width: 768px) {
+  .post-content,
+  .comments-section {
+    margin: 12px 0 0;
+  }
 }
 </style>

@@ -3,23 +3,23 @@
     <view class="redpacket-panel">
       <view class="panel-header">
         <view class="header-decoration">
-          <text>🎇</text>
-          <text>🎆</text>
+          <AppIcon name="sparkles" :size="18" />
+          <AppIcon name="sparkles" :size="18" />
         </view>
-        <text class="panel-title">🧧 发红包</text>
-        <text class="panel-close" @click="close">✕</text>
+        <text class="panel-title"><AppIcon name="red-packet" :size="20" /> 发红包</text>
+        <text class="panel-close" @click="close"><AppIcon name="x" :size="20" /></text>
       </view>
 
       <view class="redpacket-decoration">
-        <text>✦</text>
-        <text>⭐</text>
-        <text>✦</text>
+        <AppIcon name="sparkles" :size="14" />
+        <AppIcon name="star-filled" :size="14" />
+        <AppIcon name="sparkles" :size="14" />
       </view>
 
       <view class="input-section">
         <view class="amount-card">
           <view class="amount-input-wrap">
-            <text class="amount-label">💰</text>
+            <AppIcon class="amount-label" name="coins" :size="32" />
             <input name="amount" 
               class="amount-input" 
               type="number" 
@@ -30,7 +30,7 @@
               min="0.01"
             />
           </view>
-          <text class="amount-hint">余额: {{ userBalance.toFixed(2) }} 金币</text>
+          <text class="amount-hint">金币余额：{{ userBalance.toFixed(2) }}</text>
         </view>
       </view>
 
@@ -61,15 +61,15 @@
           :class="{ disabled: !canSend, loading: isLoading }" 
           @click="sendRedPacket"
         >
-          <text v-if="isLoading" class="loading-icon">⏳</text>
-          <text v-else class="btn-icon">🧧</text>
-          <text class="btn-text">{{ isLoading ? '发送中...' : '发红包' }}</text>
+          <AppIcon v-if="isLoading" class="loading-icon" name="refresh" :size="18" />
+          <AppIcon v-else class="btn-icon" name="red-packet" :size="18" />
+          <text class="btn-text">{{ isLoading ? '发送中…' : '发红包' }}</text>
         </view>
       </view>
 
       <view class="success-overlay" v-if="showSuccess">
         <view class="success-content">
-          <text class="success-icon">🎉</text>
+          <AppIcon class="success-icon" name="party" :size="64" style="color:#d62929" />
           <text class="success-text">发送成功</text>
         </view>
       </view>
@@ -81,9 +81,11 @@
 import { ref, computed, watch } from 'vue'
 import { giftService } from '@/services/giftService'
 import { toast } from '@/composables/useToast'
+import AppIcon from '@/components/AppIcon.vue'
 
 export default {
   name: 'RedPacketPanel',
+  components: { AppIcon },
   props: {
     visible: {
       type: Boolean,
@@ -134,7 +136,7 @@ export default {
       const num = parseFloat(amount.value) || 0
       
       if (!amount.value || num <= 0) {
-        toast.error('红包金额不能为空')
+        toast.error('请输入红包金额')
         return
       }
 
@@ -165,7 +167,7 @@ export default {
           close()
         }, 1500)
       } else {
-        toast.error(res.message || '发送红包失败')
+        toast.error(res.message || '红包发送失败，请稍后重试')
       }
     }
 
@@ -209,7 +211,7 @@ export default {
   bottom: 0;
   background: rgba(0, 0, 0, 0.65);
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: center;
   z-index: 1000;
   animation: fadeIn 0.3s ease;
@@ -221,20 +223,21 @@ export default {
 }
 
 .redpacket-panel {
-  width: 90%;
-  max-width: 360px;
-  background: #fff;
-  border-radius: 24px;
-  animation: scaleIn 0.3s ease;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.25);
+  width: 100%;
+  max-width: none;
+  background: var(--surface, #fff);
+  border-radius: 24px 24px 0 0;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  animation: slideUp 0.28s cubic-bezier(0.22, 0.61, 0.36, 1);
+  box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.2);
   position: relative;
   max-height: 85vh;
   overflow-y: auto;
 }
 
-@keyframes scaleIn {
-  from { opacity: 0; transform: scale(0.9); }
-  to { opacity: 1; transform: scale(1); }
+@keyframes slideUp {
+  from { opacity: 0; transform: translateY(100%); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 .panel-header {
@@ -256,12 +259,12 @@ export default {
   gap: 12px;
 }
 
-.header-decoration text {
-  font-size: 18px;
+.header-decoration svg {
+  color: #ffe08a;
   animation: sparkle 1s ease-in-out infinite;
 }
 
-.header-decoration text:nth-child(2) {
+.header-decoration svg:nth-child(2) {
   animation-delay: 0.5s;
 }
 
@@ -275,13 +278,23 @@ export default {
   font-weight: bold;
   color: #fff;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .panel-close {
-  font-size: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* 关闭按钮热区 44×44 */
+  width: 44px;
+  height: 44px;
+  margin: -6px -6px -6px 0;
   color: rgba(255, 255, 255, 0.85);
   cursor: pointer;
-  padding: 6px;
+  padding: 0;
+  touch-action: manipulation;
 }
 
 .redpacket-decoration {
@@ -289,20 +302,19 @@ export default {
   justify-content: center;
   gap: 6px;
   padding: 6px 20px;
-  background: linear-gradient(135deg, #fef2f2 0%, #fee2e2 100%);
+  background: var(--color-danger-soft, #fef2f2);
 }
 
-.redpacket-decoration text {
-  font-size: 14px;
+.redpacket-decoration svg {
   color: #f87171;
   animation: bounce 1.5s ease-in-out infinite;
 }
 
-.redpacket-decoration text:nth-child(2) {
+.redpacket-decoration svg:nth-child(2) {
   animation-delay: 0.3s;
 }
 
-.redpacket-decoration text:nth-child(3) {
+.redpacket-decoration svg:nth-child(3) {
   animation-delay: 0.6s;
 }
 
@@ -316,8 +328,8 @@ export default {
 }
 
 .amount-card {
-  background: linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%);
-  border: 2px dashed #fed7aa;
+  background: var(--color-warning-soft, #fff7ed);
+  border: 2px dashed var(--color-warning-soft);
   border-radius: 12px;
   padding: 24px 16px;
   text-align: center;
@@ -332,10 +344,9 @@ export default {
 }
 
 .amount-label {
-  font-size: 32px;
-  font-weight: bold;
+  display: flex;
+  align-items: center;
   color: #dc2626;
-  text-shadow: 0 2px 4px rgba(220, 38, 38, 0.2);
 }
 
 .amount-input {
@@ -349,7 +360,7 @@ export default {
   width: 180px;
   height: 60px;
   line-height: 60px;
-  font-family: 'DIN Alternate', 'Helvetica Neue', sans-serif;
+  font-family: var(--font-family-base, inherit);
 }
 
 .amount-input::placeholder {
@@ -360,7 +371,7 @@ export default {
   display: block;
   text-align: center;
   font-size: 13px;
-  color: #9ca3af;
+  color: var(--text-muted, #9ca3af);
   margin-top: 12px;
 }
 
@@ -371,25 +382,27 @@ export default {
 .section-label {
   display: block;
   font-size: 14px;
-  color: #374151;
+  color: var(--text-primary, #374151);
   margin-bottom: 12px;
   font-weight: 500;
 }
 
 .message-input {
   width: 100%;
-  padding: 12px 14px;
-  border: 1px solid #e5e7eb;
+  /* 祝福语输入热区 44px（uni-input 外层需显式高度） */
+  height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
   border-radius: 10px;
-  font-size: 14px;
+  font-size: var(--font-base);
   outline: none;
-  background: #fafafa;
+  background: var(--surface-sunken, #fafafa);
   box-sizing: border-box;
 }
 
 .message-input:focus {
   border-color: #f87171;
-  background: #fff;
+  background: var(--surface, #fff);
 }
 
 .quick-phrases {
@@ -400,17 +413,23 @@ export default {
 }
 
 .quick-phrase {
-  padding: 6px 14px;
-  background: #fef3c7;
-  border-radius: 20px;
+  /* 胶囊统一缩小 20%（视觉与占位同步） */
+  zoom: var(--ui-scale);
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  background: var(--color-warning-soft, #fef3c7);
+  border-radius: 22px;
   font-size: 13px;
-  color: #d97706;
+  color: var(--color-warning, #d97706);
   cursor: pointer;
+  touch-action: manipulation;
   transition: all 0.2s;
 }
 
 .quick-phrase:hover {
-  background: #fde68a;
+  background: var(--color-warning-soft, #fde68a);
 }
 
 .send-section {
@@ -427,7 +446,7 @@ export default {
   background: linear-gradient(135deg, #d62929 0%, #c9184a 50%, #ff6b6b 100%);
   border-radius: 30px;
   color: #fff;
-  font-size: 17px;
+  font-size: var(--font-xl);
   font-weight: bold;
   cursor: pointer;
   transition: all 0.3s;
@@ -447,11 +466,6 @@ export default {
 
 .send-btn.loading {
   opacity: 0.8;
-}
-
-.btn-icon,
-.loading-icon {
-  font-size: 18px;
 }
 
 .loading-icon {
@@ -490,13 +504,12 @@ export default {
 }
 
 .success-icon {
-  font-size: 64px;
   animation: bounce 0.6s ease;
 }
 
 .success-text {
-  font-size: 20px;
+  font-size: var(--font-xl);
   font-weight: bold;
-  color: #1f2937;
+  color: var(--text-primary, #1f2937);
 }
 </style>

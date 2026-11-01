@@ -5,6 +5,11 @@ const payService = {
     return request('/api/pay/packages', 'GET')
   },
 
+  // 支付方式开关（管理后台「系统设置 → 功能开关」），读取失败时按全部开启处理
+  async getPaymentSettings() {
+    return request('/api/config/payment', 'GET')
+  },
+
   async createOrder(packageId, payMethod = 'wechat') {
     // payType 与后端 OrderChong.pay_type 对齐：1=支付宝 2=微信 3=密卡
     const payType = payMethod === 'alipay' ? 1 : payMethod === 'wechat' ? 2 : 1
@@ -18,8 +23,11 @@ const payService = {
   },
 
   // 支付宝 SDK 预留入口（后端未配置时 503）
-  async createAlipayOrder(packageId) {
-    return request('/api/pay/alipay-order', 'POST', { packageId })
+  // packageId=0 为「不指定套餐」（其他金额），需附带自定义金额 amount（元）
+  async createAlipayOrder(packageId, amount) {
+    const body = { packageId }
+    if (amount !== undefined && amount !== null) body.amount = amount
+    return request('/api/pay/alipay-order', 'POST', body)
   },
 
   // 第三方支付成功回调入账（生产环境由支付渠道服务端回调触发）

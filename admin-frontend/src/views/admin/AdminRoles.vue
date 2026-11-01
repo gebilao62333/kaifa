@@ -57,6 +57,7 @@
 import { ref, onMounted } from 'vue'
 import { useAdminApi } from '../../composables/useAdminApi'
 import { useToast } from '../../composables/useToast'
+import { askConfirm } from '../../composables/useConfirm'
 const { page, pageSize, total, totalPages, formatTime, getHost, getHeaders } = useAdminApi()
 const toast = useToast()
 const list = ref([])
@@ -135,7 +136,7 @@ const save = async () => {
     if (result.code === 200 || result.code === 0) { toast.success('保存成功'); showModal.value = false; loadList() } else { toast.error(result.message || '保存失败') }
   } catch (e) { toast.error('保存失败: ' + (e.message || '网络错误')) }
 }
-const remove = async (r) => { if (!confirm(`确定删除角色 ${r.name}?`)) return; try { await fetch(`${getHost()}/api/admin-manage/roles/${r.id}`, { method: 'DELETE', headers: { Authorization: getHeaders().Authorization } }); toast.success('角色已删除'); loadList() } catch (e) { toast.error('删除失败: ' + (e.message || '网络错误')) } }
+const remove = async (r) => { if (!(await askConfirm(`确定删除角色 ${r.name}?`))) return; try { await fetch(`${getHost()}/api/admin-manage/roles/${r.id}`, { method: 'DELETE', headers: { Authorization: getHeaders().Authorization } }); toast.success('角色已删除'); loadList() } catch (e) { toast.error('删除失败: ' + (e.message || '网络错误')) } }
 onMounted(() => { loadPermissions(); loadList() })
 </script>
 

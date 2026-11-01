@@ -6,6 +6,11 @@ const circleService = {
     return request('/api/circle/tags', 'GET')
   },
 
+  // 发布动态的话题池：全站聚合的交友口号/兴趣爱好/擅长游戏 + 平台标签库
+  async getTopicTagPool() {
+    return request('/api/circle/topic-tags', 'GET')
+  },
+
   async getPosts(params = {}) {
     const { tag, page = 1, pageSize = 20, sort = 'default' } = params
     const data = { page, pageSize }

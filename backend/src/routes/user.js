@@ -15,6 +15,9 @@ router.post('/change-mobile', authMiddleware, userController.changeMobile);
 router.get('/get', authMiddleware, userController.getUserInfo);
 // 个人中心/主页统计（?userId= 可看他人公开计数）
 router.get('/stats', authMiddleware, userController.getUserStats);
+// 邀请有礼：时效邀请码（24h 过期，支持手动刷新）
+router.get('/invite/code', authMiddleware, userController.getInviteCode);
+router.post('/invite/code/refresh', authMiddleware, userController.refreshInviteCode);
 // U-22：黑名单
 router.post('/block', authMiddleware, userController.blockUser);
 router.post('/unblock', authMiddleware, userController.unblockUser);
@@ -41,7 +44,5 @@ router.post('/pref', authMiddleware, userController.savePref);
 router.get('/skins', authMiddleware, userController.listSkins);
 router.post('/skins/purchase', authMiddleware, userController.purchaseSkin);
 router.post('/skins/use', authMiddleware, userController.useSkin);
-router.get('/level', authMiddleware, userController.getLevelInfo);
-router.post('/level/check-in', authMiddleware, userController.checkIn);
 
 module.exports = router;

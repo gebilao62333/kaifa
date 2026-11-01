@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import chatService from '../services/chatService'
 import socketService from '../services/socketService'
 import { STORAGE_KEYS } from '../common/constants'
+import { normalizeMediaUrls } from '../utils/mediaUrl'
 
 export const useChatStore = defineStore('chat', {
   state: () => ({
@@ -208,10 +209,12 @@ export const useChatStore = defineStore('chat', {
     },
 
     addMessage(message) {
-      const msgId = message.messageId ?? message.id
+      // App 端 socket 推送的媒体路径仍是相对 /uploads/，补成绝对地址后再入列
+      const normalized = normalizeMediaUrls(message)
+      const msgId = normalized.messageId ?? normalized.id
       const exists = this.messageList.some(m => (m.messageId ?? m.id) === msgId)
       if (!exists) {
-        this.messageList.push(message)
+        this.messageList.push(normalized)
       }
     },
 

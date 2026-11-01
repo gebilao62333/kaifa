@@ -1,5 +1,8 @@
 <template>
   <view class="not-found">
+    <view class="illustration">
+      <AppIcon name="ghost" :size="64" />
+    </view>
     <view class="code">404</view>
     <view class="text">页面不存在或已被移除</view>
     <button class="btn" type="button" @click="goHome">返回首页</button>
@@ -8,6 +11,7 @@
 
 <script setup>
 import { useRouter } from '@/common/route'
+import AppIcon from '@/components/AppIcon.vue'
 
 const router = useRouter()
 const goHome = () => router.replace('/home')
@@ -20,27 +24,43 @@ const goHome = () => router.replace('/home')
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 24px;
-  background: #f5f5f7;
+  padding: var(--space-xl);
+  background: var(--bg-page);
   text-align: center;
 }
+
+.illustration {
+  color: var(--text-hint);
+  margin-bottom: var(--space-sm);
+}
+
 .code {
-  font-size: 64px;
+  font-size: 56px;
   font-weight: 700;
-  color: #ff6b81;
+  color: var(--color-primary);
+  font-variant-numeric: tabular-nums;
 }
+
 .text {
-  margin: 12px 0 24px;
-  font-size: 15px;
-  color: #666;
+  margin: var(--space-sm) 0 var(--space-lg);
+  font-size: var(--font-base);
+  color: var(--text-secondary);
 }
+
 .btn {
-  padding: 10px 28px;
+  padding: var(--space-xs) var(--space-xl);
   border: none;
-  border-radius: 20px;
-  background: #ff6b81;
+  border-radius: var(--radius-pill);
+  background: var(--gradient-primary);
   color: #fff;
-  font-size: 15px;
+  font-size: var(--font-lg);
+  font-weight: 600;
   cursor: pointer;
+  box-shadow: var(--shadow-primary-btn);
+  transition: transform var(--duration-fast) var(--ease-standard);
+}
+
+.btn:active {
+  transform: scale(0.97);
 }
 </style>

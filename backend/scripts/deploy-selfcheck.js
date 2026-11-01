@@ -66,6 +66,17 @@ const get = (url, headers) => new Promise((resolve) => {
     tables.length >= 40 ? ok('mysql', '表数量 ' + tables.length) : warn('mysql', '表数量偏少: ' + tables.length + '（是否漏跑迁移/初始化 SQL？）');
     const [cardKey] = await sequelize.query("SHOW COLUMNS FROM xn_card LIKE 'card_key'");
     cardKey.length ? ok('mysql', 'xn_card.card_key 存在（密卡充值可用）') : fail('mysql', 'xn_card.card_key 缺失 → 请执行 node src/migrations/runMigrations.js');
+    // T-3：提现扣款账本表。缺表时 applyWithdraw 会整笔回滚 → 用户无法提现，必须在发布自检里硬失败。
+    const [walletLog] = await sequelize.query("SHOW TABLES LIKE 'xn_wallet_log'");
+    walletLog.length
+      ? ok('mysql', 'xn_wallet_log 存在（提现扣款/退款有账可查）')
+      : fail('mysql', 'xn_wallet_log 缺失 → 提现将整体失败，请先执行 node src/migrations/20261028000002_add_wallet_log.js');
+    if (walletLog.length) {
+      const [walletLogIdx] = await sequelize.query("SHOW INDEX FROM xn_wallet_log WHERE Key_name = 'uk_wallet_log_ref'");
+      walletLogIdx.length
+        ? ok('mysql', 'xn_wallet_log 唯一键 uk_wallet_log_ref 存在（同一单不会退两次）')
+        : fail('mysql', 'xn_wallet_log 唯一键 uk_wallet_log_ref 缺失 → 退款可能重复，请重建该表');
+    }
     const [ipCol] = await sequelize.query("SHOW COLUMNS FROM xn_user LIKE 'ip'");
     if (ipCol.length && /varchar\((\d+)\)/i.test(ipCol[0].Type) && Number(RegExp.$1) >= 45) ok('mysql', 'xn_user.ip 已放宽为 VARCHAR(45)');
     else warn('mysql', 'xn_user.ip 类型为 ' + (ipCol[0] ? ipCol[0].Type : '?') + '（手动迁移 20261003000002 可能未执行）');

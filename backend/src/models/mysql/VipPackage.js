@@ -19,15 +19,17 @@ const VipPackage = sequelize.define('xn_vip_package', {
     type: DataTypes.DECIMAL(10, 2),
     allowNull: true
   },
+  // 套餐描述/权益说明：管理端 AdminVipPackages 读写该列，模型缺字段会让入参被 Sequelize 静默丢弃
+  description: {
+    type: DataTypes.STRING(255),
+    allowNull: true,
+    defaultValue: '',
+    comment: '套餐描述/权益说明'
+  },
   duration: {
     type: DataTypes.INTEGER,
     allowNull: false,
     comment: '有效期天数'
-  },
-  level: {
-    type: DataTypes.INTEGER,
-    defaultValue: 1,
-    comment: 'VIP等级'
   },
   hot: {
     type: DataTypes.TINYINT(1),

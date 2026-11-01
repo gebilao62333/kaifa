@@ -8,7 +8,8 @@ const giftController = require('../../../src/controllers/gift');
 describe('导出契约 - giftService / giftController', () => {
   const REQUIRED_SERVICE_EXPORTS = [
     'sendGift', 'getGiftList', 'getGiftBag', 'withdraw',
-    'sendRedPacket', 'receiveRedPacket', 'getRedPacketHistory'
+    'sendRedPacket', 'receiveRedPacket', 'getRedPacketHistory',
+    'listRedPackets', 'getRedPacketDetail', 'deleteRedPacket'
   ];
 
   it('giftService 暴露路由依赖的全部方法', () => {

@@ -82,7 +82,6 @@ async function sampleIds() {
   t.gameId = await one('SELECT id FROM xn_game ORDER BY id LIMIT 1');
   t.orderId = await one('SELECT id FROM xn_game_order ORDER BY id DESC LIMIT 1');
   t.reserveId = await one('SELECT id FROM xn_reserve ORDER BY id DESC LIMIT 1');
-  t.slotId = await one('SELECT id FROM xn_reserve_slot ORDER BY id LIMIT 1');
   t.reportId = await one('SELECT id FROM xn_report ORDER BY id DESC LIMIT 1');
   t.feedbackId = await one('SELECT id FROM xn_feedback ORDER BY id DESC LIMIT 1');
   t.demandId = await one('SELECT id FROM xn_demand ORDER BY id DESC LIMIT 1');
@@ -113,7 +112,7 @@ const PREFIX_ID = [
   ['/api/admin/gift-logs', 'giftId'], ['/api/admin/orders', 'orderId'],
   ['/api/circle/post', 'postId'], ['/api/circle/comments', 'postId'],
   ['/api/games/companions', 'companionUserId'], ['/api/games/orders', 'orderId'],
-  ['/api/reserve/slots', 'companionUserId'], ['/api/reserve', 'reserveId'],
+  ['/api/reserve', 'reserveId'],
   ['/api/report', 'reportId'], ['/api/feedback', 'feedbackId'], ['/api/demand', 'demandId'],
   ['/api/album', 'photoId'], ['/api/virtual-user', 'virtualUserId'], ['/api/tag', 'tagId'],
   ['/api/vip', 'vipPackageId'], ['/api/chat', 'chatRoomId'], ['/api/wallet', 'withdrawId'],

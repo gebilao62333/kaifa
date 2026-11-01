@@ -1,86 +1,55 @@
 <template>
   <PageLayout>
     <template #nav>
-      <text class="back-btn" @click="goBack">←</text>
-      <text class="nav-title">我的记录</text>
-      <text class="placeholder"></text>
+      <NavBar title="我的记录" />
     </template>
 
-    <view class="tabs">
-      <view v-for="item in tabs" :key="item.id" class="tab" :class="{ active: tab === item.id }" @click="switchTab(item.id)">
-        {{ item.name }}
-      </view>
-    </view>
-
     <view class="content">
-      <view class="loading" v-if="loading">加载中...</view>
+      <ChipTabs :items="tabs" :model-value="tab" @change="switchTab" />
+
+      <StateBlock v-if="loading" state="loading" loading-text="加载记录..." />
+
+      <!-- 订单统计：四宫格指标 -->
+      <view v-else-if="tab === 'stats'" class="stats-grid">
+        <StatTile :value="stats.totalOrders || 0" label="累计订单" />
+        <StatTile :value="stats.completedOrders || 0" label="已完成" />
+        <StatTile :value="formatAmount(stats.totalSpent)" label="累计消费" />
+        <StatTile :value="stats.avgRating || 0" label="平均评分" />
+      </view>
 
       <template v-else>
-        <view class="empty" v-if="tab === 'gift' && giftList.length === 0">背包里还没有礼物</view>
-        <view class="record" v-for="item in giftList" :key="item.id" v-show="tab === 'gift'">
-          <image mode="aspectFill" class="record-avatar" :src="item.giftImage || DEFAULT_AVATAR" alt="" />
-          <view class="record-main">
-            <view class="record-title">{{ item.giftName || '礼物' }}</view>
-            <view class="record-desc">数量 {{ item.count || 0 }}</view>
-          </view>
+        <view v-if="rows.length > 0" class="record-list">
+          <RecordCard
+            v-for="(item, index) in rows"
+            :key="item.key || index"
+            :icon="item.icon"
+            :image="item.image"
+            :icon-bg="item.iconBg"
+            :title="item.title"
+            :desc="item.desc"
+          >
+            <button v-if="item.actionText" class="row-action" @click="item.action(item.raw)">
+              {{ item.actionText }}
+            </button>
+            <text v-else class="record-amount" :class="item.tone">{{ item.amount }}</text>
+          </RecordCard>
         </view>
 
-        <view class="empty" v-if="tab === 'redpacket' && redPacketList.length === 0">暂无红包记录</view>
-        <view class="record" v-for="item in redPacketList" :key="item.id + item.type" v-show="tab === 'redpacket'">
-          <view class="record-icon">{{ item.type === 'sent' ? '🧧' : '💰' }}</view>
-          <view class="record-main">
-            <view class="record-title">{{ item.desc || (item.type === 'sent' ? '发出红包' : '收到红包') }}</view>
-            <view class="record-desc">{{ formatTime(item.createTime) }}</view>
-          </view>
-          <text class="record-amount">{{ item.type === 'sent' ? '-' : '+' }}{{ formatAmount(item.amount) }}</text>
-        </view>
-
-        <view class="empty" v-if="tab === 'payment' && paymentList.length === 0">暂无支付记录</view>
-        <view class="record" v-for="item in paymentList" :key="item.orderId || item.orderNo" v-show="tab === 'payment'">
-          <view class="record-icon">💳</view>
-          <view class="record-main">
-            <view class="record-title">{{ payTypeText(item.payType) }} · {{ item.orderNo }}</view>
-            <view class="record-desc">{{ formatTime(item.createTime) }}</view>
-          </view>
-          <text class="record-amount">{{ statusText(item.status) }} {{ formatAmount(item.amount) }}</text>
-        </view>
-
-        <view class="empty" v-if="tab === 'call' && callList.length === 0">暂无通话记录</view>
-        <view class="record" v-for="item in callList" :key="item.callId" v-show="tab === 'call'">
-          <view class="record-icon">{{ item.callType === 2 ? '📹' : '📞' }}</view>
-          <view class="record-main">
-            <view class="record-title">{{ item.otherName || '用户' }}</view>
-            <view class="record-desc">{{ formatTime(item.createTime) }} · 时长 {{ item.duration || 0 }}s</view>
-          </view>
-          <text class="record-amount">{{ callStatusText(item.status) }}</text>
-        </view>
-
-        <view class="empty" v-if="tab === 'blocked' && blockedList.length === 0">黑名单为空</view>
-        <view class="record" v-for="item in blockedList" :key="'block-' + item.userId" v-show="tab === 'blocked'">
-          <image mode="aspectFill" class="record-avatar" :src="item.avatar || DEFAULT_AVATAR" alt="" />
-          <view class="record-main">
-            <view class="record-title">{{ item.nickname || '用户' }}</view>
-            <view class="record-desc">已拉黑</view>
-          </view>
-          <button class="unblock-btn" @click="unblock(item)">解除</button>
-        </view>
-
-        <view class="stats-grid" v-if="tab === 'stats'">
-          <view class="stat-card"><view class="stat-num">{{ stats.totalOrders || 0 }}</view><view class="stat-label">累计订单</view></view>
-          <view class="stat-card"><view class="stat-num">{{ stats.completedOrders || 0 }}</view><view class="stat-label">已完成</view></view>
-          <view class="stat-card"><view class="stat-num">{{ formatAmount(stats.totalSpent) }}</view><view class="stat-label">累计消费</view></view>
-          <view class="stat-card"><view class="stat-num">{{ stats.avgRating || 0 }}</view><view class="stat-label">平均评分</view></view>
-        </view>
+        <StateBlock v-else state="empty" :empty-icon="emptyIcon" :empty-text="emptyText" />
       </template>
     </view>
   </PageLayout>
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
-import { useRouter } from '@/common/route'
 import PageLayout from '../components/PageLayout.vue'
+import NavBar from '../components/ui/NavBar.vue'
+import ChipTabs from '../components/ui/ChipTabs.vue'
+import RecordCard from '../components/ui/RecordCard.vue'
+import StatTile from '../components/ui/StatTile.vue'
+import StateBlock from '../components/ui/StateBlock.vue'
 import giftService from '../services/giftService'
 import payService from '../services/payService'
 import trtcService from '../services/trtcService'
@@ -88,15 +57,15 @@ import gamesService from '../services/gamesService'
 import authService from '../services/authService'
 import { DEFAULT_AVATAR } from '../common/constants'
 
-const router = useRouter()
 const tabs = [
-  { id: 'gift', name: '礼物背包' },
-  { id: 'redpacket', name: '红包记录' },
-  { id: 'payment', name: '支付记录' },
-  { id: 'call', name: '通话记录' },
-  { id: 'stats', name: '订单统计' },
-  { id: 'blocked', name: '黑名单' }
+  { value: 'gift', label: '礼物背包' },
+  { value: 'redpacket', label: '红包记录' },
+  { value: 'payment', label: '支付记录' },
+  { value: 'call', label: '通话记录' },
+  { value: 'stats', label: '订单统计' },
+  { value: 'blocked', label: '黑名单' }
 ]
+
 const tab = ref('gift')
 const loading = ref(false)
 const giftList = ref([])
@@ -105,6 +74,24 @@ const paymentList = ref([])
 const callList = ref([])
 const stats = ref({})
 const blockedList = ref([])
+
+const EMPTY_TEXT = {
+  gift: '背包里还没有礼物',
+  redpacket: '暂无红包记录',
+  payment: '暂无支付记录',
+  call: '暂无通话记录',
+  blocked: '黑名单为空'
+}
+const EMPTY_ICON = {
+  gift: 'gift',
+  redpacket: 'red-packet',
+  payment: 'credit-card',
+  call: 'phone',
+  blocked: 'eye-off'
+}
+
+const emptyText = computed(() => EMPTY_TEXT[tab.value] || '暂无记录')
+const emptyIcon = computed(() => EMPTY_ICON[tab.value] || 'ghost')
 
 const pickData = (res) => (res && res.data !== undefined ? res.data : res)
 
@@ -137,7 +124,6 @@ const loadTab = async (id, silent = false) => {
 }
 
 const switchTab = (id) => {
-  if (tab.value === id) return
   tab.value = id
   loadTab(id)
 }
@@ -165,7 +151,61 @@ const unblock = async (item) => {
   }
 }
 
-const goBack = () => router.back()
+// 各 Tab 的数据形状不同，这里统一归一成 RecordCard 的行模型，页面只渲染一份列表
+const rows = computed(() => {
+  if (tab.value === 'gift') {
+    return giftList.value.map((item, index) => ({
+      key: `gift-${item.id || index}`,
+      image: item.giftImage || DEFAULT_AVATAR,
+      title: item.giftName || '礼物',
+      desc: `数量 ${item.count || 0}`,
+      amount: ''
+    }))
+  }
+  if (tab.value === 'redpacket') {
+    return redPacketList.value.map((item, index) => ({
+      key: `rp-${item.id || index}-${item.type}`,
+      icon: item.type === 'sent' ? 'red-packet' : 'coins',
+      iconBg: item.type === 'sent'
+        ? 'linear-gradient(135deg, #ef4444, #f87171)'
+        : 'linear-gradient(135deg, #f59e0b, #fbbf24)',
+      title: item.desc || (item.type === 'sent' ? '发出红包' : '收到红包'),
+      desc: formatTime(item.createTime),
+      amount: `${item.type === 'sent' ? '-' : '+'}${formatAmount(item.amount)}`,
+      tone: item.type === 'sent' ? 'expense' : 'income'
+    }))
+  }
+  if (tab.value === 'payment') {
+    return paymentList.value.map((item, index) => ({
+      key: `pay-${item.orderId || item.orderNo || index}`,
+      icon: 'credit-card',
+      title: `${payTypeText(item.payType)} · ${item.orderNo}`,
+      desc: formatTime(item.createTime),
+      amount: `${statusText(item.status)} ${formatAmount(item.amount)}`
+    }))
+  }
+  if (tab.value === 'call') {
+    return callList.value.map((item, index) => ({
+      key: `call-${item.callId || index}`,
+      icon: item.callType === 2 ? 'video' : 'phone',
+      title: item.otherName || '用户',
+      desc: `${formatTime(item.createTime)} · 时长 ${item.duration || 0}s`,
+      amount: callStatusText(item.status)
+    }))
+  }
+  if (tab.value === 'blocked') {
+    return blockedList.value.map((item, index) => ({
+      key: `block-${item.userId || index}`,
+      image: item.avatar || DEFAULT_AVATAR,
+      title: item.nickname || '用户',
+      desc: '已拉黑',
+      actionText: '解除',
+      action: unblock,
+      raw: item
+    }))
+  }
+  return []
+})
 
 // 返回记录中心时静默刷新当前 tab，不闪 loading、不重复首载
 const refreshOnShow = () => {
@@ -185,31 +225,71 @@ onShow(() => {
 </script>
 
 <style scoped>
-.back-btn, .placeholder { width: 40px; font-size: 20px; color: #fff; cursor: pointer; }
-.nav-title { flex: 1; text-align: center; font-size: 18px; font-weight: bold; color: #fff; }
-.tabs { display: flex; gap: 8px; padding: 12px 16px; overflow-x: auto; background: #fff; }
-.tab { flex-shrink: 0; padding: 6px 14px; border-radius: 16px; background: #f2f3f5; color: #666; font-size: 13px; cursor: pointer; }
-.tab.active { background: var(--gradient-primary, linear-gradient(135deg, #667eea, #764ba2)); color: #fff; }
-.content { padding: 12px 16px 24px; }
-.loading, .empty { padding: 40px 0; text-align: center; color: #999; font-size: 14px; }
-.record { display: flex; align-items: center; gap: 12px; padding: 14px; margin-bottom: 10px; background: #fff; border-radius: 12px; box-shadow: 0 2px 12px rgba(0,0,0,0.04); }
-.record-avatar { width: 42px; height: 42px; border-radius: 10px; object-fit: cover; }
-.record-icon { width: 42px; height: 42px; display: flex; align-items: center; justify-content: center; font-size: 22px; background: #f7f8fa; border-radius: 10px; }
-.record-main { flex: 1; min-width: 0; }
-.record-title { font-size: 14px; color: #333; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.record-desc { margin-top: 4px; font-size: 12px; color: #999; }
-.record-amount { font-size: 13px; color: #666; }
-.unblock-btn {
-  padding: 6px 14px;
-  border: 1px solid #e5e5e5;
-  border-radius: 16px;
-  background: #fff;
-  color: #666;
-  font-size: 12px;
+/* 记录中心页返回按钮单独设为 30×30，不影响其他页面 */
+:deep(.back-btn) {
+  width: 30px !important;
+  height: 30px !important;
+  min-width: 30px !important;
+  min-height: 30px !important;
+}
+
+.content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--page-gutter) 0;
+}
+
+.record-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-sm);
+  padding: var(--space-sm) 0;
+  background: var(--card-bg, #fff);
+  border-radius: var(--card-radius, 12px);
+  border: var(--card-border, 1px solid var(--border));
+}
+
+.record-amount {
+  flex: none;
+  font-size: var(--font-sm);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.record-amount.income {
+  color: var(--color-success);
+}
+
+.record-amount.expense {
+  color: var(--color-danger);
+}
+
+.row-action {
+  flex: none;
+  padding: var(--space-2xs) var(--space-sm);
+  font-size: var(--font-xs);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong);
+  background: var(--surface, #fff);
+  color: var(--text-secondary);
   cursor: pointer;
 }
-.stats-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
-.stat-card { padding: 20px; background: #fff; border-radius: 12px; text-align: center; box-shadow: 0 2px 12px rgba(0,0,0,0.04); }
-.stat-num { font-size: 22px; font-weight: 600; color: #333; }
-.stat-label { margin-top: 6px; font-size: 12px; color: #999; }
+
+.row-action:active {
+  opacity: 0.7;
+}
+
+/* 桌面端标签组居中，移动端保持横滑（避免居中后左侧标签被裁） */
+@media (min-width: 768px) {
+  .content {
+    padding: var(--space-sm) 0 0;
+  }
+}
 </style>

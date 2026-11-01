@@ -58,6 +58,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useAdminApi } from '../../composables/useAdminApi'
 import { useToast } from '../../composables/useToast'
+import { askConfirm } from '../../composables/useConfirm'
 import { canManageAdmin, filterAssignableRoles, hasPermission, readStoredAdmin } from '../../common/adminPermission'
 const { page, pageSize, total, totalPages, formatTime, getHost, getHeaders } = useAdminApi()
 const toast = useToast()
@@ -123,7 +124,7 @@ const save = async () => {
     if (result.code === 200 || result.code === 0) { toast.success('保存成功'); showModal.value = false; loadList() } else { toast.error(result.message || '保存失败') }
   } catch (e) { toast.error('保存失败: ' + (e.message || '网络错误')) }
 }
-const remove = async (a) => { if (!canEditRow(a)) { toast.error('无权删除该管理员'); return } if (!confirm(`确定删除管理员 ${a.username}?`)) return; try { await fetch(`${getHost()}/api/admin-manage/admins/${a.id}`, { method: 'DELETE', headers: { Authorization: getHeaders().Authorization } }); toast.success('管理员已删除'); loadList() } catch (e) { toast.error('删除失败: ' + (e.message || '网络错误')) } }
+const remove = async (a) => { if (!canEditRow(a)) { toast.error('无权删除该管理员'); return } if (!(await askConfirm(`确定删除管理员 ${a.username}?`))) return; try { await fetch(`${getHost()}/api/admin-manage/admins/${a.id}`, { method: 'DELETE', headers: { Authorization: getHeaders().Authorization } }); toast.success('管理员已删除'); loadList() } catch (e) { toast.error('删除失败: ' + (e.message || '网络错误')) } }
 onMounted(() => { loadCurrentAdmin(); loadList(); loadRoles() })
 </script>
 

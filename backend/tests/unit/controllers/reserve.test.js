@@ -2,9 +2,6 @@ const reserveController = require('../../../src/controllers/reserve');
 
 jest.mock('../../../src/services', () => ({
   reserveService: {
-    getAvailableSlots: jest.fn(),
-    batchCreateSlots: jest.fn(),
-    toggleSlot: jest.fn(),
     createReserve: jest.fn(),
     confirmReserve: jest.fn(),
     rejectReserve: jest.fn(),
@@ -28,76 +25,6 @@ const mockRes = () => {
 
 describe('Controller - Reserve', () => {
   beforeEach(() => jest.clearAllMocks());
-
-  it('getSlots rejects missing params', async () => {
-    const res = mockRes();
-    await reserveController.getSlots(mockReq({ query: {} }), res);
-    expect(res.status).toHaveBeenCalledWith(400);
-  });
-
-  it('getSlots returns slots', async () => {
-    reserveService.getAvailableSlots.mockResolvedValue([]);
-    const res = mockRes();
-    await reserveController.getSlots(mockReq({ query: { companionId: '2', date: '2026-01-01', gameId: '3' } }), res);
-    expect(reserveService.getAvailableSlots).toHaveBeenCalledWith(2, '2026-01-01', 3, false);
-    expect(res.status).toHaveBeenCalledWith(200);
-  });
-
-  it('getSlots passes includeDisabled=true through to the service', async () => {
-    reserveService.getAvailableSlots.mockResolvedValue([]);
-    const res = mockRes();
-    await reserveController.getSlots(mockReq({ query: { companionId: '2', date: '2026-01-01', includeDisabled: '1' } }), res);
-    expect(reserveService.getAvailableSlots).toHaveBeenCalledWith(2, '2026-01-01', null, true);
-  });
-
-  it('getSlots maps error to 500', async () => {
-    reserveService.getAvailableSlots.mockRejectedValue(new Error('bad'));
-    const res = mockRes();
-    await reserveController.getSlots(mockReq({ query: { companionId: 2, date: 'd' } }), res);
-    expect(res.status).toHaveBeenCalledWith(500);
-  });
-
-  it('batchCreateSlots rejects empty slots', async () => {
-    const res = mockRes();
-    await reserveController.batchCreateSlots(mockReq({ body: { slots: [] } }), res);
-    expect(res.status).toHaveBeenCalledWith(400);
-  });
-
-  it('batchCreateSlots succeeds with defaults', async () => {
-    reserveService.batchCreateSlots.mockResolvedValue(true);
-    const res = mockRes();
-    await reserveController.batchCreateSlots(mockReq({ body: { slots: [{ time: '10:00' }] } }), res);
-    expect(reserveService.batchCreateSlots).toHaveBeenCalledWith(100001, 0, [{ time: '10:00' }]);
-    expect(res.status).toHaveBeenCalledWith(200);
-  });
-
-  it('batchCreateSlots maps error to 500', async () => {
-    reserveService.batchCreateSlots.mockRejectedValue(new Error('bad'));
-    const res = mockRes();
-    await reserveController.batchCreateSlots(mockReq({ body: { slots: [1] } }), res);
-    expect(res.status).toHaveBeenCalledWith(500);
-  });
-
-  it('toggleSlot rejects missing id', async () => {
-    const res = mockRes();
-    await reserveController.toggleSlot(mockReq({ body: {} }), res);
-    expect(res.status).toHaveBeenCalledWith(400);
-  });
-
-  it('toggleSlot succeeds', async () => {
-    reserveService.toggleSlot.mockResolvedValue({ status: 1 });
-    const res = mockRes();
-    await reserveController.toggleSlot(mockReq({ body: { slotId: '4' } }), res);
-    expect(reserveService.toggleSlot).toHaveBeenCalledWith(100001, 4);
-    expect(res.status).toHaveBeenCalledWith(200);
-  });
-
-  it('toggleSlot maps error to 422', async () => {
-    reserveService.toggleSlot.mockRejectedValue(new Error('bad'));
-    const res = mockRes();
-    await reserveController.toggleSlot(mockReq({ body: { slotId: 4 } }), res);
-    expect(res.status).toHaveBeenCalledWith(422);
-  });
 
   it('createReserve rejects missing params', async () => {
     const res = mockRes();
@@ -136,10 +63,14 @@ describe('Controller - Reserve', () => {
     });
 
     it(fn + ' succeeds', async () => {
-      reserveService[serviceFn].mockResolvedValue(true);
+      reserveService[serviceFn].mockResolvedValue(fn === 'rejectReserve' ? { refundAmount: 0 } : true);
       const res = mockRes();
       await reserveController[fn](mockReq({ body: { reserveId: '9' } }), res);
-      expect(reserveService[serviceFn]).toHaveBeenCalledWith(100001, 9);
+      if (fn === 'rejectReserve') {
+        expect(reserveService[serviceFn]).toHaveBeenCalledWith(100001, 9, undefined);
+      } else {
+        expect(reserveService[serviceFn]).toHaveBeenCalledWith(100001, 9);
+      }
       expect(res.status).toHaveBeenCalledWith(200);
     });
 

@@ -29,7 +29,7 @@
 | `CORS_ORIGIN` | 填真实域名（逗号分隔），**不要用 `*`** |
 | `SERVER_URL` | 公网地址；不填微信支付回调会落到 `localhost`（当前不接微信支付，可暂不填） |
 | `NODE_ENV` | **生产必须 `production`**：非 production 时换号/登录等接口会在测试模式下回传验证码，存在账号接管风险 |
-| `SMS_TEST_MODE` / `SMS_TEST_PHONES` | 上线必须关闭（或只保留内测白名单并确保不会长期开放）；开启时验证码会回传前端 |
+| `SMS_TEST_MODE` / `SMS_TEST_PHONES` | 内测白名单，建议上线关闭；但 2026-10-22 起**未配置真实短信凭据（`SMS_APP_ID`/`SMS_SECRET_ID`/`SMS_SECRET_KEY`）时验证码本就会回传**，配齐三项后自动切真实短信，无需手动关开关 |
 
 > **v1.0.12 发版新增迁移**：`20261021120000_add_companion_apply_fields.js`（xn_companion_profile 5 列）。上线前先 `node scripts/backup.js --mode=local --target=mysql` 备份，再执行 `npm run migrate` 并连跑两次验幂等；迁移失败只告警不阻断启动，必须回库确认列已存在。
 

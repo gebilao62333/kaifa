@@ -21,21 +21,36 @@ class WebRTCCallService {
     this.onCallStateChange = null
     this.callState = 'idle'
     this.cleanupDone = false
+    // 摄像头不可用时（如同浏览器多标签抢占）的标记：
+    // 通话仍按视频类型计费，但本地只有音频流；由页面提示用户手动决策。
+    this.videoUnavailable = false
+    this.onVideoUnavailable = null
+    // ICE disconnected 是瞬时状态，可能自动恢复为 connected；
+    // 用定时器延迟确认，避免网络抖动导致误挂断。
+    this._iceDisconnectedTimer = null
   }
 
-  setCallbacks({ onRemoteStream, onLocalStream, onCallStateChange }) {
+  setCallbacks({ onRemoteStream, onLocalStream, onCallStateChange, onVideoUnavailable }) {
     if (onRemoteStream) this.onRemoteStream = onRemoteStream
     if (onLocalStream) this.onLocalStream = onLocalStream
     if (onCallStateChange) this.onCallStateChange = onCallStateChange
+    if (onVideoUnavailable) this.onVideoUnavailable = onVideoUnavailable
 
     // 被叫是「先接听后挂载页面」：流/状态可能已经就绪，立即回灌一次，
     // 否则远端画面与声音会因为回调注册太晚而丢失。
+    // 注意：只回灌「活动中」的状态，终态（disconnected/failed/ended/idle）
+    // 不回灌——否则上一通已结束通话残留的 disconnected 会被当成当前通话的挂断事件，
+    // 导致新通话在 setCallbacks 时立刻触发 1.5s 后自动挂断。
+    const REPLAYABLE_STATES = ['calling', 'ringing', 'connecting', 'connected', 'completed']
     if (this.onLocalStream && this.localStream) this.onLocalStream(this.localStream)
     if (this.onRemoteStream && this.remoteStream) this.onRemoteStream(this.remoteStream)
-    if (this.onCallStateChange && this.callState && this.callState !== 'idle') this.onCallStateChange(this.callState)
+    if (this.onCallStateChange && this.callState && REPLAYABLE_STATES.includes(this.callState)) {
+      this.onCallStateChange(this.callState)
+    }
   }
 
   _setState(state) {
+    console.log('[WebRTC] setState:', this.callState, '->', state, 'cleanupDone:', this.cleanupDone)
     this.callState = state
     if (this.onCallStateChange) this.onCallStateChange(state)
   }
@@ -56,20 +71,77 @@ class WebRTCCallService {
     }
 
     pc.oniceconnectionstatechange = () => {
-      if (pc.iceConnectionState === 'disconnected' || pc.iceConnectionState === 'failed') {
-        this._setState('disconnected')
-      } else if (pc.iceConnectionState === 'connected') {
+      console.log('[WebRTC] iceConnectionState:', pc.iceConnectionState, 'cleanupDone:', this.cleanupDone)
+      // 清理阶段（hangup/cleanup 已执行）关闭 PeerConnection 会异步触发
+      // disconnected 事件，此时再 setState 会把已置为 ended/idle 的状态覆盖回
+      // disconnected，导致下一通新通话在 setCallbacks 回灌时被误判为已挂断。
+      if (this.cleanupDone) return
+
+      const iceState = pc.iceConnectionState
+
+      // connected / completed：清除延迟确认定时器，恢复通话状态
+      if (iceState === 'connected' || iceState === 'completed') {
+        if (this._iceDisconnectedTimer) {
+          clearTimeout(this._iceDisconnectedTimer)
+          this._iceDisconnectedTimer = null
+          console.log('[WebRTC] ICE recovered to connected, cancelled disconnect timer')
+        }
         this._setState('connected')
+        return
+      }
+
+      // failed：ICE 协商彻底失败，立即挂断
+      if (iceState === 'failed') {
+        if (this._iceDisconnectedTimer) {
+          clearTimeout(this._iceDisconnectedTimer)
+          this._iceDisconnectedTimer = null
+        }
+        this._setState('disconnected')
+        return
+      }
+
+      // disconnected：瞬时状态，延迟 5s 确认；期间若恢复 connected 则取消
+      if (iceState === 'disconnected') {
+        if (this._iceDisconnectedTimer) return
+        console.log('[WebRTC] ICE disconnected, starting 5s confirm timer')
+        this._iceDisconnectedTimer = setTimeout(() => {
+          this._iceDisconnectedTimer = null
+          // 5s 后仍未恢复，确认断开
+          if (!this.cleanupDone && pc.iceConnectionState === 'disconnected') {
+            console.log('[WebRTC] ICE disconnected confirmed after 5s, hanging up')
+            this._setState('disconnected')
+          }
+        }, 5000)
       }
     }
   }
 
   async _getLocalMedia(callType) {
-    const constraints = callType === 2
-      ? { video: { width: 640, height: 480 }, audio: true }
-      : { audio: true, video: false }
-
-    this.localStream = await navigator.mediaDevices.getUserMedia(constraints)
+    if (callType === 2) {
+      // 视频通话：优先获取摄像头 + 麦克风
+      const videoConstraints = { video: { width: 640, height: 480 }, audio: true }
+      console.log('[WebRTC] getUserMedia(video) start, constraints:', JSON.stringify(videoConstraints))
+      try {
+        this.localStream = await navigator.mediaDevices.getUserMedia(videoConstraints)
+        this.videoUnavailable = false
+        console.log('[WebRTC] getUserMedia(video) success, tracks:', this.localStream.getTracks().map(t => t.kind))
+      } catch (videoErr) {
+        // 摄像头不可用（如同浏览器多标签抢占、无权限、无设备）：
+        // 不自动切换为语音通话（callType 仍为 2，计费不变），仅降级本地媒体为纯音频，
+        // 并通过 onVideoUnavailable 通知页面提示用户，由用户手动决策是否挂断切语音。
+        console.warn('[WebRTC] video getUserMedia failed, using audio-only media:', videoErr?.message || videoErr)
+        this.videoUnavailable = true
+        const audioConstraints = { audio: true, video: false }
+        this.localStream = await navigator.mediaDevices.getUserMedia(audioConstraints)
+        console.log('[WebRTC] audio-only media success, tracks:', this.localStream.getTracks().map(t => t.kind))
+        if (this.onVideoUnavailable) this.onVideoUnavailable(videoErr?.message || '摄像头不可用')
+      }
+    } else {
+      const constraints = { audio: true, video: false }
+      console.log('[WebRTC] getUserMedia(audio) start, constraints:', JSON.stringify(constraints))
+      this.localStream = await navigator.mediaDevices.getUserMedia(constraints)
+      console.log('[WebRTC] getUserMedia(audio) success, tracks:', this.localStream.getTracks().map(t => t.kind))
+    }
     if (this.onLocalStream) this.onLocalStream(this.localStream)
 
     this.localStream.getTracks().forEach(track => {
@@ -109,6 +181,7 @@ class WebRTCCallService {
     this.callType = callType
     this.callId = callId
     this.cleanupDone = false
+    this.videoUnavailable = false
     this.attachSignalListeners()
     this._setState('calling')
 
@@ -137,7 +210,7 @@ class WebRTCCallService {
         })
       }
     } catch (error) {
-      console.error('WebRTC 发起通话失败:', error)
+      console.error('[WebRTC] 发起通话失败:', error)
       this._setState('failed')
       throw error
     }
@@ -153,6 +226,7 @@ class WebRTCCallService {
 
   // 获取localDescription后延迟发送的offer
   sendDelayedOffer() {
+    console.log('[WebRTC] sendDelayedOffer, has localDescription:', !!(this.peerConnection && this.peerConnection.localDescription))
     if (this.peerConnection && this.peerConnection.localDescription) {
       socketService.emit('webrtc_offer', {
         toId: this.remoteUserId,
@@ -168,6 +242,7 @@ class WebRTCCallService {
     this.callType = callType
     this.callId = callId
     this.cleanupDone = false
+    this.videoUnavailable = false
     this.attachSignalListeners()
     this._setState('ringing')
 
@@ -191,6 +266,7 @@ class WebRTCCallService {
 
   // ===== 收到Offer =====
   async handleOffer(fromId, sdp) {
+    console.log('[WebRTC] handleOffer from:', fromId, 'has PC:', !!this.peerConnection)
     try {
       // 如果还没有peerConnection（主叫方收到被叫方offer的特殊情况）
       if (!this.peerConnection) {
@@ -229,6 +305,7 @@ class WebRTCCallService {
 
   // ===== 收到Answer =====
   async handleAnswer(fromId, sdp) {
+    console.log('[WebRTC] handleAnswer from:', fromId)
     try {
       await this.peerConnection.setRemoteDescription(new RTCSessionDescription(sdp))
 
@@ -309,6 +386,11 @@ class WebRTCCallService {
   _cleanupMedia() {
     if (this.cleanupDone) return
     this.cleanupDone = true
+
+    if (this._iceDisconnectedTimer) {
+      clearTimeout(this._iceDisconnectedTimer)
+      this._iceDisconnectedTimer = null
+    }
 
     if (this.localStream) {
       this.localStream.getTracks().forEach(track => track.stop())

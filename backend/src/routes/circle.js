@@ -43,6 +43,7 @@ const repostPostSchema = {
 };
 
 router.get('/tags', circleController.getTags);
+router.get('/topic-tags', circleController.getTopicTags);
 router.get('/posts', optionalAuth, circleController.getPosts);
 router.get('/admin/posts', adminAuth, circleController.getAdminPosts);
 router.get('/post/:id', optionalAuth, circleController.getPostDetail);

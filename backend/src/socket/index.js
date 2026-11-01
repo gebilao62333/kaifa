@@ -6,6 +6,8 @@ const p2pRelay = require('../utils/p2pRelay');
 const logger = require('../utils/logger');
 const config = require('../config');
 const { Redis } = require('ioredis');
+const { parseId, hasChatRelationship } = require('../utils/socialPrivacy');
+const { getPrivacyPrefs, getStealthSettings } = require('../utils/privacyPrefs');
 
 let io = null;
 
@@ -134,6 +136,34 @@ const initializeSocket = (socketIO) => {
     
     const device = socket.handshake.headers['user-agent'] || '';
     await updateUserOnlineStatus(socket.userId, true, socket.id, device);
+
+    // 在线状态订阅：只有与目标存在会话关系的对端才能 watch，
+    // 上线/下线时只推给订阅者（不向全站广播，避免在线枚举，延续审计 M-11 的收敛口径）
+    socket.on('presence:watch', async (data) => {
+      try {
+        if (!allowEvent(socket)) return;
+        const peerId = parseId(data && data.peerId);
+        if (!peerId) return;
+        if (peerId !== Number(socket.userId) && !(await hasChatRelationship(socket.userId, peerId))) {
+          return;
+        }
+        socket.join(`presence-watch:${peerId}`);
+        const online = peerId === Number(socket.userId)
+          ? await isUserOnline(peerId)
+          : await isPubliclyOnline(peerId);
+        socket.emit('presence:update', { userId: peerId, online: !!online });
+      } catch (error) {
+        logger.error('presence watch 错误:', error);
+      }
+    });
+
+    socket.on('presence:unwatch', (data) => {
+      const peerId = parseId(data && data.peerId);
+      if (peerId) socket.leave(`presence-watch:${peerId}`);
+    });
+
+    // 上线广播：按隐私开关换算为对外可见的在线状态
+    isPubliclyOnline(socket.userId).then((online) => emitPresence(socket.userId, online));
     
     socket.on('private_message', async (data) => {
       try {
@@ -373,7 +403,11 @@ const initializeSocket = (socketIO) => {
     
     socket.on('disconnect', async () => {
       logger.info(`用户 ${socket.userId} 已断开连接`);
+      // 同一用户可能还有其它标签页/设备在线：最后一个连接断开才置离线并广播
+      const room = io && io.sockets.adapter.rooms.get(`user:${socket.userId}`);
+      if (room && room.size > 0) return;
       await updateUserOnlineStatus(socket.userId, false);
+      emitPresence(socket.userId, false);
     });
 
     // P2P 信令统一校验（审计 M-10）：目标/请求 ID 必须合法，且任何转发的媒体 URL 必须指向
@@ -502,6 +536,29 @@ const updateUserOnlineStatus = async (userId, isOnline, socketId, device) => {
 const isUserOnline = async (userId) => {
   const session = await UserSession.findOne({ userId });
   return !!session;
+};
+
+// 对外可见的在线状态：关闭「显示在线」或开启隐身/隐藏在线时一律按离线返回（C-9 / U-20）
+const isPubliclyOnline = async (userId) => {
+  try {
+    if (!(await isUserOnline(userId))) return false;
+    const prefs = await getPrivacyPrefs(userId);
+    const stealth = await getStealthSettings(userId);
+    if (!prefs.showOnline || stealth.stealth || stealth.hideOnline) return false;
+    return true;
+  } catch (e) {
+    // 隐私读取失败时按离线处理，避免误把用户状态暴露出去
+    return false;
+  }
+};
+
+// 只推给「正在查看与该用户会话」的订阅者，不做全站广播
+const emitPresence = (userId, online) => {
+  if (!io) return;
+  io.to(`presence-watch:${userId}`).emit('presence:update', {
+    userId: Number(userId),
+    online: !!online
+  });
 };
 
 const sendToUser = (userId, event, data) => {

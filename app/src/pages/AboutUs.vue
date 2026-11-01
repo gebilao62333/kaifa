@@ -1,57 +1,33 @@
 <template>
   <PageLayout>
     <template #nav>
-      <text class="back-btn" @click="goBack">←</text>
-      <text class="nav-title">关于我们</text>
-      <text class="placeholder"></text>
+      <NavBar title="关于我们" />
     </template>
 
     <view class="content">
-      <view class="logo-card">
-        <view class="logo-icon">🎮</view>
+      <section class="logo-card">
+        <view class="logo-icon"><AppIcon name="gamepad" :size="56" /></view>
         <view class="app-name">eu搭子</view>
         <view class="app-version">版本 1.0.0</view>
-      </view>
+      </section>
 
-      <view class="menu-list">
-        <view class="menu-item" @click="showPage('user')">
-          <text class="menu-text">用户协议</text>
-          <text class="menu-arrow">›</text>
-        </view>
-        <view class="menu-item" @click="showPage('privacy')">
-          <text class="menu-text">隐私政策</text>
-          <text class="menu-arrow">›</text>
-        </view>
-        <view class="menu-item">
-          <text class="menu-text">版本更新</text>
-          <text class="menu-tag">已是最新</text>
-          <text class="menu-arrow">›</text>
-        </view>
-        <view class="menu-item">
-          <text class="menu-text">给我们评分</text>
-          <text class="menu-arrow">›</text>
-        </view>
-        <view class="menu-item" @click="showContact">
-          <text class="menu-text">联系客服</text>
-          <text class="menu-arrow">›</text>
-        </view>
-      </view>
+      <ListCard>
+        <ListRow label="用户协议" arrow clickable @click="showPage('user')" />
+        <ListRow label="隐私政策" arrow clickable @click="showPage('privacy')" />
+        <ListRow label="版本更新" arrow>
+          <template #value>
+            <text class="menu-tag">已是最新</text>
+          </template>
+        </ListRow>
+        <ListRow label="给我们评分" arrow />
+        <ListRow label="联系客服" arrow clickable @click="showContact" />
+      </ListCard>
 
-      <view class="info-card">
-        <view class="info-title">公司信息</view>
-        <view class="info-item">
-          <text class="info-label">公司名称</text>
-          <text class="info-value">北京多客科技有限公司</text>
-        </view>
-        <view class="info-item">
-          <text class="info-label">成立时间</text>
-          <text class="info-value">2023年</text>
-        </view>
-        <view class="info-item">
-          <text class="info-label">官方网站</text>
-          <text class="info-value">www.eudazi.com</text>
-        </view>
-      </view>
+      <ListCard title="公司信息">
+        <ListRow label="公司名称" value="北京多客科技有限公司" />
+        <ListRow label="成立时间" value="2023年" />
+        <ListRow label="官方网站" value="www.eudazi.com" />
+      </ListCard>
 
       <view class="copyright">
         Copyright © 2023-2024 多客科技
@@ -60,44 +36,40 @@
       </view>
     </view>
 
-    <view class="modal" v-if="showModal" @click.self="closeModal">
-      <view class="modal-content">
-        <view class="modal-header">
-          <text class="modal-title">{{ modalTitle }}</text>
-          <text class="modal-close" @click="closeModal">×</text>
-        </view>
-        <view class="modal-body">
-          <view class="modal-text" v-if="modalType === 'contact'">
-            <view>客服热线：400-888-8888</view>
-            <view>服务时间：9:00-21:00</view>
-            <view>客服邮箱：service@eudazi.com</view>
-          </view>
-          <view class="modal-text" v-else>
-            <view>欢迎使用eu搭子平台！</view>
-            <view>在使用我们的服务前，请仔细阅读并理解本协议的全部内容。</view>
-            <view>我们将严格保护用户的个人信息安全。</view>
-            <view>更多详细内容请查看完整协议文档。</view>
-          </view>
-        </view>
+    <CenterModal
+      :model-value="showModal"
+      :title="modalTitle"
+      :teleport="false"
+      overlay-class="modal"
+      @update:model-value="!$event && closeModal()"
+    >
+      <view class="modal-text" v-if="modalType === 'contact'">
+        <view>客服热线：400-888-8888</view>
+        <view>服务时间：9:00-21:00</view>
+        <view>客服邮箱：service@eudazi.com</view>
       </view>
-    </view>
+      <view class="modal-text" v-else>
+        <view>欢迎使用 eu搭子平台。</view>
+        <view>在使用我们的服务前，请仔细阅读并理解本协议的全部内容。</view>
+        <view>我们将严格保护用户的个人信息安全。</view>
+        <view>更多详细内容请查看完整协议文档。</view>
+      </view>
+    </CenterModal>
   </PageLayout>
 </template>
 
 <script setup>
 import { ref } from 'vue'
-import { useRouter } from '@/common/route'
 import PageLayout from '../components/PageLayout.vue'
-
-const router = useRouter()
+import NavBar from '../components/ui/NavBar.vue'
+import ListCard from '../components/ui/ListCard.vue'
+import ListRow from '../components/ui/ListRow.vue'
+import CenterModal from '../components/ui/CenterModal.vue'
+import AppIcon from '@/components/AppIcon.vue'
 
 const showModal = ref(false)
 const modalTitle = ref('')
 const modalType = ref('')
-
-const goBack = () => {
-  router.back()
-}
 
 const showPage = (type) => {
   modalType.value = type
@@ -117,192 +89,68 @@ const closeModal = () => {
 </script>
 
 <style scoped>
-.back-btn,
-.placeholder {
-  width: 40px;
-  font-size: 20px;
-  color: white;
-  cursor: pointer;
-}
-
-.nav-title {
-  flex: 1;
-  text-align: center;
-  font-size: 18px;
-  font-weight: bold;
-  color: white;
-}
-
 .content {
-  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--page-gutter) 0;
 }
 
 .logo-card {
-  background: white;
-  border-radius: 0px;
-  padding: 30px 20px;
+  background: var(--card-bg, #fff);
+  border-radius: var(--card-radius);
+  padding: var(--space-xl) var(--space-lg);
   text-align: center;
-  margin: 12px 0 0;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+  border: 1px solid var(--border);
 }
 
 .logo-icon {
-  font-size: 64px;
-  margin-bottom: 12px;
+  color: var(--color-primary);
+  margin-bottom: var(--space-sm);
+  display: flex;
+  justify-content: center;
 }
 
 .app-name {
-  font-size: 22px;
-  font-weight: bold;
-  color: #333;
-  margin-bottom: 6px;
+  font-size: var(--font-2xl);
+  font-weight: 700;
+  color: var(--text-primary);
+  margin-bottom: var(--space-2xs);
 }
 
 .app-version {
-  font-size: 13px;
-  color: #999;
-}
-
-.menu-list {
-  background: white;
-  border-radius: 0px;
-  margin: 12px 0 0;
-  overflow: hidden;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
-}
-
-.menu-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 16px 20px;
-  border-bottom: 1px solid #f5f5f5;
-  cursor: pointer;
-  transition: background-color 0.2s;
-}
-
-.menu-item:last-child {
-  border-bottom: none;
-}
-
-.menu-item:active {
-  background-color: #f9f9f9;
-}
-
-.menu-text {
-  font-size: 15px;
-  color: #333;
+  font-size: var(--font-sm);
+  color: var(--text-muted);
 }
 
 .menu-tag {
-  font-size: 13px;
-  color: #34c759;
-  background: rgba(52,199,89,0.1);
-  padding: 4px 10px;
-  border-radius: 12px;
-  margin-right: 8px;
-}
-
-.menu-arrow {
-  font-size: 18px;
-  color: #ccc;
-}
-
-.info-card {
-  background: white;
-  border-radius: 0px;
-  padding: 20px;
-  margin: 12px 0 0;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
-}
-
-.info-title {
-  font-size: 15px;
-  font-weight: 500;
-  color: #333;
-  margin-bottom: 16px;
-}
-
-.info-item {
-  display: flex;
-  justify-content: space-between;
-  padding: 12px 0;
-  border-bottom: 1px solid #f5f5f5;
-}
-
-.info-item:last-child {
-  border-bottom: none;
-}
-
-.info-label {
-  font-size: 14px;
-  color: #666;
-}
-
-.info-value {
-  font-size: 14px;
-  color: #333;
+  font-size: var(--font-xs);
+  color: var(--color-success);
+  background: var(--color-success-soft);
+  padding: 2px var(--space-xs);
+  border-radius: var(--radius-pill);
 }
 
 .copyright {
   text-align: center;
-  font-size: 12px;
-  color: #ccc;
+  font-size: var(--font-xs);
+  color: var(--text-hint);
   line-height: 1.8;
+  padding-bottom: var(--space-sm);
 }
 
-.modal {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0,0,0,0.5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
-}
-
-.modal-content {
-  width: 85%;
-  max-width: 360px;
-  background: white;
-  border-radius: 16px;
-  overflow: hidden;
-  max-height: 80vh;
-}
-
-.modal-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 16px 20px;
-  border-bottom: 1px solid #f5f5f5;
-}
-
-.modal-title {
-  font-size: 17px;
-  font-weight: bold;
-  color: #333;
-}
-
-.modal-close {
-  font-size: 24px;
-  color: #999;
-  cursor: pointer;
-}
-
-.modal-body {
-  padding: 20px;
-  max-height: 60vh;
-  overflow-y: auto;
-}
-
+/* 弹层容器/标题由 CenterModal 提供，这里只留协议/联系方式正文样式 */
 .modal-text view {
-  font-size: 14px;
-  color: #666;
+  font-size: var(--font-base);
+  color: var(--text-secondary);
   line-height: 1.8;
-  margin-bottom: 12px;
+  margin-bottom: var(--space-sm);
+}
+
+/* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+@media (min-width: 768px) {
+  .content {
+    padding: var(--space-sm) 0 0;
+  }
 }
 </style>

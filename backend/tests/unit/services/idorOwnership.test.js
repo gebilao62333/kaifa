@@ -9,7 +9,7 @@ jest.mock('../../../src/models', () => {
   });
   return {
     Game: model(), CompanionProfile: model(), GameOrder: model(), User: model(),
-    Reserve: model(), ReserveSlot: model(), VipPackage: model(), VipOrder: model(), Demand: model()
+    Reserve: model(), VipPackage: model(), VipOrder: model(), Demand: model()
   };
 });
 jest.mock('../../../src/config/mysql', () => ({

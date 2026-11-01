@@ -8,13 +8,9 @@ jest.mock('../../../src/models', () => ({
 jest.mock('../../../src/utils/pii', () => ({
   decryptField: jest.fn((v) => (v === null || v === undefined ? v : 'decrypted:' + v))
 }));
-jest.mock('../../../src/services/levelService', () => ({
-  addExp: jest.fn()
-}));
 
 const { User } = require('../../../src/models');
 const pii = require('../../../src/utils/pii');
-const levelService = require('../../../src/services/levelService');
 const realNameService = require('../../../src/services/realNameService');
 const { Op } = require('sequelize');
 
@@ -22,7 +18,6 @@ const mockUser = (overrides = {}) => ({
   id: 7,
   nickname: '小明',
   avatar: 'a.png',
-  lv: 3,
   real_name: '张三',
   id_card: '110101199001011234',
   real_name_front: 'https://cdn/front.png',
@@ -36,7 +31,6 @@ describe('Service - realNameService（B-2 后台实名审核）', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     pii.decryptField.mockImplementation((v) => (v === null || v === undefined ? v : 'decrypted:' + v));
-    levelService.addExp.mockResolvedValue({ added: 100, lv: 4, exp: 20, leveledUp: true });
   });
 
   describe('listRealNames', () => {
@@ -91,7 +85,7 @@ describe('Service - realNameService（B-2 后台实名审核）', () => {
   });
 
   describe('reviewRealName', () => {
-    it('通过：条件更新（仅 1/3）+ 发放一次实名经验', async () => {
+    it('通过：条件更新（仅 1/3）保证并发只生效一次', async () => {
       User.findByPk.mockResolvedValue({ id: 7, real_name_status: 1 });
       User.update.mockResolvedValue([1]);
 
@@ -101,27 +95,24 @@ describe('Service - realNameService（B-2 后台实名审核）', () => {
         expect.objectContaining({ real_name_status: 2 }),
         expect.objectContaining({ where: expect.objectContaining({ id: 7 }) })
       );
-      expect(levelService.addExp).toHaveBeenCalledWith(7, 'real_name_verified');
-      expect(result).toMatchObject({ userId: 7, status: 2, expGranted: true });
+      expect(result).toMatchObject({ userId: 7, status: 2 });
     });
 
-    it('已认证用户重复审核：409 语义且不重复加经验', async () => {
+    it('已认证用户重复审核：409 语义且不重复写库', async () => {
       User.findByPk.mockResolvedValue({ id: 7, real_name_status: 2 });
 
       await expect(realNameService.reviewRealName(7, 'approve')).rejects.toMatchObject({ code: 'ALREADY_VERIFIED' });
       expect(User.update).not.toHaveBeenCalled();
-      expect(levelService.addExp).not.toHaveBeenCalled();
     });
 
-    it('并发下条件更新未命中：不重复加经验', async () => {
+    it('并发下条件更新未命中：返回冲突', async () => {
       User.findByPk.mockResolvedValue({ id: 7, real_name_status: 1 });
       User.update.mockResolvedValue([0]);
 
       await expect(realNameService.reviewRealName(7, 'approve')).rejects.toMatchObject({ code: 'ALREADY_VERIFIED' });
-      expect(levelService.addExp).not.toHaveBeenCalled();
     });
 
-    it('拒绝：状态置 3，不发经验', async () => {
+    it('拒绝：状态置 3', async () => {
       User.findByPk.mockResolvedValue({ id: 7, real_name_status: 1 });
       User.update.mockResolvedValue([1]);
 
@@ -131,8 +122,7 @@ describe('Service - realNameService（B-2 后台实名审核）', () => {
         expect.objectContaining({ real_name_status: 3 }),
         expect.any(Object)
       );
-      expect(levelService.addExp).not.toHaveBeenCalled();
-      expect(result).toMatchObject({ status: 3, expGranted: false });
+      expect(result).toMatchObject({ status: 3 });
     });
 
     it('未提交实名的用户不可审核', async () => {
@@ -142,15 +132,6 @@ describe('Service - realNameService（B-2 后台实名审核）', () => {
 
     it('非法动作返回 INVALID_ACTION', async () => {
       await expect(realNameService.reviewRealName(7, 'pass')).rejects.toMatchObject({ code: 'INVALID_ACTION' });
-    });
-
-    it('经验发放失败不回滚审核结果（expGranted=false）', async () => {
-      User.findByPk.mockResolvedValue({ id: 7, real_name_status: 1 });
-      User.update.mockResolvedValue([1]);
-      levelService.addExp.mockRejectedValue(new Error('db down'));
-
-      const result = await realNameService.reviewRealName(7, 'approve');
-      expect(result).toMatchObject({ status: 2, expGranted: false, exp: null });
     });
   });
 });

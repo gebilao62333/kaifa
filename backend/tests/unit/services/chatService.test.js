@@ -169,7 +169,7 @@ describe('Service - chatService 时间自动撤回（expire_at）', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     User.findByPk.mockResolvedValue({ id: 100001, status: 1 });
-    VirtualUser.findByPk.mockResolvedValue({ id: 2, name: '陪玩师' });
+    VirtualUser.findByPk.mockResolvedValue({ id: 2, name: '搭子' });
     ChatLog.create.mockImplementation(async (payload) => ({ id: 77, time: payload.time, ...payload }));
     ChatSession.findOne.mockResolvedValue({ update: jest.fn() });
     UserPref.findOne.mockResolvedValue(null);
@@ -255,6 +255,44 @@ describe('Service - chatService 时间自动撤回（expire_at）', () => {
   });
 });
 
+describe('Service - chatService 会话列表预览（礼物/红包）', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    User.findByPk.mockResolvedValue({ id: 100001, status: 1 });
+    VirtualUser.findByPk.mockResolvedValue({ id: 2, name: '搭子' });
+    ChatLog.create.mockImplementation(async (payload) => ({ id: 88, ...payload }));
+    ChatSession.findOne.mockResolvedValue(null);
+    ChatSession.create.mockResolvedValue({});
+    UserPref.findOne.mockResolvedValue(null);
+  });
+
+  it('礼物消息的 last_message 落可读文案而不是原始 JSON', async () => {
+    const content = JSON.stringify({
+      kind: 'gift', giftId: 2, name: '玫瑰花', icon: 'http://localhost:3000/gift2.png',
+      count: 2, giftType: 0, animation: ''
+    });
+
+    await chatService.sendMessage(100001, 2, content, 6);
+
+    const previews = ChatSession.create.mock.calls.map(c => c[0].last_message);
+    expect(previews).toEqual(['[礼物] 玫瑰花 x2', '[礼物] 玫瑰花 x2']);
+  });
+
+  it('红包消息的 last_message 使用祝福语', async () => {
+    const content = JSON.stringify({ kind: 'redpacket', packetNo: 'P1', amount: 10, count: 1, message: '新年快乐' });
+
+    await chatService.sendMessage(100001, 2, content, 7);
+
+    expect(ChatSession.create.mock.calls[0][0].last_message).toBe('[红包] 新年快乐');
+  });
+
+  it('普通文本消息的 last_message 保持原内容', async () => {
+    await chatService.sendMessage(100001, 2, '你好', 0);
+
+    expect(ChatSession.create.mock.calls[0][0].last_message).toBe('你好');
+  });
+});
+
 describe('Service - chatService.sweepExpiredMessages', () => {
   beforeEach(() => jest.clearAllMocks());
 
@@ -305,7 +343,8 @@ describe('Service - chatService 已读自动销毁', () => {
     expect(typeof fields.read_at).toBe('number');
     expect(fields.destroy_at).toBe(fields.read_at + 60);
     expect(result.destroyAt).toBe(fields.destroy_at);
-    expect(ChatLog.update.mock.calls[0][1].where).toEqual({ fromid: 100001, toid: 2, isread: 0 });
+    // burn_after_read: 0：阅后即焚消息不被「已读自动销毁」接管，只在被真正查看时销毁
+    expect(ChatLog.update.mock.calls[0][1].where).toEqual({ fromid: 100001, toid: 2, isread: 0, burn_after_read: 0 });
   });
 
   it('发送方未开启时只写 isread/read_at，destroyAt 为 0', async () => {
@@ -399,5 +438,93 @@ describe('Service - chatService.sweepDestroyedMessages', () => {
     ChatSession.update.mockRejectedValue(new Error('session down'));
 
     await expect(chatService.sweepDestroyedMessages()).resolves.toBe(1);
+  });
+});
+
+describe('Service - chatService 阅后即焚', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  const burnMessage = (over = {}) => buildMessage({
+    type: 2,
+    fromid: 100001,
+    toid: 2,
+    burn_after_read: 1,
+    vod_url: 'https://cdn.example.com/a.jpg',
+    destroyed_at: 0,
+    pay_price: 0,
+    ...over
+  });
+
+  it('接收方查看后清空内容与媒体地址、写入销毁时间并回收媒资', async () => {
+    const message = burnMessage();
+    ChatLog.findByPk.mockResolvedValue(message);
+
+    const result = await chatService.markBurnViewed(2, 9);
+
+    expect(result.viewedAt).toBeGreaterThan(0);
+    const fields = message.update.mock.calls[0][0];
+    expect(fields.content).toBe('');
+    expect(fields.vod_url).toBeNull();
+    expect(fields.destroyed_at).toBeGreaterThan(0);
+    expect(fields.read_at).toBeGreaterThan(0);
+    expect(mediaAssetService.removeByBiz).toHaveBeenCalledWith('chat', 9);
+  });
+
+  it('已焚毁的消息不可重复查看（服务端兜底「仅可查看 1 次」）', async () => {
+    ChatLog.findByPk.mockResolvedValue(burnMessage({ destroyed_at: 1700000000 }));
+    await expect(chatService.markBurnViewed(2, 9)).rejects.toThrow('已焚毁');
+    expect(mediaAssetService.removeByBiz).not.toHaveBeenCalled();
+  });
+
+  it('发送方不能查看自己发出的焚毁消息', async () => {
+    ChatLog.findByPk.mockResolvedValue(burnMessage());
+    await expect(chatService.markBurnViewed(100001, 9)).rejects.toThrow('只能查看发给自己的消息');
+  });
+
+  it('非阅后即焚消息走不通该接口', async () => {
+    ChatLog.findByPk.mockResolvedValue(burnMessage({ burn_after_read: 0 }));
+    await expect(chatService.markBurnViewed(2, 9)).rejects.toThrow('阅后即焚');
+  });
+
+  it('仅图片/视频支持阅后即焚', async () => {
+    ChatLog.findByPk.mockResolvedValue(burnMessage({ type: 0 }));
+    await expect(chatService.markBurnViewed(2, 9)).rejects.toThrow('仅图片/视频支持阅后即焚');
+  });
+
+  it('超时未查看的焚毁消息被兜底清理（含媒资回收）', async () => {
+    const stale = {
+      id: 41, type: 2, fromid: 100001, toid: 2, vod_url: 'https://cdn.example.com/b.jpg',
+      time: 1, update: jest.fn().mockResolvedValue(true)
+    };
+    ChatLog.findAll.mockResolvedValue([stale]);
+
+    await expect(chatService.sweepUnviewedBurnMessages()).resolves.toBe(1);
+    expect(stale.update).toHaveBeenCalledWith(expect.objectContaining({ is_del: 1, content: '', vod_url: null }));
+    expect(mediaAssetService.removeByBiz).toHaveBeenCalledWith('chat', 41);
+  });
+});
+
+describe('Service - chatService.normalizeMediaExtra', () => {
+  it('阅后即焚与付费查看互斥（焚毁内容不可退款）', () => {
+    expect(() => chatService.normalizeMediaExtra(2, { burnAfterRead: 1, payPrice: 10 })).toThrow('不能同时开启');
+  });
+
+  it('价格超出区间被拒', () => {
+    expect(() => chatService.normalizeMediaExtra(2, { payPrice: 100000 })).toThrow('付费价格需在');
+    expect(() => chatService.normalizeMediaExtra(2, { payPrice: 0.001 })).toThrow('付费价格需在');
+  });
+
+  it('价格保留两位小数', () => {
+    expect(chatService.normalizeMediaExtra(2, { payPrice: 12.3456 }).payPrice).toBe(12.35);
+  });
+
+  it('非图片/视频一律不生效，避免文本消息被塞进付费/焚毁语义', () => {
+    expect(chatService.normalizeMediaExtra(0, { burnAfterRead: 1, payPrice: 10, fileSize: 100 }))
+      .toEqual({ burnAfterRead: 0, payPrice: 0, fileSize: 0, mediaMeta: '' });
+  });
+
+  it('过长的元数据不落库，避免写入失败', () => {
+    const meta = { w: 1, h: 2, ext: 'x'.repeat(400) };
+    expect(chatService.normalizeMediaExtra(2, { mediaMeta: meta }).mediaMeta).toBe('');
   });
 });

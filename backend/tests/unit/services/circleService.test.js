@@ -12,22 +12,20 @@ jest.mock('../../../src/models', () => {
   return {
     Post: model(), PostLike: model(), PostComment: model(),
     PostUnlock: model(), User: model(), UserFollow: model(),
-    VirtualUserTag: model()
+    VirtualUserTag: model(), UserPref: model()
   };
 });
 jest.mock('../../../src/services/mediaAssetService', () => ({
   registerBatch: jest.fn(),
   removeByBiz: jest.fn()
 }));
-jest.mock('../../../src/config/mysql', () => ({ transaction: jest.fn(), literal: jest.fn((s) => s) }));
-jest.mock('../../../src/services/levelService', () => ({ addExp: jest.fn() }));
+jest.mock('../../../src/config/mysql', () => ({ transaction: jest.fn(), literal: jest.fn((s) => s), fn: jest.fn((name, arg) => `${name}(${arg})`), col: jest.fn((name) => name) }));
 
 const bcrypt = require('bcryptjs');
 const circleService = require('../../../src/services/circleService');
-const { Post, PostLike, PostComment, PostUnlock, User, UserFollow, VirtualUserTag } = require('../../../src/models');
+const { Post, PostLike, PostComment, PostUnlock, User, UserFollow, VirtualUserTag, UserPref } = require('../../../src/models');
 const { Op } = require('sequelize');
 const mediaAssetService = require('../../../src/services/mediaAssetService');
-const levelService = require('../../../src/services/levelService');
 const sequelize = require('../../../src/config/mysql');
 
 const txn = () => ({ commit: jest.fn().mockResolvedValue(true), rollback: jest.fn().mockResolvedValue(true) });
@@ -47,14 +45,6 @@ describe('Service - CircleService', () => {
       expect(result).toEqual({ postId: 1 });
       expect(mediaAssetService.registerBatch).toHaveBeenCalled();
       expect(Post.create.mock.calls[0][0].images).toBe('a.jpg,b.jpg');
-      // 发布动态记经验
-      expect(levelService.addExp).toHaveBeenCalledWith(2, 'post_created');
-    });
-
-    it('发帖成功但记账经验失败时仍返回帖子', async () => {
-      Post.create.mockResolvedValue({ id: 8 });
-      levelService.addExp.mockRejectedValueOnce(new Error('exp db down'));
-      await expect(circleService.createPost(2, 'hi', [], '', [], '', 0)).resolves.toEqual({ postId: 8 });
     });
 
     it('creates a password-protected post（密码用 bcrypt 存储）', async () => {
@@ -132,7 +122,7 @@ describe('Service - CircleService', () => {
         if (id === 5) return Promise.resolve({ id: 5, user_id: 3, content: 'orig' });
         return Promise.resolve({ id, user_id: 3, nickname: 'o' });
       });
-      User.findByPk.mockResolvedValue({ id: 2, nickname: 'n', avatar: 'a', lv: 2 });
+      User.findByPk.mockResolvedValue({ id: 2, nickname: 'n', avatar: 'a' });
       PostLike.findOne.mockResolvedValue({ id: 1 });
 
       const result = await circleService.getPosts(2, 1, 1, 10);
@@ -148,10 +138,10 @@ describe('Service - CircleService', () => {
       Post.findAndCountAll.mockResolvedValue({ count: 0, rows: [] });
       VirtualUserTag.findOne.mockResolvedValue({ id: 7 });
 
-      const result = await circleService.getPosts(2, '游戏陪玩', 1, 10);
+      const result = await circleService.getPosts(2, '游戏搭子', 1, 10);
 
       expect(result).toEqual({ total: 0, list: [] });
-      expect(VirtualUserTag.findOne.mock.calls[0][0].where).toEqual({ name: '游戏陪玩' });
+      expect(VirtualUserTag.findOne.mock.calls[0][0].where).toEqual({ name: '游戏搭子' });
       expect(Post.findAndCountAll.mock.calls[0][0].where.tag_id).toBe(7);
     });
 
@@ -445,27 +435,94 @@ describe('Service - CircleService', () => {
   });
 
   describe('getTags', () => {
-    it('返回启用标签并按 sort_order/id 升序，同时携带前端 tagId/tagName 字段', async () => {
+    it('返回启用标签，按动态数倒序并携带 postCount/tagId/tagName 字段', async () => {
       VirtualUserTag.findAll.mockResolvedValue([
         { id: 2, name: '情感', icon: '', sort_order: 1 },
         { id: 1, name: '游戏', icon: 'game.png', sort_order: 2 }
+      ]);
+      Post.findAll.mockResolvedValue([
+        { tag_id: 2, cnt: '5' },
+        { tag_id: 1, cnt: '3' },
+        { tag_id: 9, cnt: '7' }
       ]);
 
       const result = await circleService.getTags();
 
       expect(VirtualUserTag.findAll).toHaveBeenCalledWith({
         where: { status: 1 },
-        order: [['sort_order', 'ASC'], ['id', 'ASC']]
+        order: [['sort_order', 'ASC'], ['id', 'ASC']],
+        raw: true
       });
       expect(result).toEqual([
-        { id: 2, tagId: 2, name: '情感', tagName: '情感', icon: '', sortOrder: 1 },
-        { id: 1, tagId: 1, name: '游戏', tagName: '游戏', icon: 'game.png', sortOrder: 2 }
+        { id: 2, tagId: 2, name: '情感', tagName: '情感', icon: '', sortOrder: 1, postCount: 5 },
+        { id: 1, tagId: 1, name: '游戏', tagName: '游戏', icon: 'game.png', sortOrder: 2, postCount: 3 }
       ]);
     });
 
     it('没有启用标签时返回空列表', async () => {
       VirtualUserTag.findAll.mockResolvedValue([]);
       expect(await circleService.getTags()).toEqual([]);
+    });
+  });
+
+  describe('getTopicTagPool', () => {
+    it('聚合全站口号/爱好/游戏，同名只出现一次并带上标签库 id', async () => {
+      VirtualUserTag.findAll.mockResolvedValue([
+        { id: 2, name: '和平精英' },
+        { id: 5, name: '游戏达人' }
+      ]);
+      UserPref.findAll.mockResolvedValue([
+        { data: JSON.stringify({ profileExtra: { slogans: ['一起上分', '一起上分'], hobbies: ['游戏', '音乐'], games: ['和平精英'] } }) },
+        { data: JSON.stringify({ profileExtra: { slogans: ['一起上分'], hobbies: ['音乐'], games: ['原神'] } }) }
+      ]);
+
+      const result = await circleService.getTopicTagPool();
+
+      expect(Array.isArray(result.slogans)).toBe(true);
+      expect(result.slogans).toEqual([{ name: '一起上分', count: 3, id: null }]);
+      // 爱好按出现次数倒序：音乐 2 次在前，游戏 1 次在后
+      expect(result.hobbies.map(item => item.name)).toEqual(['音乐', '游戏']);
+      // 擅长游戏里「和平精英」已在标签库中，复用其 id
+      const peace = result.games.find(item => item.name === '和平精英');
+      expect(peace).toEqual({ name: '和平精英', count: 1, id: 2 });
+      // 已被三类占用的名字不再重复出现在平台标签组
+      expect(result.tags).toEqual([{ name: '游戏达人', count: 0, id: 5 }]);
+    });
+
+    it('没有资料数据和标签时各分组为空数组', async () => {
+      VirtualUserTag.findAll.mockResolvedValue([]);
+      UserPref.findAll.mockResolvedValue([]);
+      expect(await circleService.getTopicTagPool()).toEqual({
+        slogans: [], hobbies: [], games: [], tags: []
+      });
+    });
+  });
+
+  describe('createPost 话题', () => {
+    it('优先使用标签库 id', async () => {
+      Post.create.mockResolvedValue({ id: 1 });
+      await circleService.createPost(2, 'x', [], '', [3], '', 0, '', 0, ['原神']);
+      expect(VirtualUserTag.findOne).not.toHaveBeenCalled();
+      expect(Post.create.mock.calls[0][0].tag_id).toBe(3);
+    });
+
+    it('口号/爱好/游戏词按名称复用已有标签', async () => {
+      Post.create.mockResolvedValue({ id: 2 });
+      VirtualUserTag.findOne.mockResolvedValue({ id: 8 });
+      await circleService.createPost(2, 'x', [], '', [], '', 0, '', 0, ['原神']);
+      expect(VirtualUserTag.findOne).toHaveBeenCalledWith({ where: { name: '原神' }, attributes: ['id'] });
+      expect(Post.create.mock.calls[0][0].tag_id).toBe(8);
+    });
+
+    it('标签不存在时自动落库并返回新 id', async () => {
+      Post.create.mockResolvedValue({ id: 3 });
+      VirtualUserTag.findOne.mockResolvedValue(null);
+      VirtualUserTag.create.mockResolvedValue({ id: 21 });
+      await circleService.createPost(2, 'x', [], '', [], '', 0, '', 0, ['周末去哪玩']);
+      expect(VirtualUserTag.create.mock.calls[0][0]).toEqual(expect.objectContaining({
+        name: '周末去哪玩', status: 1, is_default: 0
+      }));
+      expect(Post.create.mock.calls[0][0].tag_id).toBe(21);
     });
   });
 

@@ -7,7 +7,7 @@
             <image mode="aspectFill" class="splash-image" :src="imageSrc" :alt="splash.title || '活动弹窗'" @error="imageBroken = true" />
             <view v-if="splash.title" class="splash-title">{{ splash.title }}</view>
           </view>
-          <button class="splash-close" aria-label="关闭弹窗" @click.stop="close">✕</button>
+          <button class="splash-close" aria-label="关闭弹窗" @click.stop="close"><AppIcon name="x" :size="16" /></button>
         </view>
       </view>
     </Transition>
@@ -17,6 +17,7 @@
 <script setup>
 import { ref, watch } from 'vue'
 import { genCover } from '../utils/placeholder'
+import AppIcon from '@/components/AppIcon.vue'
 
 const props = defineProps({
   splash: { type: Object, default: null }
@@ -58,6 +59,21 @@ const activate = () => {
   background: rgba(0, 0, 0, 0.55);
   padding: 24px;
 }
+
+/* 桌面端：开屏弹窗遮罩约束到 800×1200 画布内并等比缩放 */
+/* #ifdef H5 */
+@media (min-width: 768px) {
+  .splash-overlay {
+    inset: auto;
+    width: 800px;
+    height: 1200px;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%) scale(var(--app-scale, 1));
+    transform-origin: center center;
+  }
+}
+/* #endif */
 .splash-body {
   display: flex;
   flex-direction: column;
@@ -70,7 +86,7 @@ const activate = () => {
   width: 100%;
   border-radius: 16px;
   overflow: hidden;
-  background: #fff;
+  background: var(--surface, #fff);
 }
 .splash-card--link {
   cursor: pointer;
@@ -83,7 +99,7 @@ const activate = () => {
 }
 .splash-title {
   padding: 12px 16px;
-  font-size: 15px;
+  font-size: var(--font-base);
   color: #1c1c1e;
   text-align: center;
   word-break: break-word;
@@ -95,8 +111,10 @@ const activate = () => {
   border: none;
   background: rgba(255, 255, 255, 0.25);
   color: #fff;
-  font-size: 16px;
-  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
   cursor: pointer;
 }
 .splash-fade-enter-active,

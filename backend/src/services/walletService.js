@@ -1,5 +1,5 @@
 const { Op } = require('sequelize');
-const { Withdraw, User } = require('../models');
+const { Withdraw, User, WalletLog } = require('../models');
 const sequelize = require('../config/mysql');
 const { CURRENCY_UNIT, calculateWithdrawFee } = require('../utils/currency');
 const { assertFiniteNumber, affectedCount } = require('../utils/sql');
@@ -13,14 +13,16 @@ const SOURCE_META = {
   redpacket: { name: '红包', icon: '🧧', bgColor: 'linear-gradient(135deg, #ff6b6b, #ff8e53)' },
   invite: { name: '邀请返现', icon: '🤝', bgColor: 'linear-gradient(135deg, #43e97b, #38f9d7)' },
   album: { name: '相册付费查看', icon: '📷', bgColor: 'linear-gradient(135deg, #a18cd1, #fbc2eb)' },
-  post: { name: '私密帖解锁', icon: '🔒', bgColor: 'linear-gradient(135deg, #a18cd1, #fbc2eb)' }
+  post: { name: '私密帖解锁', icon: '🔒', bgColor: 'linear-gradient(135deg, #a18cd1, #fbc2eb)' },
+  media: { name: '付费图片/视频', icon: '🖼️', bgColor: 'linear-gradient(135deg, #ff9a9e, #fecfef)' }
 };
 
 // 支出来源元信息
 const EXPENSE_META = {
-  game: { name: '陪玩订单', icon: '🎮', bgColor: 'linear-gradient(135deg, #667eea, #764ba2)' },
+  game: { name: '搭子订单', icon: '🎮', bgColor: 'linear-gradient(135deg, #667eea, #764ba2)' },
   vip: { name: '开通会员', icon: '👑', bgColor: 'linear-gradient(135deg, #f093fb, #f5576c)' },
-  post: { name: '私密内容', icon: '🔒', bgColor: 'linear-gradient(135deg, #a18cd1, #fbc2eb)' }
+  post: { name: '私密内容', icon: '🔒', bgColor: 'linear-gradient(135deg, #a18cd1, #fbc2eb)' },
+  media: { name: '付费图片/视频', icon: '🖼️', bgColor: 'linear-gradient(135deg, #ff9a9e, #fecfef)' }
 };
 
 const WITHDRAW_MIN = 100; // 最低提现金额（与礼物提现保持一致）
@@ -66,7 +68,7 @@ const collectIncomeRecords = async (userId) => {
     }
   };
 
-  // 1) 接单：作为陪玩接单，仅统计已完成订单；金额取订单 amount（= 陪玩师到手分成，完成时写入）
+  // 1) 接单：作为搭子接单，仅统计已完成订单；金额取订单 amount（= 搭子到手分成，完成时写入）
   const [orders] = await sequelize.query(
     "SELECT id, amount, create_time FROM xn_game_order WHERE target_user_id = :uid AND status = 3",
     { replacements: { uid: userId } }
@@ -120,6 +122,13 @@ const collectIncomeRecords = async (userId) => {
   );
   push(postUnlocks, 'post', '私密帖解锁收入');
 
+  // 6) 图片/视频付费查看：作为发送方，收到他人付费解锁的分成收入（xn_media_unlock.income）
+  const [mediaUnlocks] = await sequelize.query(
+    'SELECT id, income AS amount, create_time FROM xn_media_unlock WHERE author_id = :uid AND status = 1',
+    { replacements: { uid: userId } }
+  );
+  push(mediaUnlocks, 'media', '付费内容收入');
+
   return records;
 };
 
@@ -141,12 +150,12 @@ const collectExpenseRecords = async (userId) => {
     }
   };
 
-  // 1) 请陪玩下单：下单即扣款，故统计进行中(2)与已完成(3)；金额取订单 total_price（实付）
+  // 1) 请搭子下单：下单即扣款，故统计进行中(2)与已完成(3)；金额取订单 total_price（实付）
   const [orders] = await sequelize.query(
     "SELECT id, total_price AS amount, create_time FROM xn_game_order WHERE user_id = :uid AND status IN (2, 3)",
     { replacements: { uid: userId } }
   );
-  push(orders, 'game', '陪玩订单');
+  push(orders, 'game', '搭子订单');
 
   // 2) 开通 VIP（真实列名为 price）
   const [vips] = await sequelize.query(
@@ -161,6 +170,13 @@ const collectExpenseRecords = async (userId) => {
     { replacements: { uid: userId } }
   );
   push(unlocks, 'post', '私密内容');
+
+  // 4) 解锁付费图片/视频（xn_media_unlock.price 为实付金额）
+  const [mediaUnlocks] = await sequelize.query(
+    'SELECT id, price AS amount, create_time FROM xn_media_unlock WHERE user_id = :uid AND status = 1',
+    { replacements: { uid: userId } }
+  );
+  push(mediaUnlocks, 'media', '付费图片/视频');
 
   return records;
 };
@@ -389,7 +405,8 @@ const applyWithdraw = async (userId, { amount, type = 1, account = '', name = ''
       throw new Error('可提现余额不足');
     }
 
-    await Withdraw.create({
+    const nowSec = Math.floor(Date.now() / 1000);
+    const withdraw = await Withdraw.create({
       user_id: userId,
       money: amountNum,
       amount: amountNum,
@@ -404,8 +421,20 @@ const applyWithdraw = async (userId, { amount, type = 1, account = '', name = ''
       status: 0,
       channel: 'wallet',
       remark: '',
-      create_time: Math.floor(Date.now() / 1000),
-      update_time: Math.floor(Date.now() / 1000)
+      create_time: nowSec,
+      update_time: nowSec
+    }, { transaction });
+
+    // T-3 账本：扣款与流水同事务写入。唯一键 (type, ref_type, ref_id) 冲突会让整个事务回滚，
+    // 因此不存在「扣了钱却没有账本」的中间态；驳回时据此判断这笔钱当初是否真扣过。
+    await WalletLog.create({
+      user_id: userId,
+      type: 'withdraw_apply',
+      amount: amountNum,
+      ref_type: 'withdraw',
+      ref_id: withdraw.id,
+      remark: `提现申请 #${withdraw.id} 扣减余额`,
+      create_time: nowSec
     }, { transaction });
 
     await transaction.commit();

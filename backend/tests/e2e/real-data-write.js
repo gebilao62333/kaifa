@@ -154,50 +154,21 @@ async function main() {
     console.log('⏭️  抢红包                  （未取得 packetNo，跳过）', JSON.stringify(pkt));
   }
 
-  // ---------- 8. 陪玩订单全链路（资金） ----------
-  if (prof) {
-    const c0 = await money(companionId);
-    const o = await call('下单陪玩', 'post', '/api/games/push', U1, { targetUserId: companionId, gameId: game.id, num: 1 });
-    if (o && o.orderId) {
-      await call('陪玩师抢单', 'post', '/api/games/grab', TC, { orderId: o.orderId });
-      await call('开始陪玩', 'post', '/api/games/start', TC, { orderId: o.orderId });
-      await call('完成陪玩', 'post', '/api/games/complete', U1, { orderId: o.orderId });
-      await call('评价订单', 'post', '/api/games/evaluate', U1, { orderId: o.orderId, rating: 5, comment: 'e2e 测试好评' });
-      const c1 = await money(companionId);
-      const st = await num('SELECT status FROM xn_game_order WHERE id = ?', [o.orderId]);
-      const amt = await num('SELECT amount FROM xn_game_order WHERE id = ?', [o.orderId]);
-      const expectIncome = Math.round(compPrice * 0.7 * 100) / 100;
-      const incOk = Math.abs((c1.giftMoney - c0.giftMoney) - expectIncome) < 0.01;
-      results.push({ name: '订单结算校验', ok: st === 3 && incOk });
-      console.log(`${st === 3 && incOk ? '✅' : '❌'} 订单结算校验        status=${st}(期望3)  陪玩师 gift_money ${c0.giftMoney}→${c1.giftMoney}(+${(c1.giftMoney - c0.giftMoney).toFixed(2)}, 期望+${expectIncome})  order.amount=${amt}`);
-    }
-    // 取消订单分支
-    const o2 = await call('下单(待取消)', 'post', '/api/games/push', U1, { targetUserId: companionId, gameId: game.id, num: 1 });
-    if (o2 && o2.orderId) {
-      const m0 = await money(1);
-      await call('取消订单', 'post', '/api/games/cancel', U1, { orderId: o2.orderId, role: 'user' });
-      const m1 = await money(1);
-      console.log(`ℹ️  取消订单退款：${m0.money}→${m1.money}(Δ${(m1.money - m0.money).toFixed(2)})`);
-    }
-  }
-
   // ---------- 9. 预约全链路（资金） ----------
   if (prof) {
     const date = daysFromNow(30 + Math.floor(Math.random() * 25)); // 每次跑随机未来日期，避开已占用时段
-    await call('陪玩师设置时间槽', 'post', '/api/reserve/slots/batch', TC, { gameId: game.id, slots: [{ date, time: '10:00' }] });
     const r0 = await money(1);
     const rv = await call('创建预约(50)', 'post', '/api/reserve/create', U1, { companionId, gameId: game.id, date, time: '10:00', duration: 1, price: 50, serviceType: 'online' });
     const r1 = await money(1);
     const rvId = rv && (rv.reserveId || rv.id);
     if (rvId) {
-      await call('陪玩师确认预约', 'post', '/api/reserve/confirm', TC, { reserveId: rvId });
+      await call('搭子确认预约', 'post', '/api/reserve/confirm', TC, { reserveId: rvId });
       await call('完成预约', 'post', '/api/reserve/complete', U1, { reserveId: rvId });
     }
     const rvOk = !!rvId && Math.abs((r0.money - r1.money) - 50) < 0.01;
     results.push({ name: '预约扣款校验', ok: rvOk });
     console.log(`${rvOk ? '✅' : '❌'} 预约扣款：${r0.money}→${r1.money}(-${(r0.money - r1.money).toFixed(2)}, 期望-50)`);
     // 取消退款分支（>24h 全退）
-    await call('陪玩师设置时间槽2', 'post', '/api/reserve/slots/batch', TC, { gameId: game.id, slots: [{ date, time: '11:00' }] });
     const c0 = await money(1);
     const rv2 = await call('创建预约(30)', 'post', '/api/reserve/create', U1, { companionId, gameId: game.id, date, time: '11:00', duration: 1, price: 30, serviceType: 'online' });
     const cMid = await money(1);

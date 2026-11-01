@@ -4,6 +4,7 @@ const response = require('../utils/response');
 const logger = require('../utils/logger');
 const { authMiddleware } = require('../middlewares');
 const callConfigService = require('../services/callConfigService');
+const settingsService = require('../services/settingsService');
 const { User } = require('../models');
 
 // 首页 / 全局配置
@@ -14,8 +15,8 @@ router.get('/home', (req, res) => {
       hotline: '400-888-8888',
       customerService: { wechat: 'eudazi_kf', qq: '800888888' },
       contact: { email: 'support@eudazi.com' },
-      about: 'eu搭子 - 专业游戏陪玩与社交平台',
-      rules: '请文明陪玩，禁止欺诈与违规内容。',
+      about: 'eu搭子 - 专业游戏搭子与社交平台',
+      rules: '请文明搭子，禁止欺诈与违规内容。',
       features: {
         rechargeOpen: true,
         withdrawOpen: true,
@@ -26,6 +27,63 @@ router.get('/home', (req, res) => {
   } catch (error) {
     logger.error('获取首页配置错误:', error);
     response.error(res, error.message);
+  }
+});
+
+// 登录页公开配置：第三方登录开关（管理后台「系统设置」可开关）。
+// 读取失败/未配置时按开启处理，避免设置表异常导致登录页错误地隐藏登录方式。
+router.get('/login', async (req, res) => {
+  try {
+    const [wechatLoginEnabled, qqLoginEnabled] = await Promise.all([
+      settingsService.getBooleanSetting('wechatLoginEnabled', true),
+      settingsService.getBooleanSetting('qqLoginEnabled', true)
+    ]);
+    response.success(res, { wechatLoginEnabled, qqLoginEnabled });
+  } catch (error) {
+    logger.error('获取登录配置错误:', error);
+    response.success(res, { wechatLoginEnabled: true, qqLoginEnabled: true });
+  }
+});
+
+// 充值支付方式开关（管理后台「系统设置 → 功能开关」可开关）。
+// 读取失败/未配置时按开启处理，避免设置表异常导致用户端无法充值。
+router.get('/payment', async (req, res) => {
+  try {
+    const [alipayEnabled, wechatPayEnabled] = await Promise.all([
+      settingsService.getBooleanSetting('alipayEnabled', true),
+      settingsService.getBooleanSetting('wechatPayEnabled', true)
+    ]);
+    response.success(res, { alipayEnabled, wechatPayEnabled });
+  } catch (error) {
+    logger.error('获取支付方式开关错误:', error);
+    response.success(res, { alipayEnabled: true, wechatPayEnabled: true });
+  }
+});
+
+// 业务申请暂停开关（管理后台「搭子申请 → 暂停业务申请」控制）。
+// 读取失败/未配置时按未暂停处理，避免设置表异常导致用户端无法申请。
+router.get('/companion-apply', async (req, res) => {
+  try {
+    const paused = await settingsService.getBooleanSetting('companionAllPaused', false);
+    response.success(res, { paused });
+  } catch (error) {
+    logger.error('获取业务申请开关错误:', error);
+    response.success(res, { paused: false });
+  }
+});
+
+// 邀请有礼：分享入口与二维码入口开关（管理后台「系统设置 → 分享功能开关」控制分享）。
+// 二维码开关缺省为开启；读取失败时同样按开启处理，避免邀请页因配置异常隐藏入口。
+router.get('/invite', async (req, res) => {
+  try {
+    const [shareEnabled, qrEnabled] = await Promise.all([
+      settingsService.getBooleanSetting('shareEnabled', true),
+      settingsService.getBooleanSetting('inviteQrEnabled', true)
+    ]);
+    response.success(res, { shareEnabled, qrEnabled });
+  } catch (error) {
+    logger.error('获取邀请配置错误:', error);
+    response.success(res, { shareEnabled: true, qrEnabled: true });
   }
 });
 

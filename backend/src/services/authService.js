@@ -4,6 +4,7 @@ const { generateTokenPair, verifyToken, refreshAccessToken, TOKEN_TYPES } = requ
 const { User, UserFollow } = require('../models');
 const bcrypt = require('bcryptjs');
 const smsService = require('./smsService');
+const inviteService = require('./inviteService');
 // 《未完成事项清单》B-7：手机号加密 + 盲索引
 const { mobileFields, buildMobileWhere, hashMobile, decryptMobile } = require('../utils/mobile');
 const tokenRevocation = require('./tokenRevocation');
@@ -24,7 +25,14 @@ const ensureUserIdValid = async (user) => {
   }
 }
 
-const register = async (mobile, password, nickname, code, platform = 'app') => {
+const register = async (mobile, password, nickname, code, platform = 'app', inviteCode = '') => {
+  // 仅允许邀请码注册：邀请码由已有用户在邀请页生成（Redis 反向索引，7 天有效）。
+  // 放在短信校验之前，避免无效邀请码白白消耗一次性短信验证码。
+  const invite = await inviteService.verifyInviteCode(inviteCode);
+  if (!invite) {
+    throw new Error('邀请码无效或已过期，请向好友索取有效邀请码');
+  }
+
   // 安全：注册必须先通过短信验证码，否则任何人拿任意手机号即可批量占位注册。
   // 验证码由 sendSMS 写入 Redis（非生产环境由接口回传给调用方，生产走真实短信通道）。
   await smsService.verifyCode(mobile, code, 'register');
@@ -62,34 +70,30 @@ const loginWithMobile = async (mobile, code, deviceId, platform = 'app') => {
   // 任意账号 —— 完整账户接管。校验放在查库之前，避免"先建号再验码"留下垃圾账号。
   await smsService.verifyCode(mobile, code, 'login');
 
-  let user = await User.findOne({ where: buildMobileWhere(mobile) });
-  let isNewUser = false
-  
+  const user = await User.findOne({ where: buildMobileWhere(mobile) });
+
   if (!user) {
-    user = await User.create({
-      ...mobileFields(mobile),
-      nickname: `用户${mobile.slice(-4)}`,
-      platform,
-      create_time: getTimestamp(),
-      last_login_time: getTimestamp()
-    });
-    isNewUser = true
-  } else {
-    await user.update({
-      last_login_time: getTimestamp()
-    });
+    // 仅允许邀请码注册：短信登录不再自动建号，否则可绕过邀请码门禁直接开号
+    throw new Error('该手机号未注册，请先使用邀请码注册账号');
   }
-  
-  if (isNewUser) {
-    await ensureUserIdValid(user)
+
+  // 管理后台禁用（status!==1）的账号不得通过短信登录换发新令牌
+  if (Number(user.status) !== 1) {
+    throw new Error('账号已被禁用');
   }
-  
+
+  await user.update({
+    last_login_time: getTimestamp()
+  });
+
   const tokens = generateTokenPair({ userId: user.id });
-  
+
   return {
     userId: user.id,
     ...tokens,
-    nickname: user.nickname
+    nickname: user.nickname,
+    vip: user.vip,
+    vipExpireTime: user.vip_expire_time || 0
   };
 };
 
@@ -198,11 +202,19 @@ const loginWithThird = async (type, code) => {
     await ensureUserIdValid(user)
   }
 
+  // 管理后台禁用（status!==1）的账号不得通过第三方登录换发新令牌
+  // （新注册实例尚未回读数据库默认值 status=1，只对存量账号校验）
+  if (!isNewUser && Number(user.status) !== 1) {
+    throw new Error('账号已被禁用');
+  }
+
   const tokens = generateTokenPair({ userId: user.id });
 
   return {
     userId: user.id,
-    ...tokens
+    ...tokens,
+    vip: user.vip,
+    vipExpireTime: user.vip_expire_time || 0
   };
 };
 
@@ -264,6 +276,12 @@ const loginWithPassword = async (username, password) => {
     throw new Error('密码错误');
   }
 
+  // 审计 BUG-01：禁用/封禁（status!==1）的账号此前仍能正常登录换发令牌，
+  // 导致管理端「禁用用户」只对已登录会话生效、登录入口完全绕过。此处与 authMiddleware 口径一致。
+  if (Number(user.status) !== 1) {
+    throw new Error('账号已被禁用');
+  }
+
   await user.update({ last_login_time: getTimestamp() });
 
   const tokens = generateTokenPair({ userId: user.id });
@@ -273,9 +291,8 @@ const loginWithPassword = async (username, password) => {
     ...tokens,
     nickname: user.nickname,
     avatar: user.avatar,
-    level: user.lv,
     vip: user.vip,
-    vipLevel: user.vip_lv,
+    vipExpireTime: user.vip_expire_time || 0,
     balance: user.money,
     fansCount: user.fans_num
   };
@@ -408,10 +425,8 @@ const getUserInfo = async (userId, targetUserId) => {
     nickname: user.nickname,
     avatar: user.avatar,
     city: user.city,
-    level: user.lv,
     vip: user.vip,
-    vipLevel: user.vip_lv,
-    score: user.score,
+    vipExpireTime: user.vip_expire_time || 0,
     fansCount: user.fans_num,
     isFollow,
     description: user.dec,

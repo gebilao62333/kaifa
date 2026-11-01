@@ -1,127 +1,117 @@
-const { Reserve, ReserveSlot, User, Game } = require('../models');
+const { Reserve, User, Game, CompanionProfile } = require('../models');
 const { getTimestamp, parseQuery } = require('../utils/helper');
 const { Op } = require('sequelize');
 const sequelize = require('../config/mysql');
 const { getCommissionRate } = require('./settingsService');
 const { moneyMinus } = require('../utils/sql');
+const notificationCenterService = require('./notificationCenterService');
 
-// 预约完成结算分成（陪玩师占比）默认值：系统设置 reserve_commission_rate 缺省时使用（全额给陪玩师）
+// 预约完成结算分成（搭子占比）默认值：系统设置 reserve_commission_rate 缺省时使用（全额给搭子）
 const RESERVE_COMMISSION_DEFAULT = 1;
+// 待确认预约超时：超过 24h 未确认自动取消并全额退款，避免用户预付款被长期冻结
+const RESERVE_PENDING_TTL = 24 * 60 * 60;
 
-// includeDisabled=true 时同时返回已关闭（status=2）的时段，供陪玩师端做「开启/关闭」管理；
-// 用户预约弹窗只传 false，只能看到可约（status=0）时段。已成交（status=1）永远不返回。
-const getAvailableSlots = async (companionId, date, gameId, includeDisabled = false) => {
-  const slots = await ReserveSlot.findAll({
-    where: {
-      user_id: companionId,
-      reserve_date: date,
-      status: includeDisabled ? { [Op.in]: [0, 2] } : 0
-    },
-    order: [['reserve_time', 'ASC']]
-  });
-
-  return slots.map(slot => ({
-    slotId: slot.id,
-    time: slot.reserve_time,
-    status: slot.status
-  }));
+// 今天的日期字符串（服务器本地时区，YYYY-MM-DD）
+const todayDateString = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 };
 
-const batchCreateSlots = async (companionId, gameId, slots) => {
-  for (const slot of slots) {
-    await ReserveSlot.findOrCreate({
-      where: {
-        user_id: companionId,
-        reserve_date: slot.date,
-        reserve_time: slot.time
-      },
-      defaults: {
-        game_id: gameId,
-        status: 0,
-        create_time: getTimestamp()
-      }
-    });
-  }
-
-  return true;
+// 解析 'HH:00' / 'HH:00:00' 为整点小时；非整点或非法格式返回 -1
+const parseStartHour = (time) => {
+  const m = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(String(time || '').trim());
+  if (!m) return -1;
+  const hour = parseInt(m[1], 10);
+  if (hour < 0 || hour > 23 || parseInt(m[2], 10) !== 0) return -1;
+  return hour;
 };
 
-const toggleSlot = async (companionId, slotId) => {
-  const slot = await ReserveSlot.findOne({
-    where: {
-      id: slotId,
-      user_id: companionId
-    }
-  });
-
-  if (!slot) {
-    throw new Error('时间槽不存在');
+// 由开始整点 + 时长推导一次预约占用的全部整点时段（MySQL TIME 标准格式 'HH:00:00'）
+const buildOccupyTimes = (startHour, duration) => {
+  const times = [];
+  for (let i = 0; i < duration; i++) {
+    const hour = startHour + i;
+    if (hour > 23) break;
+    times.push(`${String(hour).padStart(2, '0')}:00:00`);
   }
-
-  // 审计 H-7：已成交（status=1）的时段一律不可切换——原实现会把 1 翻回 0，
-  // 等于凭空释放一个已被占用的时段，直接造成同一时段被重复预约。
-  if (slot.status === 1) {
-    throw new Error('该时间段已被预约，不可修改');
-  }
-
-  const newStatus = slot.status === 0 ? 2 : 0;
-
-  // 条件更新：只有仍处在读取时的状态才算切换成功，避免并发切换把状态写反。
-  const [claimed] = await ReserveSlot.update(
-    { status: newStatus },
-    { where: { id: slotId, user_id: companionId, status: slot.status } }
-  );
-
-  if (!claimed) {
-    throw new Error('时间槽状态已变更，请刷新后重试');
-  }
-
-  return { status: newStatus };
+  return times;
 };
 
 const createReserve = async (userId, companionId, gameId, date, time, extra = {}) => {
-  const slot = await ReserveSlot.findOne({
-    where: {
-      user_id: companionId,
-      reserve_date: date,
-      reserve_time: time,
-      status: 0
-    }
-  });
-
-  if (!slot) {
-    throw new Error('该时间段不可预约');
+  // 不能预约自己
+  if (Number(userId) === Number(companionId)) {
+    throw new Error('不能预约自己');
   }
 
-  const price = extra.price != null ? parseFloat(extra.price) : 0;
-  if (!Number.isFinite(price) || price < 0) {
-    throw new Error('预约金额不正确');
+  // 只允许预约今天及以后的日期
+  const todayStr = todayDateString();
+  const dateStr = String(date || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr) || dateStr < todayStr) {
+    throw new Error('不可预约过去的日期');
+  }
+
+  // 时段按整点切分：开始时刻必须是合法整点，今日已过去的整点不可约
+  const startHour = parseStartHour(time);
+  if (startHour < 0) {
+    throw new Error('预约时间格式不正确');
+  }
+  if (dateStr === todayStr && startHour <= new Date().getHours()) {
+    throw new Error('该时间段已过去，不可预约');
+  }
+
+  // P0：预约价格由服务端按搭子定价计算，绝不信任客户端传入的 price。
+  // duration 表示小时数；线上按「小时单价 × 时长」，线下按「每次单价」（线下服务本身按次计价）。
+  // 档案按 (user_id, service_type) 唯一：必须按预约的业务类型取对应档案的定价。
+  const serviceType = extra.serviceType === 'offline' ? 'offline' : 'online';
+
+  // BUG-08：线下预约必须提供服务地址（此前缺地址仍可创建并扣款，履约地点无从确认）。
+  // 校验放在扣款之前，避免白扣一笔钱再因信息缺失无法履约。
+  const offlineLocation = String(extra.offlineLocation === undefined || extra.offlineLocation === null ? '' : extra.offlineLocation).trim();
+  if (serviceType === 'offline' && !offlineLocation) {
+    throw new Error('线下预约必须填写服务地点');
+  }
+
+  const profile = await CompanionProfile.findOne({
+    where: { user_id: companionId, status: 2, service_type: serviceType }
+  });
+
+  if (!profile) {
+    throw new Error('搭子不存在或暂不可预约');
+  }
+
+  const duration = Math.min(24, Math.max(1, parseInt(extra.duration, 10) || 1));
+  const unitPrice = Number(profile.price) || 0;
+  const price = Math.round((serviceType === 'offline' ? unitPrice : unitPrice * duration) * 100) / 100;
+
+  // P0-1：一次预约跨 duration 个连续整点时段，必须一次性全部原子占用；
+  // 只占用开始时段会让中间时段仍显示可约，被第二人重复预约。
+  const targetGameId = Number(gameId) || 0;
+  const occupyTimes = buildOccupyTimes(startHour, duration);
+  if (occupyTimes.length < duration) {
+    throw new Error('该时间段不可预约');
   }
 
   // 事务内：原子占用时段 + 扣款 + 建预约单，避免并发重复预约与并发超扣
   const transaction = await sequelize.transaction();
   try {
-    const [claimed] = await ReserveSlot.update(
-      { status: 1 },
-      { where: { id: slot.id, status: 0 }, transaction }
-    );
-    if (!claimed) {
-      throw new Error('该时间段不可预约');
-    }
-
-    const existing = await Reserve.findOne({
+    // 时段冲突校验：同一搭子同一天内已有（待确认/已确认）预约与本次时间区间重叠时拒绝
+    const existingReserves = await Reserve.findAll({
       where: {
         target_user_id: companionId,
-        reserve_date: date,
-        reserve_time: time,
-        status: {
-          [Op.in]: [0, 1]
-        }
+        reserve_date: dateStr,
+        status: { [Op.in]: [0, 1] }
       },
       transaction
     });
 
-    if (existing) {
+    const conflict = existingReserves.some(r => {
+      const otherStart = parseStartHour(r.reserve_time);
+      if (otherStart < 0) return false;
+      const otherDuration = Math.min(24, Math.max(1, parseInt(r.duration, 10) || 1));
+      return otherStart < startHour + duration && startHour < otherStart + otherDuration;
+    });
+
+    if (conflict) {
       throw new Error('该时间段已被预约');
     }
 
@@ -139,22 +129,37 @@ const createReserve = async (userId, companionId, gameId, date, time, extra = {}
     const reserve = await Reserve.create({
       user_id: userId,
       target_user_id: companionId,
-      game_id: gameId,
-      reserve_date: date,
-      reserve_time: time,
-      duration: parseInt(extra.duration) || 0,
+      game_id: targetGameId,
+      reserve_date: dateStr,
+      reserve_time: occupyTimes[0],
+      duration,
       price,
       remark: extra.remark || '',
-      service_type: extra.serviceType || 'online',
+      service_type: serviceType,
+      // 线下预约保存服务地点（P0-3：此前该字段在提交时被静默丢弃）
+      offline_location: serviceType === 'offline' ? offlineLocation.slice(0, 255) : '',
       status: 0,
       create_time: getTimestamp()
     }, { transaction });
 
     await transaction.commit();
 
+    try {
+      await notificationCenterService.create(
+        companionId,
+        'reserve',
+        '收到新预约',
+        `${date} ${time} 的预约待确认，金额 ${price} 金币，请在 24 小时内处理`,
+        { reserveId: Number(reserve.id), amount: price }
+      );
+    } catch (e) { /* 通知失败降级 */ }
+
     return {
       reserveId: reserve.id,
-      price
+      price,
+      unitPrice,
+      duration,
+      serviceType
     };
   } catch (error) {
     await transaction.rollback();
@@ -188,10 +193,20 @@ const confirmReserve = async (companionId, reserveId) => {
     throw new Error('预约状态不正确');
   }
 
+  try {
+    await notificationCenterService.create(
+      reserve.user_id,
+      'reserve',
+      '预约已确认',
+      `${reserve.reserve_date} ${reserve.reserve_time} 的预约已确认`,
+      { reserveId: Number(reserve.id) }
+    );
+  } catch (e) { /* 通知失败降级 */ }
+
   return true;
 };
 
-const rejectReserve = async (companionId, reserveId) => {
+const rejectReserve = async (companionId, reserveId, reason = '') => {
   const reserve = await Reserve.findByPk(reserveId);
 
   if (!reserve) {
@@ -206,8 +221,9 @@ const rejectReserve = async (companionId, reserveId) => {
     throw new Error('预约状态不正确');
   }
 
-  // 审计 H-7：拒绝涉及「预约单状态 + 时间槽释放」两处写入，必须同事务且先占位再释放，
-  // 否则并发拒绝会各自释放一次时间槽、甚至覆盖已重新被占用的槽位。
+  // 审计 H-7：拒绝涉及「预约单状态 + 时间槽释放」两处写入，必须同事务且先占位再释放。
+  // P0：预约创建时已从用户余额扣款，拒绝必须同事务全额退款，否则用户预付款凭空消失。
+  const refundAmount = Number(reserve.price) || 0;
   const transaction = await sequelize.transaction();
 
   try {
@@ -220,18 +236,13 @@ const rejectReserve = async (companionId, reserveId) => {
       throw new Error('预约状态不正确');
     }
 
-    await ReserveSlot.update(
-      { status: 0 },
-      {
-        where: {
-          user_id: companionId,
-          reserve_date: reserve.reserve_date,
-          reserve_time: reserve.reserve_time,
-          status: 1
-        },
+    if (refundAmount > 0) {
+      await User.increment('money', {
+        by: refundAmount,
+        where: { id: reserve.user_id },
         transaction
-      }
-    );
+      });
+    }
 
     await transaction.commit();
   } catch (error) {
@@ -239,7 +250,18 @@ const rejectReserve = async (companionId, reserveId) => {
     throw error;
   }
 
-  return true;
+  try {
+    const reasonText = reason ? `（原因：${String(reason).slice(0, 100)}）` : '';
+    await notificationCenterService.create(
+      reserve.user_id,
+      'reserve',
+      '预约已被拒绝',
+      `${reserve.reserve_date} ${reserve.reserve_time} 的预约已被拒绝${reasonText}，${refundAmount} 金币已原路退回余额`,
+      { reserveId: Number(reserve.id), refundAmount }
+    );
+  } catch (e) { /* 通知失败降级 */ }
+
+  return { refundAmount };
 };
 
 const cancelReserve = async (userId, reserveId) => {
@@ -290,18 +312,6 @@ const cancelReserve = async (userId, reserveId) => {
     if (!claimed) {
       throw new Error('预约无法取消');
     }
-
-    await ReserveSlot.update({
-      status: 0
-    }, {
-      where: {
-        user_id: reserve.target_user_id,
-        reserve_date: reserve.reserve_date,
-        reserve_time: reserve.reserve_time,
-        status: 1
-      },
-      transaction
-    });
 
     // 退款入账（按比例）
     if (refundAmount > 0) {
@@ -366,7 +376,7 @@ const completeReserve = async (userId, reserveId) => {
       throw new Error('预约状态不正确，仅可完成已确认的预约');
     }
 
-    // 完成结算：按系统设置比例把预约金额计入陪玩师可提现收入
+    // 完成结算：按系统设置比例把预约金额计入搭子可提现收入
     if (companionIncome > 0 && companionUserId) {
       await User.increment('gift_money', {
         by: companionIncome,
@@ -407,10 +417,22 @@ const getReserveList = async (userId, role, status, page, pageSize) => {
     order: [['create_time', 'DESC']]
   });
 
-  const reserves = await Promise.all(rows.map(async (reserve) => {
+  // 批量查询对方用户与游戏后内存组装，替代逐行 findByPk 的 N+1
+  const otherUserIds = [...new Set(rows.map(r => Number(role === 'companion' ? r.user_id : r.target_user_id)).filter(Boolean))];
+  const gameIds = [...new Set(rows.map(r => Number(r.game_id)).filter(id => id > 0))];
+
+  const [userRows, gameRows] = await Promise.all([
+    otherUserIds.length ? User.findAll({ where: { id: { [Op.in]: otherUserIds } } }) : Promise.resolve([]),
+    gameIds.length ? Game.findAll({ where: { id: { [Op.in]: gameIds } } }) : Promise.resolve([])
+  ]);
+
+  const userMap = new Map(userRows.map(u => [Number(u.id), u]));
+  const gameMap = new Map(gameRows.map(g => [Number(g.id), g]));
+
+  const reserves = rows.map((reserve) => {
     const otherUserId = role === 'companion' ? reserve.user_id : reserve.target_user_id;
-    const otherUser = await User.findByPk(otherUserId);
-    const game = await Game.findByPk(reserve.game_id);
+    const otherUser = userMap.get(Number(otherUserId));
+    const game = gameMap.get(Number(reserve.game_id));
 
     return {
       reserveId: reserve.id,
@@ -422,10 +444,14 @@ const getReserveList = async (userId, role, status, page, pageSize) => {
       gameName: game?.name || '',
       date: reserve.reserve_date,
       time: reserve.reserve_time,
+      duration: reserve.duration || 0,
+      price: Number(reserve.price) || 0,
+      serviceType: reserve.service_type || 'online',
+      offlineLocation: reserve.offline_location || '',
       status: reserve.status,
       createTime: reserve.create_time
     };
-  }));
+  });
 
   return {
     total: count,
@@ -468,21 +494,74 @@ const getReserveDetail = async (reserveId, requesterId) => {
     gameName: game?.name || '',
     date: reserve.reserve_date,
     time: reserve.reserve_time,
+    duration: reserve.duration || 0,
+    price: Number(reserve.price) || 0,
+    serviceType: reserve.service_type || 'online',
+    offlineLocation: reserve.offline_location || '',
     status: reserve.status,
     createTime: reserve.create_time,
     updateTime: reserve.update_time
   };
 };
 
+// 待确认预约超时自动取消：全额退款 + 释放时段，避免用户预付款被长期占用
+const expirePendingReserves = async ({ now = getTimestamp(), ttl = RESERVE_PENDING_TTL } = {}) => {
+  const rows = await Reserve.findAll({
+    where: { status: 0, create_time: { [Op.lt]: now - ttl } }
+  });
+
+  let expired = 0;
+  for (const reserve of Array.isArray(rows) ? rows : []) {
+    const refundAmount = Number(reserve.price) || 0;
+    const transaction = await sequelize.transaction();
+    try {
+      const [claimed] = await Reserve.update(
+        { status: 4, update_time: now },
+        { where: { id: reserve.id, status: 0 }, transaction }
+      );
+      if (!claimed) {
+        await transaction.rollback();
+        continue;
+      }
+
+      if (refundAmount > 0) {
+        await User.increment('money', {
+          by: refundAmount,
+          where: { id: reserve.user_id },
+          transaction
+        });
+      }
+
+      await transaction.commit();
+      expired++;
+    } catch (e) {
+      if (!transaction.finished) {
+        try { await transaction.rollback(); } catch (err) { /* 已回滚 */ }
+      }
+      continue;
+    }
+
+    try {
+      await notificationCenterService.create(
+        reserve.user_id,
+        'reserve',
+        '预约超时已取消',
+        `${reserve.reserve_date} ${reserve.reserve_time} 的预约长时间未确认，已取消并退回 ${refundAmount} 金币`,
+        { reserveId: Number(reserve.id), refundAmount }
+      );
+    } catch (e) { /* 通知失败降级 */ }
+  }
+
+  return expired;
+};
+
 module.exports = {
-  getAvailableSlots,
-  batchCreateSlots,
-  toggleSlot,
   createReserve,
   confirmReserve,
   rejectReserve,
   cancelReserve,
   completeReserve,
+  expirePendingReserves,
   getReserveList,
   getReserveDetail
 };

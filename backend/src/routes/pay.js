@@ -6,10 +6,12 @@ const { authMiddleware, adminAuth, requirePermission, cardLimiter, validate, LIM
 // 审计 M-6：支付/充值写接口统一校验 packageId。
 // 刻意不校验 payType：客户端（脚本/旧前端）会传字符串 "alipay"/"wechat"，controller 内部 parseInt 兜底，
 // 若在此声明为 integer 会把既有的正常下单变成 400。
+// packageId=0 为「不指定套餐」约定：自定义金额充值，此时必须附带 amount（元），由服务层校验 >0。
 const packageIdSchema = {
   required: ['packageId'],
   fields: {
-    packageId: { type: 'integer', min: 1, max: LIMITS.ID_MAX }
+    packageId: { type: 'integer', min: 0, max: LIMITS.ID_MAX },
+    amount: { type: 'number', min: 0.01, max: LIMITS.MONEY_MAX }
   }
 };
 

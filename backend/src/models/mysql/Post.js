@@ -52,7 +52,7 @@ const Post = sequelize.define('xn_post', {
     defaultValue: 0
   },
   private_password: {
-    type: DataTypes.STRING(32),
+    type: DataTypes.STRING(255),
     allowNull: true
   },
   private_price: {

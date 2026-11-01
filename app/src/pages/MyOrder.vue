@@ -1,10 +1,10 @@
 <template>
   <PageLayout>
     <template #nav>
-      <text class="back-btn" @click="goBack">←</text>
-      <text class="nav-title">我的订单</text>
+      <NavBar title="我的订单" />
     </template>
 
+    <view class="content">
     <view class="role-switch">
       <view
         class="role-item"
@@ -31,7 +31,7 @@
     </view>
 
     <view class="order-list">
-      <view class="loading-tip" v-if="loading">加载中...</view>
+      <StateBlock v-if="loading && orderList.length === 0" state="loading" loading-text="加载订单…" />
       <view 
         class="order-card" 
         v-for="(item, idx) in getFilteredOrders()"
@@ -39,7 +39,7 @@
         @click="goOrderDetail(item)">
         <view class="order-header">
           <view class="game-info">
-            <text class="game-icon">🎮</text>
+            <AppIcon name="gamepad" :size="20" class="game-icon" />
             <text class="game-name">{{ item && item.gameName }}</text>
           </view>
           <text class="status" :class="getStatusClass(item.status)">{{ getStatusText(item.status) }}</text>
@@ -52,15 +52,15 @@
 
         <view class="order-content">
           <view class="companion-info">
-            <image mode="aspectFill" class="companion-avatar" :src="item.targetAvatar" alt="" />
+            <SafeImage mode="aspectFill" class="companion-avatar" :src="item.targetAvatar" :fallback="item.targetNickName || '用户'" lazy />
             <view class="info">
               <view class="companion-name">
                 {{ item.targetNickName }}
-                <text class="role-tag">{{ role === 'companion' ? '下单用户' : '陪玩师' }}</text>
+                <text class="role-tag">{{ role === 'companion' ? '下单用户' : '搭子' }}</text>
               </view>
               <view class="order-desc">下单数量：{{ item.num }} 单</view>
               <view class="order-tags">
-                <text class="tag service-tag">游戏陪玩</text>
+                <text class="tag service-tag">游戏搭子</text>
               </view>
             </view>
           </view>
@@ -73,14 +73,17 @@
           </view>
           <view class="order-actions">
             <template v-if="role === 'user'">
+              <button class="action-btn secondary" v-if="item.status === 0" disabled>等待搭子接单</button>
               <button class="action-btn secondary" v-if="item.status === 0 || item.status === 1" @click.stop="cancelOrder(item)">取消</button>
               <button class="action-btn primary" v-if="item.status === 2" @click.stop="completeOrder(item)">服务结束</button>
-              <button class="action-btn primary" v-if="item.status === 0 || item.status === 1 || item.status === 2" @click.stop="contactUser(item)">联系陪玩</button>
+              <button class="action-btn primary" v-if="item.status === 0 || item.status === 1 || item.status === 2" @click.stop="contactUser(item)">联系搭子</button>
               <button class="action-btn primary" v-if="item.status === 3 && !item.rated" @click.stop="rateOrder(item)">评价</button>
               <button class="action-btn secondary" v-if="item.status === 3 && item.rated" disabled>已评价</button>
               <button class="action-btn secondary" v-if="item.status === 3" @click.stop="appealOrder(item)">申诉</button>
             </template>
             <template v-else>
+              <button class="action-btn primary" v-if="item.status === 0" :disabled="busyOrderId === item.orderId" @click.stop="acceptOrder(item)">接单</button>
+              <button class="action-btn secondary" v-if="item.status === 0" :disabled="busyOrderId === item.orderId" @click.stop="rejectOrder(item)">拒单</button>
               <button class="action-btn primary" v-if="item.status === 1" :disabled="busyOrderId === item.orderId" @click.stop="startService(item)">开始服务</button>
               <button class="action-btn secondary" v-if="item.status === 2" disabled>等待对方确认完成</button>
               <button class="action-btn primary" v-if="item.status === 1 || item.status === 2 || item.status === 3" @click.stop="contactUser(item)">联系用户</button>
@@ -89,22 +92,29 @@
         </view>
       </view>
 
-      <view class="empty-state" v-if="getFilteredOrders().length === 0">
-        <text class="empty-icon">📋</text>
-        <text class="empty-text">暂无订单</text>
-        <text class="empty-hint">{{ role === 'companion' ? '去派单大厅抢单后，订单会出现在这里' : '快去下单体验精彩服务吧' }}</text>
-        <button v-if="role === 'companion'" class="empty-btn" @click="goPaidan">去派单大厅</button>
-      </view>
+      <StateBlock
+        v-if="!loading && getFilteredOrders().length === 0"
+        state="empty"
+        empty-icon="clipboard"
+        empty-text="暂无订单"
+        :empty-hint="role === 'companion' ? '去派单大厅抢单后，订单会出现在这里' : '快去下单体验精彩服务吧'"
+        :action-text="role === 'companion' ? '去派单大厅' : ''"
+        @action="goPaidan"
+        fill
+      />
+    </view>
     </view>
 
-    <view class="detail-modal-overlay" v-if="showDetailModal" @click.self="closeDetailModal">
-      <view class="detail-modal">
-        <view class="modal-header">
-          <text class="modal-title">订单详情</text>
-          <text class="modal-close" @click="closeDetailModal">×</text>
-        </view>
-        <view class="modal-body">
-          <text class="detail-loading" v-if="detailLoading">加载中...</text>
+    <CenterModal
+      :model-value="showDetailModal"
+      title="订单详情"
+      :teleport="false"
+      overlay-class="detail-modal-overlay"
+      box-class="detail-modal"
+      max-width="480px"
+      @update:model-value="!$event && closeDetailModal()"
+    >
+          <text class="detail-loading" v-if="detailLoading">加载中…</text>
           <template v-else-if="orderDetail">
             <view class="detail-row">
               <text class="detail-label">订单号</text>
@@ -131,7 +141,7 @@
               <text class="detail-value">{{ orderDetail.user && orderDetail.user.nickname }}</text>
             </view>
             <view class="detail-row">
-              <text class="detail-label">陪玩师</text>
+              <text class="detail-label">搭子</text>
               <text class="detail-value">{{ orderDetail.targetUser && orderDetail.targetUser.nickname }}</text>
             </view>
             <view class="detail-row">
@@ -151,30 +161,32 @@
               <text class="detail-value">{{ orderDetail.star }} 星{{ orderDetail.content ? ' · ' + orderDetail.content : '' }}</text>
             </view>
           </template>
-        </view>
-        <view class="modal-footer">
-          <button class="btn-cancel" @click="closeDetailModal">关闭</button>
-        </view>
-      </view>
-    </view>
 
-    <view class="rate-modal-overlay" v-if="showRateModal" @click.self="closeRateModal">
-      <view class="rate-modal">
-        <view class="modal-header">
-          <text class="modal-title">评价订单</text>
-          <text class="modal-close" @click="closeRateModal">×</text>
-        </view>
-        <view class="modal-body">
+      <template #footer>
+        <button class="btn-cancel" @click="closeDetailModal">关闭</button>
+      </template>
+    </CenterModal>
+
+    <CenterModal
+      :model-value="showRateModal"
+      title="评价订单"
+      :teleport="false"
+      overlay-class="rate-modal-overlay"
+      box-class="rate-modal"
+      @update:model-value="!$event && closeRateModal()"
+    >
           <view class="rating-section">
             <text class="rating-label">评分</text>
             <view class="star-rating">
-              <text 
-                v-for="n in 5" 
-                :key="n" 
+              <AppIcon
+                v-for="n in 5"
+                :key="n"
+                :name="ratingValue >= n ? 'star-filled' : 'star'"
+                :size="40"
                 class="star"
                 :class="{ active: ratingValue >= n }"
                 @click="ratingValue = n"
-              >★</text>
+              />
             </view>
           </view>
           <view class="comment-section">
@@ -187,13 +199,12 @@
             ></textarea>
             <text class="char-count">{{ ratingComment.length }}/200</text>
           </view>
-        </view>
-        <view class="modal-footer">
-          <button class="btn-cancel" @click="closeRateModal">取消</button>
-          <button class="btn-submit" :disabled="ratingValue === 0" @click="submitRating">提交评价</button>
-        </view>
-      </view>
-    </view>
+
+      <template #footer>
+        <button class="btn-cancel" @click="closeRateModal">取消</button>
+        <button class="btn-submit" :disabled="ratingValue === 0" @click="submitRating">提交评价</button>
+      </template>
+    </CenterModal>
   </PageLayout>
 </template>
 
@@ -202,20 +213,28 @@ import { ref, computed, onMounted, watch } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { useRouter, useRoute } from '@/common/route'
 import PageLayout from '../components/PageLayout.vue'
+import NavBar from '../components/ui/NavBar.vue'
+import StateBlock from '../components/ui/StateBlock.vue'
+import CenterModal from '../components/ui/CenterModal.vue'
+import AppIcon from '@/components/AppIcon.vue'
+import SafeImage from '@/components/SafeImage.vue'
 import { toast } from '../composables/useToast'
 import orderService from '../services/orderService'
+import { getOrderStatusText as getStatusText, getOrderStatusClass as getStatusClass } from '../utils/orderStatus'
 import { isApp } from '../common/platform'
 
 const router = useRouter()
 const route = useRoute()
 const activeTab = ref('all')
 const loading = ref(false)
+// 并发守卫：与 UI loading 解耦。silent 刷新不显示 loading，但仍需阻止并发请求
+const requesting = ref(false)
 const showRateModal = ref(false)
 const ratingValue = ref(0)
 const ratingComment = ref('')
 const currentRateOrder = ref(null)
 const orderList = ref([])
-// 订单视角：user=我买到的（默认），companion=我接的单（陪玩师工作台）
+// 订单视角：user=我买到的（默认），companion=我接的单（搭子工作台）
 const role = ref('user')
 // 状态 Tab 以数据驱动：待接单只属于「我买到的」视角，其余状态两个视角都可见。
 // 新增 4(已取消)/5(申诉中)，与后端 xn_game_order.status 数字状态机对齐。
@@ -242,6 +261,8 @@ const detailLoading = ref(false)
 const orderDetail = ref(null)
 
 const loadOrders = async (silent = false) => {
+  if (requesting.value) return
+  requesting.value = true
   if (!silent) loading.value = true
   try {
     const res = await orderService.getOrders({ role: role.value })
@@ -260,6 +281,7 @@ const loadOrders = async (silent = false) => {
       orderList.value = []
     }
   } finally {
+    requesting.value = false
     if (!silent) loading.value = false
   }
 }
@@ -289,36 +311,7 @@ onShow(() => {
   refreshOnShow()
 })
 
-const goBack = () => {
-  router.back()
-}
-
-// 与后端 xn_game_order.status 数字状态机对齐：0待接单/1已接单/2进行中/3已完成/4已取消/5申诉中
-const STATUS_TEXT = {
-  0: '待接单',
-  1: '已接单',
-  2: '进行中',
-  3: '已完成',
-  4: '已取消',
-  5: '申诉中'
-}
-
-const STATUS_CLASS = {
-  0: 'pending',
-  1: 'waiting',
-  2: 'ongoing',
-  3: 'finished',
-  4: 'cancelled',
-  5: 'appeal'
-}
-
-const getStatusText = (status) => {
-  return STATUS_TEXT[status] || '未知状态'
-}
-
-const getStatusClass = (status) => {
-  return STATUS_CLASS[status] || ''
-}
+// 订单状态文案/样式类见 utils/orderStatus（与后端 xn_game_order.status 数字状态机对齐）
 
 const formatOrderNo = (orderNo) => {
   return orderNo ? String(orderNo) : ''
@@ -391,22 +384,22 @@ const confirmAction = (message) => new Promise((resolve) => {
 })
 
 const cancelOrder = async (item) => {
-  if (!(await confirmAction('确定要取消这个订单吗？取消后将自动退款'))) return
+  if (!(await confirmAction('确定要取消这个订单吗？取消后将自动退款。'))) return
   try {
     await orderService.cancelOrder(item.orderId, '用户主动取消')
     toast.success('订单已取消，金币已退回')
     await loadOrders()
   } catch (err) {
-    toast.error(err.message || '取消失败，请重试')
+    toast.error(err.message || '取消失败，请稍后重试')
     // C-6：失败分支也刷新列表，避免对方已完成/已取消后本地状态过期
     loadOrders()
   }
 }
 
-// 游戏订单在 /api/games/push 创建时已实时扣款，无“待付款”状态，因此不提供“立即付款”；
-// 后端 start 仅允许陪玩师（target_user_id）调用，用户端不提供“开始服务”。
+// 游戏订单创建时已实时扣款，无“待付款”状态，因此不提供“立即付款”；
+// 后端 start 仅允许搭子（target_user_id）调用，用户端不提供“开始服务”。
 const completeOrder = async (item) => {
-  if (!(await confirmAction('确认该订单服务已完成？'))) return
+  if (!(await confirmAction('确定服务已完成吗？完成后将结算给搭子。'))) return
   try {
     await orderService.completeService(item.orderId)
     toast.success('服务已结束')
@@ -423,7 +416,7 @@ const askAppealReason = () => new Promise((resolve) => {
   if (isApp) {
     if (typeof uni !== 'undefined' && typeof uni.showModal === 'function') {
       uni.showModal({
-        title: '请输入申诉原因',
+        title: '申诉原因',
         editable: true,
         placeholderText: '请输入申诉原因',
         success: (res) => {
@@ -468,11 +461,46 @@ const contactUser = (item) => {
   router.push(`/chat-room/${targetUserId}`)
 }
 
-// 陪玩师侧：抢单后由陪玩师「开始服务」，订单从 1(已接单) 进入 2(进行中)，
+// 搭子侧：指定搭子订单先「接单」（status 0->1），再从已接单「开始服务」。
+// 此前直单没有任何接单入口，订单会永远停在待接单、用户余额被占用。
+const acceptOrder = async (item) => {
+  if (!item || !item.orderId || busyOrderId.value) return
+  if (!(await confirmAction('确定接单吗？接单后请在服务开始前联系用户并按时履约。'))) return
+  busyOrderId.value = item.orderId
+  try {
+    await orderService.acceptOrder(item.orderId)
+    toast.success('已接单')
+    await loadOrders()
+  } catch (err) {
+    toast.error(err && err.message ? err.message : '接单失败')
+    loadOrders()
+  } finally {
+    busyOrderId.value = 0
+  }
+}
+
+const rejectOrder = async (item) => {
+  if (!item || !item.orderId || busyOrderId.value) return
+  const amount = Number(item.totalPrice) || 0
+  if (!(await confirmAction(`确定拒单吗？用户已支付 ${amount} 金币，拒单后将全额退回。`))) return
+  busyOrderId.value = item.orderId
+  try {
+    await orderService.rejectOrder(item.orderId, '搭子拒单')
+    toast.success(`已拒单，${amount} 金币已退回用户`)
+    await loadOrders()
+  } catch (err) {
+    toast.error(err && err.message ? err.message : '拒单失败')
+    loadOrders()
+  } finally {
+    busyOrderId.value = 0
+  }
+}
+
+// 搭子侧：抢单后由搭子「开始服务」，订单从 1(已接单) 进入 2(进行中)，
 // 之后用户才能「服务结束」触发分账——此前缺这个入口，订单永久停在已接单。
 const startService = async (item) => {
   if (!item || !item.orderId || busyOrderId.value) return
-  if (!(await confirmAction('确认开始服务？开始后订单进入进行中，等待用户确认完成。'))) return
+  if (!(await confirmAction('确定开始服务吗？开始后订单进入进行中，等待用户确认完成。'))) return
   busyOrderId.value = item.orderId
   try {
     await orderService.startService(item.orderId)
@@ -509,11 +537,11 @@ const submitRating = async () => {
     const ratedOrder = orderList.value.find(o => o.orderId === currentRateOrder.value.orderId)
     if (ratedOrder) ratedOrder.rated = true
     showRateModal.value = false
-    toast.success(`评价成功！您的评分：${ratingValue.value}星`)
+    toast.success(`评价成功，你的评分：${ratingValue.value} 星`)
     currentRateOrder.value = null
   } catch (err) {
     // C-5：透传服务端文案（如「该订单已评价」），不再统一吞成「评价失败，请重试」
-    toast.error(err && err.message ? err.message : '评价失败，请重试')
+    toast.error(err && err.message ? err.message : '评价失败，请稍后重试')
     // C-6：失败分支也刷新列表，避免对方已完成/已取消后本地状态过期
     loadOrders()
   }
@@ -521,59 +549,92 @@ const submitRating = async () => {
 </script>
 
 <style scoped>
-.back-btn {
-  font-size: 24px;
-  color: white;
-  cursor: pointer;
-  width: 40px;
-  height: 40px;
+/* 我的订单页返回按钮单独设为 30×30，不影响其他页面 */
+:deep(.back-btn) {
+  width: 30px !important;
+  height: 30px !important;
+  min-width: 30px !important;
+  min-height: 30px !important;
+}
+
+.content {
   display: flex;
-  align-items: center;
-  justify-content: center;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--page-gutter) 0;
 }
 
-.nav-title {
-  flex: 1;
-  text-align: center;
-  font-size: 18px;
-  font-weight: bold;
-  color: white;
-}
-
+/* 状态 Tab 有 7 项，横滑胶囊比等分更稳（等分会把「申诉中」挤到换行） */
 .tabs {
-  background: white;
   display: flex;
-  justify-content: space-around;
-  padding: 12px 0 8px;
+  gap: var(--space-xs);
+  padding: 8px;
+  background: var(--card-bg, #fff);
+  border: var(--card-border, 1px solid var(--border));
+  border-radius: var(--radius-md);
   overflow-x: auto;
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  /* 横滑时右侧渐隐提示，避免窄屏最后一枚胶囊看起来被硬裁切 */
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+}
+
+.tabs::-webkit-scrollbar {
+  display: none;
 }
 
 .tab-item {
-  padding: 8px 16px;
-  border-radius: 20px;
-  font-size: 13px;
-  color: #666;
+  /* 胶囊统一缩小 20%（视觉与占位同步） */
+  zoom: var(--ui-scale);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 var(--space-sm);
+  border-radius: var(--radius-pill);
+  font-size: var(--font-sm);
+  line-height: 1;
+  color: var(--text-secondary);
+  background: var(--surface-sunken, #f2f3f7);
   cursor: pointer;
   white-space: nowrap;
-  flex-shrink: 0;
+  touch-action: manipulation;
+  flex: none;
+  transition: background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.tab-item:active {
+  transform: scale(0.97);
 }
 
 .tab-item.active {
   background: var(--gradient-primary);
-  color: white;
+  color: #fff;
+  font-weight: 500;
 }
 
 .order-list {
-  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
 }
 
 .order-card {
-  background: white;
-  border-radius: 0px;
-  padding: 16px 20px;
-  margin: 12px 20px 0;
+  background: var(--card-bg, #fff);
+  border-radius: var(--card-radius, 12px);
+  padding: 8px;
+  border: var(--card-border, 1px solid var(--border));
   cursor: pointer;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+  transition: border-color var(--duration-base) var(--ease-standard);
+}
+
+@media (hover: hover) {
+  .order-card:hover {
+    border-color: var(--border-strong);
+  }
 }
 
 .order-header {
@@ -587,10 +648,10 @@ const submitRating = async () => {
   display: flex;
   justify-content: space-between;
   font-size: 12px;
-  color: #999;
+  color: var(--text-muted);
   margin-bottom: 12px;
   padding-bottom: 8px;
-  border-bottom: 1px dashed #f0f0f0;
+  border-bottom: 1px dashed var(--divider);
 }
 
 .order-no {
@@ -611,13 +672,13 @@ const submitRating = async () => {
 }
 
 .game-icon {
-  font-size: 20px;
+  display: inline-flex;
 }
 
 .game-name {
   font-size: 14px;
   font-weight: 500;
-  color: #333;
+  color: var(--text-primary);
 }
 
 .status {
@@ -642,13 +703,13 @@ const submitRating = async () => {
 }
 
 .status.finished {
-  background: #f5f5f5;
-  color: #999;
+  background: var(--surface-sunken, #f2f3f7);
+  color: var(--text-muted);
 }
 
 .status.cancelled {
-  background: #f5f5f5;
-  color: #999;
+  background: var(--surface-sunken, #f2f3f7);
+  color: var(--text-muted);
 }
 
 .status.appeal {
@@ -680,14 +741,14 @@ const submitRating = async () => {
 }
 
 .companion-name {
-  font-size: 15px;
+  font-size: var(--font-base);
   font-weight: 500;
-  color: #333;
+  color: var(--text-primary);
 }
 
 .order-desc {
   font-size: 13px;
-  color: #666;
+  color: var(--text-secondary);
   line-height: 1.5;
 }
 
@@ -700,25 +761,22 @@ const submitRating = async () => {
 .tag {
   padding: 2px 8px;
   border-radius: 4px;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .service-tag {
-  background: rgba(102, 126, 234, 0.1);
+  background: var(--bg-primary-soft);
   color: var(--color-primary);
 }
 
-.source-tag {
-  background: rgba(76, 217, 100, 0.1);
-  color: #4cd964;
-}
 
 .order-footer {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: var(--space-xs);
   padding-top: 12px;
-  border-top: 1px solid #f5f5f5;
+  border-top: 1px solid var(--divider);
 }
 
 .price-info {
@@ -728,22 +786,27 @@ const submitRating = async () => {
 }
 
 .price {
-  font-size: 20px;
+  font-size: var(--font-2xl);
   font-weight: bold;
-  color: #ff6b6b;
+  color: var(--color-price);
 }
 
 .duration {
   font-size: 13px;
-  color: #999;
+  color: var(--text-muted);
 }
 
 .order-actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 8px;
+  min-width: 0;
 }
 
 .action-btn {
+  /* 胶囊统一缩小 20%（视觉与占位同步） */
+  zoom: var(--ui-scale);
   padding: 8px 20px;
   border-radius: 20px;
   font-size: 13px;
@@ -752,8 +815,8 @@ const submitRating = async () => {
 }
 
 .action-btn.secondary {
-  background: #f5f5f5;
-  color: #666;
+  background: var(--surface-sunken, #f2f3f7);
+  color: var(--text-secondary);
 }
 
 .action-btn.primary {
@@ -766,108 +829,52 @@ const submitRating = async () => {
   cursor: not-allowed;
 }
 
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 80px 20px;
-  gap: 16px;
-}
 
 .empty-icon {
   width: 100px;
   height: 100px;
-  background: linear-gradient(135deg, #f0f0f0 0%, #e8e8e8 100%);
+  background: linear-gradient(135deg, var(--surface-sunken, #f0f0f0) 0%, var(--bg-soft, #e8e8e8) 100%);
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 48px;
 }
 
 .empty-text {
-  font-size: 15px;
-  color: #999;
+  font-size: var(--font-base);
+  color: var(--text-muted);
 }
 
 .empty-hint {
   font-size: 13px;
-  color: #ccc;
+  color: var(--text-hint);
 }
 
-.rate-modal-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
-  padding: 20px;
-}
-
-.rate-modal {
-  width: 100%;
-  max-width: 360px;
-  background: white;
-  border-radius: 16px;
-  overflow: hidden;
-}
-
-.modal-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 16px 20px;
-  border-bottom: 1px solid #f0f0f0;
-}
-
-.modal-title {
-  font-size: 16px;
-  font-weight: bold;
-  color: #333;
-}
-
-.modal-close {
-  font-size: 24px;
-  color: #999;
-  cursor: pointer;
-  line-height: 1;
-}
-
-.modal-body {
-  padding: 20px;
-}
-
+/* 弹层容器/标题/滚动区由 CenterModal 提供（overlay-class / box-class 保留旧类名） */
 .rating-section {
-  margin-bottom: 20px;
+  margin-bottom: var(--space-md);
 }
 
 .rating-label {
   display: block;
-  font-size: 14px;
-  color: #333;
-  margin-bottom: 12px;
+  font-size: var(--font-base);
+  color: var(--text-primary);
+  margin-bottom: var(--space-sm);
 }
 
 .star-rating {
   display: flex;
-  gap: 12px;
+  gap: var(--space-sm);
 }
 
 .star {
-  font-size: 40px;
-  color: #e0e0e0;
+  color: var(--border-strong);
   cursor: pointer;
-  transition: color 0.2s;
+  transition: color var(--duration-fast) var(--ease-standard);
 }
 
 .star.active {
-  color: #ffc53d;
+  color: var(--color-gold-end);
 }
 
 .comment-section {
@@ -876,149 +883,121 @@ const submitRating = async () => {
 
 .comment-label {
   display: block;
-  font-size: 14px;
-  color: #333;
-  margin-bottom: 8px;
+  font-size: var(--font-base);
+  color: var(--text-primary);
+  margin-bottom: var(--space-xs);
 }
 
 .comment-input {
   width: 100%;
   height: 100px;
-  padding: 12px;
-  border: 1px solid #e0e0e0;
-  border-radius: 12px;
-  font-size: 14px;
+  padding: var(--space-sm);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  font-size: var(--font-base);
   resize: none;
   box-sizing: border-box;
 }
 
 .char-count {
   position: absolute;
-  right: 8px;
-  bottom: 8px;
-  font-size: 12px;
-  color: #999;
+  right: var(--space-xs);
+  bottom: var(--space-xs);
+  font-size: var(--font-xs);
+  color: var(--text-muted);
 }
 
-.modal-footer {
-  display: flex;
-  gap: 12px;
-  padding: 16px 20px;
-  border-top: 1px solid #f0f0f0;
-}
-
-.btn-cancel, .btn-submit {
+.btn-cancel,
+.btn-submit {
   flex: 1;
-  padding: 12px;
-  border-radius: 8px;
-  font-size: 15px;
+  height: 44px;
+  border-radius: var(--radius-md);
+  font-size: var(--font-lg);
+  font-weight: 600;
   border: none;
   cursor: pointer;
 }
 
 .btn-cancel {
-  background: #f5f5f5;
-  color: #666;
+  background: var(--surface-sunken, #f2f3f7);
+  color: var(--text-secondary);
 }
 
 .btn-submit {
   background: var(--gradient-primary);
-  color: white;
+  color: #fff;
+  box-shadow: var(--shadow-primary-btn);
 }
 
 .btn-submit:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+  box-shadow: none;
 }
 
+/* 视角切换用分段控件：与消息页/我的动态一致，选中态白卡 + 主色文字 */
 .role-switch {
   display: flex;
-  gap: 10px;
-  padding: 12px 16px 0;
+  gap: var(--space-2xs);
+  padding: var(--space-2xs);
+  background: var(--surface-sunken, #f2f3f7);
+  border-radius: var(--radius-md);
 }
 
 .role-item {
   flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   text-align: center;
-  padding: 10px 0;
-  border-radius: 12px;
-  background: #f5f5f5;
-  font-size: 14px;
-  color: #666;
+  /* 买卖角色切换热区 44px */
+  height: 44px;
+  line-height: 1;
+  border-radius: var(--radius-sm);
+  touch-action: manipulation;
+  font-size: var(--font-sm);
+  color: var(--text-secondary);
   cursor: pointer;
+  transition: background-color var(--duration-base) var(--ease-standard),
+    color var(--duration-base) var(--ease-standard),
+    box-shadow var(--duration-base) var(--ease-standard);
 }
 
 .role-item.active {
-  background: var(--gradient-primary);
-  color: white;
-  font-weight: 500;
+  background: var(--surface, #fff);
+  color: var(--color-primary);
+  font-weight: 600;
+  box-shadow: var(--shadow-sm);
 }
 
 .role-tag {
   margin-left: 6px;
   padding: 1px 6px;
   border-radius: 4px;
-  background: #f5f5f5;
-  font-size: 11px;
+  background: var(--surface-sunken, #f2f3f7);
+  font-size: 12px;
   font-weight: normal;
-  color: #999;
+  color: var(--text-muted);
 }
 
-.loading-tip {
-  text-align: center;
-  padding: 12px 0;
-  font-size: 13px;
-  color: #999;
-}
 
-.empty-btn {
-  padding: 10px 28px;
-  border: none;
-  border-radius: 20px;
-  background: var(--gradient-primary);
-  color: white;
-  font-size: 14px;
-  cursor: pointer;
-}
-
-.detail-modal-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
-  padding: 20px;
-}
-
-.detail-modal {
-  width: 100%;
-  max-width: 360px;
-  background: white;
-  border-radius: 16px;
-  overflow: hidden;
-}
 
 .detail-loading {
   display: block;
-  padding: 20px 0;
+  padding: var(--space-md) 0;
   text-align: center;
-  font-size: 13px;
-  color: #999;
+  font-size: var(--font-sm);
+  color: var(--text-muted);
 }
 
 .detail-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 12px;
-  padding: 9px 0;
-  border-bottom: 1px solid #f7f7f7;
-  font-size: 14px;
+  gap: var(--space-sm);
+  padding: var(--space-xs) 0;
+  border-bottom: 1px solid var(--divider);
+  font-size: var(--font-base);
 }
 
 .detail-row:last-child {
@@ -1027,17 +1006,24 @@ const submitRating = async () => {
 
 .detail-label {
   flex-shrink: 0;
-  color: #999;
+  color: var(--text-muted);
 }
 
 .detail-value {
-  color: #333;
+  color: var(--text-primary);
   text-align: right;
   word-break: break-all;
 }
 
 .detail-price {
-  color: #ff6b6b;
+  color: var(--color-price);
   font-weight: bold;
+}
+/* 桌面端通栏对齐：横向留白归零，模块间距放宽到 16px 与全局内容壳一致 */
+@media (min-width: 768px) {
+  .content {
+    padding: var(--space-sm) 0 0;
+    gap: var(--space-md);
+  }
 }
 </style>

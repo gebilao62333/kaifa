@@ -56,6 +56,7 @@
 import { ref, onMounted } from 'vue'
 import adminService from '../../services/adminService'
 import { useToast } from '../../composables/useToast'
+import { askConfirm } from '../../composables/useConfirm'
 const toast = useToast()
 const rechargeLoading = ref(false)
 const rechargeList = ref([])
@@ -82,7 +83,7 @@ const save = async () => {
   } catch (e) { toast.error('保存失败: ' + (e.message || '网络错误')) }
 }
 const toggle = async (p) => { try { await adminService.updateRechargePackageStatus(p.id, p.status === 1 ? 0 : 1); toast.success(p.status === 1 ? '已禁用' : '已启用'); loadList() } catch (e) { toast.error('操作失败: ' + (e.message || '网络错误')) } }
-const remove = async (p) => { if (!confirm(`确定删除 ${p.name}?`)) return; try { await adminService.deleteRechargePackage(p.id); toast.success('已删除'); loadList() } catch (e) { toast.error('删除失败: ' + (e.message || '网络错误')) } }
+const remove = async (p) => { if (!(await askConfirm(`确定删除 ${p.name}?`))) return; try { await adminService.deleteRechargePackage(p.id); toast.success('已删除'); loadList() } catch (e) { toast.error('删除失败: ' + (e.message || '网络错误')) } }
 onMounted(loadList)
 </script>
 

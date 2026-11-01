@@ -66,6 +66,7 @@ import { ref, onMounted } from 'vue'
 import adminService from '../../services/adminService'
 import { useAdminApi } from '../../composables/useAdminApi'
 import { useToast } from '../../composables/useToast'
+import { askConfirm } from '../../composables/useConfirm'
 const { page, pageSize, total, totalPages, filterStatus, formatTime } = useAdminApi()
 const toast = useToast()
 const list = ref([])
@@ -87,7 +88,7 @@ const viewReport = (r) => { detailItem.value = r; showDetail.value = true }
 const handle = async (r, status) => {
   const action = status === 1 ? 'resolved' : 'rejected'
   const actionText = status === 1 ? '处理' : '驳回'
-  if (!confirm(`确定${actionText}该举报？`)) return
+  if (!(await askConfirm(`确定${actionText}该举报？`))) return
   try {
     await adminService.handleReport(r.id, action)
     toast.success(`已${actionText}该举报`)

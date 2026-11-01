@@ -62,6 +62,7 @@ import { ref, onMounted } from 'vue'
 import adminService from '../../services/adminService'
 import { useAdminApi } from '../../composables/useAdminApi'
 import { useToast } from '../../composables/useToast'
+import { askConfirm } from '../../composables/useConfirm'
 const { page, pageSize, total, totalPages, searchKeyword, filterStatus, getHost, getHeaders } = useAdminApi()
 const toast = useToast()
 const list = ref([])
@@ -87,7 +88,7 @@ const save = async () => {
   } catch (e) { toast.error('保存失败: ' + (e.message || '网络错误')) }
 }
 const toggle = async (g) => { try { await adminService.updateGameStatus(g.id, g.status === 1 ? 0 : 1); toast.success(g.status === 1 ? '已禁用' : '已启用'); loadList() } catch (e) { toast.error('操作失败: ' + (e.message || '网络错误')) } }
-const remove = async (g) => { if (!confirm(`确定删除 ${g.name}?`)) return; try { await adminService.deleteGame(g.id); toast.success('已删除'); loadList() } catch (e) { toast.error('删除失败: ' + (e.message || '网络错误')) } }
+const remove = async (g) => { if (!(await askConfirm(`确定删除 ${g.name}?`))) return; try { await adminService.deleteGame(g.id); toast.success('已删除'); loadList() } catch (e) { toast.error('删除失败: ' + (e.message || '网络错误')) } }
 onMounted(loadList)
 </script>
 

@@ -5,15 +5,15 @@
     </div>
     <div v-if="loading" class="loading-wrap"><div class="spinner"></div><span>加载中...</span></div>
     <table class="data-table" v-else>
-      <thead><tr><th>ID</th><th>套餐名</th><th>价格</th><th>原价</th><th>天数</th><th>等级</th><th>热门</th><th>状态</th><th>操作</th></tr></thead>
+      <thead><tr><th>ID</th><th>套餐名</th><th>描述</th><th>价格</th><th>原价</th><th>天数</th><th>热门</th><th>状态</th><th>操作</th></tr></thead>
       <tbody>
         <tr v-for="pkg in list" :key="pkg.id">
           <td>{{ pkg.id }}</td>
           <td>{{ pkg.name }}</td>
+          <td class="desc-cell">{{ pkg.description || '-' }}</td>
           <td>{{ pkg.price }} 金币</td>
           <td>{{ pkg.originalPrice || 0 }} 金币</td>
           <td>{{ pkg.duration }}天</td>
-          <td>VIP{{ pkg.level || 1 }}</td>
           <td>{{ pkg.hot ? '🔥' : '-' }}</td>
           <td><span :class="['status-tag', pkg.status === 1 ? 'active' : 'disabled']">{{ pkg.status === 1 ? '启用' : '禁用' }}</span></td>
           <td>
@@ -41,7 +41,8 @@
           <label>价格(金币): <input v-model.number="form.price" type="number" /></label>
           <label>原价(金币): <input v-model.number="form.originalPrice" type="number" /></label>
           <label>天数: <input v-model.number="form.duration" type="number" /></label>
-          <label>等级: <input v-model.number="form.level" type="number" /></label>
+          <!-- 描述存 xn_vip_package.description，用户端会员中心直接展示该文案 -->
+          <label class="full-row">描述: <input v-model="form.description" maxlength="255" placeholder="用户端会员中心展示的套餐说明" /></label>
           <label>热门: <select v-model.number="form.hot"><option :value="1">是</option><option :value="0">否</option></select></label>
           <label>排序: <input v-model.number="form.sort" type="number" /></label>
           <label>状态: <select v-model.number="form.status"><option :value="1">启用</option><option :value="0">禁用</option></select></label>
@@ -60,13 +61,14 @@ import { ref, onMounted } from 'vue'
 import adminService from '../../services/adminService'
 import { useAdminApi } from '../../composables/useAdminApi'
 import { useToast } from '../../composables/useToast'
+import { askConfirm } from '../../composables/useConfirm'
 const { page, pageSize, total, totalPages, getHost, getHeaders } = useAdminApi()
 const toast = useToast()
 const list = ref([])
 const loading = ref(false)
 const showModal = ref(false)
 const isEdit = ref(false)
-const form = ref({ id: '', name: '', price: 0, originalPrice: 0, duration: 30, level: 1, hot: 0, sort: 0, status: 1 })
+const form = ref({ id: '', name: '', description: '', price: 0, originalPrice: 0, duration: 30, hot: 0, sort: 0, status: 1 })
 const loadList = async () => {
   loading.value = true
   try {
@@ -75,8 +77,8 @@ const loadList = async () => {
   } catch (e) { toast.error('加载失败: ' + (e.message || '网络错误')) }
   finally { loading.value = false }
 }
-const openCreate = () => { isEdit.value = false; form.value = { id: '', name: '', price: 0, originalPrice: 0, duration: 30, level: 1, hot: 0, sort: 0, status: 1 }; showModal.value = true }
-const openEdit = (p) => { isEdit.value = true; form.value = { id: p.id, name: p.name, price: p.price, originalPrice: p.originalPrice || 0, duration: p.duration || 30, level: p.level || 1, hot: p.hot || 0, sort: p.sort || 0, status: p.status }; showModal.value = true }
+const openCreate = () => { isEdit.value = false; form.value = { id: '', name: '', description: '', price: 0, originalPrice: 0, duration: 30, hot: 0, sort: 0, status: 1 }; showModal.value = true }
+const openEdit = (p) => { isEdit.value = true; form.value = { id: p.id, name: p.name, description: p.description || '', price: p.price, originalPrice: p.originalPrice || 0, duration: p.duration || 30, hot: p.hot || 0, sort: p.sort || 0, status: p.status }; showModal.value = true }
 const save = async () => {
   try {
     const res = isEdit.value ? await adminService.updateVipPackage(form.value.id, form.value) : await adminService.createVipPackage(form.value)
@@ -84,7 +86,7 @@ const save = async () => {
   } catch (e) { toast.error('保存失败: ' + (e.message || '网络错误')) }
 }
 const toggle = async (p) => { try { await adminService.updateVipPackageStatus(p.id, p.status === 1 ? 0 : 1); toast.success(p.status === 1 ? '已禁用' : '已启用'); loadList() } catch (e) { toast.error('操作失败: ' + (e.message || '网络错误')) } }
-const remove = async (p) => { if (!confirm(`确定删除 ${p.name}?`)) return; try { await adminService.deleteVipPackage(p.id); toast.success('已删除'); loadList() } catch (e) { toast.error('删除失败: ' + (e.message || '网络错误')) } }
+const remove = async (p) => { if (!(await askConfirm(`确定删除 ${p.name}?`))) return; try { await adminService.deleteVipPackage(p.id); toast.success('已删除'); loadList() } catch (e) { toast.error('删除失败: ' + (e.message || '网络错误')) } }
 onMounted(loadList)
 </script>
 
@@ -115,7 +117,9 @@ onMounted(loadList)
 .modal-close:hover { color: #333; background: #f5f5f5; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .form-grid label { display: flex; flex-direction: column; font-size: 13px; color: #666; gap: 4px; }
+.form-grid label.full-row { grid-column: 1 / -1; }
 .form-grid input, .form-grid select { padding: 8px; border: 1px solid #d9d9d9; border-radius: 4px; }
+.desc-cell { max-width: 220px; color: #888; }
 .modal-actions { margin-top: 16px; display: flex; gap: 8px; justify-content: flex-end; }
 .modal-actions button { padding: 8px 20px; border: 1px solid #d9d9d9; border-radius: 4px; background: #fff; cursor: pointer; }
 .modal-actions .btn-primary { background: #1890ff; color: #fff; border: none; }

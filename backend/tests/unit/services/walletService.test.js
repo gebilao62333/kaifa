@@ -1,6 +1,7 @@
 jest.mock('../../../src/models', () => ({
   Withdraw: { findAndCountAll: jest.fn(), create: jest.fn(), findByPk: jest.fn(), update: jest.fn() },
-  User: { findByPk: jest.fn(), decrement: jest.fn(), increment: jest.fn() }
+  User: { findByPk: jest.fn(), decrement: jest.fn(), increment: jest.fn() },
+  WalletLog: { create: jest.fn(), findOne: jest.fn() }
 }));
 jest.mock('../../../src/config/mysql', () => ({
   query: jest.fn(),
@@ -12,8 +13,9 @@ jest.mock('../../../src/config/mysql', () => ({
   }))
 }));
 
+const { Op } = require('sequelize');
 const walletService = require('../../../src/services/walletService');
-const { Withdraw, User } = require('../../../src/models');
+const { Withdraw, User, WalletLog } = require('../../../src/models');
 const sequelize = require('../../../src/config/mysql');
 
 // 按顺序为每次 sequelize.query 调用提供返回行
@@ -36,6 +38,7 @@ describe('Service - WalletService', () => {
     User.findByPk.mockResolvedValue({ id: 2, money: '1000', gift_money: '0' });
     // 条件扣减默认成功（MySQL 下 decrement 返回 [[null, 受影响行数]]）
     User.decrement.mockResolvedValue([[null, 1]]);
+    WalletLog.create.mockResolvedValue({ id: 1 });
   });
 
   describe('getIncomeRecords', () => {
@@ -80,9 +83,10 @@ describe('Service - WalletService', () => {
   });
 
   it('getWalletOverview takes totalAssets from the real money balance (audit C-2)', async () => {
+    // 收入来源 6 类（接单/礼物/红包/通话/私密帖/付费图片视频），支出来源 4 类（订单/VIP/私密帖/付费图片视频）
     setSeq([
-      [{ id: 1, amount: 100, create_time: nowSec }], [], [], [], [],
-      [{ id: 1, amount: 30, create_time: nowSec }], [], []
+      [{ id: 1, amount: 100, create_time: nowSec }], [], [], [], [], [],
+      [{ id: 1, amount: 30, create_time: nowSec }], [], [], []
     ]);
     Withdraw.findAndCountAll.mockResolvedValue({
       rows: [
@@ -196,7 +200,7 @@ describe('Service - WalletService', () => {
       expect(result.netAmount).toBe(190);
       expect(User.decrement).toHaveBeenCalledWith('money', expect.objectContaining({
         by: 200,
-        where: { id: 2, money: { [require('sequelize').Op].gte: 200 } }
+        where: { id: 2, money: { [Op.gte]: 200 } }
       }));
       expect(Withdraw.create).toHaveBeenCalledWith(
         expect.objectContaining({ user_id: 2, money: 200, amount: 200, channel: 'wallet' }),
@@ -229,6 +233,34 @@ describe('Service - WalletService', () => {
         expect.objectContaining({ image: url }),
         expect.anything()
       );
+    });
+
+    // T-3：扣款必须留下 withdraw_apply 流水，否则「当初扣没扣」无法求证
+    it('writes a withdraw_apply ledger entry in the same transaction', async () => {
+      Withdraw.create.mockResolvedValue({ id: 77 });
+      await walletService.applyWithdraw(2, { amount: 200, type: '1', account: 'a' });
+
+      expect(WalletLog.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          user_id: 2,
+          type: 'withdraw_apply',
+          amount: 200,
+          ref_type: 'withdraw',
+          ref_id: 77
+        }),
+        expect.anything()
+      );
+      // 流水与扣款同事务：写入时带了 transaction 参数
+      const [, options] = WalletLog.create.mock.calls[0];
+      expect(options && options.transaction).toBeTruthy();
+    });
+
+    it('rolls back when the ledger write fails (no deduction without ledger)', async () => {
+      WalletLog.create.mockRejectedValue(new Error('uk_wallet_log_ref 冲突'));
+      const tx = await sequelize.transaction();
+      await expect(walletService.applyWithdraw(2, { amount: 200 })).rejects.toThrow('uk_wallet_log_ref 冲突');
+      expect(tx.commit).not.toHaveBeenCalled();
+      expect(tx.rollback).toHaveBeenCalledTimes(1);
     });
   });
 });

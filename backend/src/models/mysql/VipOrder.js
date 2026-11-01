@@ -28,10 +28,6 @@ const VipOrder = sequelize.define('xn_vip_order', {
     type: DataTypes.INTEGER,
     allowNull: false
   },
-  level: {
-    type: DataTypes.INTEGER,
-    defaultValue: 1
-  },
   pay_type: {
     type: DataTypes.TINYINT(1),
     defaultValue: 1

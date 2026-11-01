@@ -1,6 +1,6 @@
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
-const { User, GameOrder, Withdraw, GiftLog, Post, VipPackage, RechargePackage, Banner, SplashScreen, CompanionProfile, Game, OrderChong, Report, Admin, AdminRole } = require('../models');
+const { User, GameOrder, Withdraw, GiftLog, Post, VipPackage, RechargePackage, Banner, SplashScreen, CompanionProfile, Game, OrderChong, Report, Admin, AdminRole, WalletLog } = require('../models');
 const { signToken, verifyToken, TOKEN_TYPES } = require('../config/jwt');
 const config = require('../config');
 const response = require('../utils/response');
@@ -19,6 +19,8 @@ const logger = require('../utils/logger');
 const pii = require('../utils/pii');
 // 《未完成事项清单》B-7：手机号加密 + 盲索引（搜索/回显/写入统一走工具）
 const { mobileFields, buildMobileWhere, decryptMobile } = require('../utils/mobile');
+// 红包记录管理（列表/详情/删除）复用用户端同一套红包业务约束
+const giftService = require('../services/giftService');
 
 // 环境变量应急管理员账号：**不设任何默认口令**，必须同时满足
 //   1) ADMIN_EMERGENCY_LOGIN=true
@@ -324,10 +326,9 @@ const getUserList = async (req, res) => {
       dec: user.dec || '',
       status: user.status || 0,
       vip: user.vip || 0,
-      vipLv: user.vip_lv || 0,
+      vipExpireTime: user.vip_expire_time || 0,
       money: user.money || 0,
       giftMoney: user.gift_money || 0,
-      lv: user.lv || 1,
       email: user.email || '',
       fansNum: user.fans_num || 0,
       lastLoginTime: user.last_login_time || 0,
@@ -361,7 +362,10 @@ const getUserDetail = async (req, res) => {
     
     let companionService = null
     try {
-      const profile = await CompanionProfile.findOne({ where: { user_id: user.id } })
+      const profile = await CompanionProfile.findOne({
+        where: { user_id: user.id },
+        order: [['update_time', 'DESC'], ['id', 'DESC']]
+      })
       if (profile) {
         companionService = {
           status: profile.status,
@@ -373,7 +377,7 @@ const getUserDetail = async (req, res) => {
         }
       }
     } catch (e) {
-      logger.warn('查询陪玩师信息失败:', e.message)
+      logger.warn('查询搭子信息失败:', e.message)
     }
     
     response.success(res, {
@@ -385,10 +389,9 @@ const getUserDetail = async (req, res) => {
       email: user.email || '',
       status: user.status,
       vip: user.vip,
-      vipLv: user.vip_lv,
+      vipExpireTime: user.vip_expire_time || 0,
       money: user.money,
       giftMoney: user.gift_money,
-      lv: user.lv || 1,
       fansNum: user.fans_num,
       followNum: user.follow_num || 0,
       dec: user.dec,
@@ -407,13 +410,13 @@ const getUserDetail = async (req, res) => {
 const updateUser = async (req, res) => {
   try {
     const { id } = req.params;
-    const { nickname, phone, sex, city, status, vipLv, money, giftMoney, dec, username, email } = req.body;
-    
+    const { nickname, phone, sex, city, status, vip, vipExpireTime, money, giftMoney, dec, username, email } = req.body;
+
     const user = await User.findByPk(id);
     if (!user) {
       return response.notFound(res, '用户不存在');
     }
-    
+
     const updateData = {};
     if (nickname !== undefined) updateData.nickname = nickname;
     if (username !== undefined) updateData.username = username;
@@ -422,7 +425,9 @@ const updateUser = async (req, res) => {
     if (sex !== undefined) updateData.sex = parseInt(sex);
     if (city !== undefined) updateData.city = city;
     if (status !== undefined) updateData.status = parseInt(status);
-    if (vipLv !== undefined) updateData.vip_lv = parseInt(vipLv);
+    // 用户体系二元化：VIP 只有「是/否 + 到期时间」，不再有多级 vip_lv
+    if (vip !== undefined) updateData.vip = parseInt(vip) ? 1 : 0;
+    if (vipExpireTime !== undefined) updateData.vip_expire_time = parseInt(vipExpireTime) || 0;
     if (money !== undefined) updateData.money = parseFloat(money);
     if (giftMoney !== undefined) updateData.gift_money = parseFloat(giftMoney);
     if (dec !== undefined) updateData.dec = dec;
@@ -483,8 +488,8 @@ const deleteUser = async (req, res) => {
 
 const createUser = async (req, res) => {
   try {
-    const { nickname, phone, sex, city, vipLv, money, giftMoney, dec, username, email } = req.body;
-    
+    const { nickname, phone, sex, city, vip, vipExpireTime, money, giftMoney, dec, username, email } = req.body;
+
     const newUser = await User.create({
       nickname: nickname || '新用户',
       username: username || '',
@@ -492,7 +497,8 @@ const createUser = async (req, res) => {
       email: email || '',
       sex: parseInt(sex) || 0,
       city: city || '',
-      vip_lv: parseInt(vipLv) || 0,
+      vip: parseInt(vip) ? 1 : 0,
+      vip_expire_time: parseInt(vipExpireTime) || 0,
       money: parseFloat(money) || 0,
       gift_money: parseFloat(giftMoney) || 0,
       dec: dec || ''
@@ -510,10 +516,9 @@ const createUser = async (req, res) => {
       dec: newUser.dec || '',
       status: newUser.status || 0,
       vip: newUser.vip || 0,
-      vipLv: newUser.vip_lv || 0,
+      vipExpireTime: newUser.vip_expire_time || 0,
       money: newUser.money || 0,
       giftMoney: newUser.gift_money || 0,
-      lv: newUser.lv || 1,
       fansNum: newUser.fans_num || 0,
       createTime: newUser.create_time
     }, '用户创建成功');
@@ -857,6 +862,25 @@ const rejectWithdraw = async (req, res) => {
       return response.badRequest(res, '该提现记录状态不允许操作');
     }
 
+    // T-3 闸门：channel=wallet 的单是 walletService.applyWithdraw 创建的「申请即扣款」单，
+    // 账本上线后每笔都会有 withdraw_apply 流水。没有流水说明它可能是旧口径存量单
+    // （申请时不扣款），此时自动退款会退出一笔从未扣过的 money。
+    // 默认阻断；管理员确认当初确实扣过款时，可带 forceRefund=true 显式放行。
+    const channel = withdraw.channel || 'gift';
+    const body = req.body || {};
+    const forceRefund = body.forceRefund === true || String(body.forceRefund).toLowerCase() === 'true';
+    if (channel === 'wallet') {
+      const debit = await WalletLog.findOne({
+        where: { type: 'withdraw_apply', ref_type: 'withdraw', ref_id: withdraw.id }
+      });
+      if (!debit && !forceRefund) {
+        return response.badRequest(
+          res,
+          '该提现单没有扣款流水（可能为账本上线前的旧口径单），已阻断自动退款以免多退；确认当初确实扣过款时请带 forceRefund=true 重试，或改由线下处理'
+        );
+      }
+    }
+
     // 拒绝必须同时满足三件事：
     //   1) status=2 —— walletService.sumWalletWithdraw 按 status!==2 统计已申请提现，不同步会让统计口径长期偏大；
     //   2) 申请时冻结的余额原路退回（见上方 refundWithdrawByChannel）；
@@ -882,6 +906,20 @@ const rejectWithdraw = async (req, res) => {
       }
 
       await refundWithdrawByChannel(withdraw, transaction);
+
+      // 退款流水：与退款同事务，唯一键 (type, ref_type, ref_id) 保证同一单不会退两次账
+      const refundAmount = Number(withdraw.money) || Number(withdraw.amount) || 0;
+      if (refundAmount > 0) {
+        await WalletLog.create({
+          user_id: withdraw.user_id,
+          type: 'withdraw_refund',
+          amount: refundAmount,
+          ref_type: 'withdraw',
+          ref_id: withdraw.id,
+          remark: `提现单 #${withdraw.id} 审核驳回退款${forceRefund ? '（强制放行：无扣款流水）' : ''}`,
+          create_time: Math.floor(Date.now() / 1000)
+        }, { transaction });
+      }
 
       await transaction.commit();
     } catch (e) {
@@ -1890,6 +1928,50 @@ const getGiftLogDetail = async (req, res) => {
   }
 };
 
+// ==================== 红包记录管理 ====================
+// 管理端只读列表/详情 + 数据清理；删除仍有未领取余额的红包需显式 force。
+
+const getRedPacketList = async (req, res) => {
+  try {
+    const data = await giftService.listRedPackets(req.query || {});
+    response.success(res, data);
+  } catch (error) {
+    logger.error('获取红包记录列表错误:', error);
+    response.error(res, error.message);
+  }
+};
+
+const getRedPacketDetail = async (req, res) => {
+  try {
+    const data = await giftService.getRedPacketDetail(req.params.id);
+    response.success(res, data);
+  } catch (error) {
+    if (String(error.message).includes('不存在')) {
+      return response.notFound(res, error.message);
+    }
+    logger.error('获取红包记录详情错误:', error);
+    response.error(res, error.message);
+  }
+};
+
+const deleteRedPacket = async (req, res) => {
+  try {
+    const forceFlag = String(req.query.force || '').toLowerCase();
+    const force = forceFlag === '1' || forceFlag === 'true' || req.body?.force === true;
+    const data = await giftService.deleteRedPacket(req.params.id, { force });
+    response.success(res, data, '红包记录已删除');
+  } catch (error) {
+    if (String(error.message).includes('不存在')) {
+      return response.notFound(res, error.message);
+    }
+    if (String(error.message).includes('余额')) {
+      return response.unprocessableEntity(res, error.message);
+    }
+    logger.error('删除红包记录错误:', error);
+    response.error(res, error.message);
+  }
+};
+
 // ==================== 充值记录管理 ====================
 // 已对接 OrderChong / xn_order_chong 数据表
 
@@ -2128,8 +2210,8 @@ const getSystemSettings = async (req, res) => {
   try {
     const defaults = {
       siteName: 'eu搭子',
-      siteDescription: 'eu搭子 - 专业游戏陪玩平台',
-      siteKeywords: '陪玩,游戏陪玩,陪玩平台',
+      siteDescription: 'eu搭子 - 专业游戏搭子平台',
+      siteKeywords: '搭子,游戏搭子,搭子平台',
       siteLogo: '',
       siteFavicon: '',
       recordNumber: '粤ICP备xxxxxxxx号',
@@ -2144,13 +2226,20 @@ const getSystemSettings = async (req, res) => {
       registerEnabled: true,
       registerNeedPhone: true,
       registerNeedRealName: false,
+      // 实名认证总开关与自动通过（提交即认证，跳过人工审核）
+      realNameEnabled: true,
+      realNameAutoApprove: false,
       reviewContentEnabled: true,
       giftEnabled: true,
       voiceChatEnabled: false,
       videoChatEnabled: false,
       shareEnabled: true,
       shareRewardEnabled: false,
-      shareRewardAmount: 0
+      shareRewardAmount: 0,
+      wechatLoginEnabled: true,
+      qqLoginEnabled: true,
+      alipayEnabled: true,
+      wechatPayEnabled: true
     };
 
     try {
@@ -2184,10 +2273,12 @@ const ALLOWED_SETTING_KEYS = new Set([
   'recordNumber', 'contactEmail', 'contactPhone', 'userDefaultAvatar',
   'userInitBalance', 'userInitScore', 'withdrawMinAmount', 'withdrawFeeRate',
   'withdrawAutoApprove', 'registerEnabled', 'registerNeedPhone', 'registerNeedRealName',
+  'realNameEnabled', 'realNameAutoApprove',
   'reviewContentEnabled', 'giftEnabled', 'voiceChatEnabled', 'videoChatEnabled',
   'shareEnabled', 'shareRewardEnabled', 'shareRewardAmount',
+  'wechatLoginEnabled', 'qqLoginEnabled', 'alipayEnabled', 'wechatPayEnabled',
   // 服务层读取的键
-  'order_commission_rate', 'download_config'
+  'order_commission_rate', 'reserve_commission_rate', 'download_config'
 ]);
 
 const updateSystemSettings = async (req, res) => {
@@ -2196,8 +2287,10 @@ const updateSystemSettings = async (req, res) => {
     const { SystemSettings } = require('../models');
 
     const booleanKeys = ['registerEnabled', 'registerNeedPhone', 'registerNeedRealName',
+      'realNameEnabled', 'realNameAutoApprove',
       'reviewContentEnabled', 'giftEnabled', 'voiceChatEnabled', 'videoChatEnabled',
-      'shareEnabled', 'shareRewardEnabled', 'withdrawAutoApprove'];
+      'shareEnabled', 'shareRewardEnabled', 'withdrawAutoApprove',
+      'wechatLoginEnabled', 'qqLoginEnabled', 'alipayEnabled', 'wechatPayEnabled'];
 
     const rejected = [];
     for (const [key, value] of Object.entries(settings)) {
@@ -2221,6 +2314,71 @@ const updateSystemSettings = async (req, res) => {
       : '系统设置保存成功');
   } catch (error) {
     logger.error('更新系统设置错误:', error);
+    response.error(res, error.message);
+  }
+};
+
+// 首页「猜你喜欢」运营推荐位：手动推荐用户ID有序列表存于 xn_system_settings，
+// 键名与 gamesService 保持一致（C 端 scene=recommend 消费）
+const { HOME_RECOMMEND_KEY } = require('../services/gamesService');
+const { isVipActive } = require('../utils/vipStatus');
+const HOME_RECOMMEND_MAX = 100;
+
+const getHomeRecommend = async (req, res) => {
+  try {
+    const { SystemSettings } = require('../models');
+    const row = await SystemSettings.findOne({ where: { key: HOME_RECOMMEND_KEY } });
+    let ids = [];
+    try { ids = row && row.value ? JSON.parse(row.value) : []; } catch { ids = []; }
+    ids = (Array.isArray(ids) ? ids : []).map(Number).filter(n => Number.isInteger(n) && n > 0);
+
+    const users = ids.length
+      ? await User.findAll({ where: { id: { [Op.in]: ids } }, attributes: ['id', 'nickname', 'avatar', 'city', 'vip', 'vip_expire_time'], raw: true })
+      : [];
+    // 搭子档案带出标签与价格，管理端表格直接展示
+    const profiles = ids.length
+      ? await CompanionProfile.findAll({ where: { user_id: { [Op.in]: ids }, status: 2 } })
+      : [];
+    const profileMap = new Map();
+    for (const p of profiles) {
+      const key = Number(p.user_id);
+      const existing = profileMap.get(key);
+      if (!existing || (existing.service_type !== 'online' && p.service_type === 'online')) profileMap.set(key, p);
+    }
+    const userMap = new Map(users.map(u => [Number(u.id), u]));
+    // 按配置顺序返回；已删除的用户自动剔除
+    const list = ids.filter(id => userMap.has(id)).map(id => {
+      const u = userMap.get(id);
+      const p = profileMap.get(id);
+      return {
+        userId: id,
+        nickname: u.nickname || '',
+        avatar: u.avatar || '',
+        tags: p && p.tags ? p.tags.split(',') : [],
+        price: p ? Number(p.price) : 0,
+        vip: isVipActive(u)
+      };
+    });
+    response.success(res, { userIds: ids, list });
+  } catch (error) {
+    logger.error('获取首页推荐配置错误:', error);
+    response.error(res, error.message);
+  }
+};
+
+const updateHomeRecommend = async (req, res) => {
+  try {
+    const { SystemSettings } = require('../models');
+    const { userIds } = req.body || {};
+    if (!Array.isArray(userIds)) {
+      return response.badRequest(res, 'userIds 必须为数组');
+    }
+    // 去重 + 收敛为正整数，避免脏数据进入配置
+    const ids = [...new Set(userIds.map(Number).filter(n => Number.isInteger(n) && n > 0))].slice(0, HOME_RECOMMEND_MAX);
+    await SystemSettings.upsert({ key: HOME_RECOMMEND_KEY, value: JSON.stringify(ids), group: 'recommend' });
+    response.success(res, { userIds: ids }, '保存成功');
+  } catch (error) {
+    logger.error('更新首页推荐配置错误:', error);
     response.error(res, error.message);
   }
 };
@@ -2542,8 +2700,142 @@ const deleteGift = async (req, res) => {
   }
 };
 
-// ==================== 陪玩师申请管理 ====================
+// ==================== 搭子申请管理 ====================
 // 已对接 CompanionProfile / xn_companion_profile 数据表
+
+// 补全申请人的昵称/头像与游戏名，避免后台只看到一串 ID 无法审核
+const loadCompanionRefs = async (rows) => {
+  const gameIds = [...new Set(rows.map(r => Number(r.game_id)).filter(Boolean))];
+  const userIds = [...new Set(rows.map(r => Number(r.user_id)).filter(Boolean))];
+  const [gameList, userList] = await Promise.all([
+    gameIds.length ? Game.findAll({ where: { id: gameIds }, attributes: ['id', 'name'] }) : [],
+    userIds.length ? User.findAll({ where: { id: userIds }, attributes: ['id', 'nickname', 'avatar'] }) : []
+  ]);
+  return {
+    gameMap: new Map((gameList || []).map(g => [Number(g.id), g.name])),
+    userMap: new Map((userList || []).map(u => [Number(u.id), u]))
+  };
+};
+
+const mapCompanionApplication = (cp, refs) => {
+  const user = refs.userMap.get(Number(cp.user_id));
+  return {
+    id: cp.id,
+    userId: cp.user_id,
+    userName: user?.nickname || '',
+    userAvatar: user?.avatar || '',
+    gameId: cp.game_id,
+    gameName: refs.gameMap.get(Number(cp.game_id)) || '',
+    serviceType: cp.service_type === 'offline' ? 'offline' : 'online',
+    price: cp.price ? parseFloat(cp.price) : 0,
+    description: cp.description || '',
+    tags: cp.tags || '',
+    icon: cp.icon || '',
+    voiceIntro: cp.voice_intro || '',
+    voiceTime: cp.voice_time || 0,
+    city: cp.city || '',
+    skillLevel: cp.skill_level || '',
+    zone: cp.zone || '',
+    position: cp.position || '',
+    playType: cp.play_type || '',
+    status: Number(cp.status),
+    approveTime: cp.approve_time,
+    rejectReason: cp.reject_reason || '',
+    createTime: cp.create_time ? cp.create_time * 1000 : Date.now()
+  };
+};
+
+// 全局「暂停业务申请」开关：只控制是否接收用户新的入驻申请，
+// 不改变已通过搭子的状态，已通过的搭子仍可正常接单。
+const COMPANION_PAUSE_ALL_KEY = 'companionAllPaused';
+
+// 管理端强操作留痕：写库失败不阻断业务，只记 error 日志
+const recordAdminOperation = async (req, { action, target = '', detail = '' }) => {
+  try {
+    const { AdminOperationLog } = require('../models');
+    const admin = req.admin || {};
+    await AdminOperationLog.create({
+      admin_id: Number(admin.id) || 0,
+      admin_name: String(admin.username || admin.name || (admin.id ? '' : 'admin')).slice(0, 64),
+      action: String(action || '').slice(0, 64),
+      target: String(target || '').slice(0, 64),
+      detail: String(detail || '').slice(0, 500),
+      ip: String(req.ip || '').slice(0, 45),
+      create_time: Math.floor(Date.now() / 1000)
+    });
+  } catch (error) {
+    logger.error('[adminOperationLog] 写入操作日志失败:', error.message);
+  }
+};
+
+const getAdminOperationLogs = async (req, res) => {
+  try {
+    const { page = 1, pageSize = 20, action } = req.query;
+    const { AdminOperationLog } = require('../models');
+    const where = {};
+    if (action) where.action = String(action);
+
+    const { count, rows } = await AdminOperationLog.findAndCountAll({
+      where,
+      offset: (parseInt(page) - 1) * parseInt(pageSize),
+      limit: parseInt(pageSize),
+      order: [['create_time', 'DESC'], ['id', 'DESC']]
+    });
+
+    response.success(res, {
+      list: rows.map(row => ({
+        id: row.id,
+        adminId: row.admin_id,
+        adminName: row.admin_name || (row.admin_id ? '' : 'admin'),
+        action: row.action,
+        target: row.target || '',
+        detail: row.detail || '',
+        ip: row.ip || '',
+        createTime: row.create_time ? row.create_time * 1000 : 0
+      })),
+      pagination: {
+        page: parseInt(page),
+        pageSize: parseInt(pageSize),
+        total: count,
+        totalPages: Math.max(1, Math.ceil(count / parseInt(pageSize)))
+      }
+    });
+  } catch (error) {
+    logger.error('获取操作日志错误:', error);
+    response.error(res, error.message);
+  }
+};
+
+const getCompanionGlobalStatus = async (req, res) => {
+  try {
+    const { SystemSettings } = require('../models');
+    const row = await SystemSettings.findOne({ where: { key: COMPANION_PAUSE_ALL_KEY } });
+    response.success(res, { paused: String(row?.value) === 'true' });
+  } catch (error) {
+    logger.error('获取全部业务暂停状态错误:', error);
+    response.error(res, error.message);
+  }
+};
+
+const setCompanionGlobalStatus = async (req, res) => {
+  try {
+    const paused = req.body?.paused === true || req.body?.paused === 'true';
+    const { SystemSettings } = require('../models');
+
+    await SystemSettings.upsert({ key: COMPANION_PAUSE_ALL_KEY, value: paused ? 'true' : 'false', group: 'system' });
+
+    await recordAdminOperation(req, {
+      action: paused ? 'companion_global_pause' : 'companion_global_resume',
+      target: 'companion',
+      detail: paused ? '开启业务申请暂停：不再接收新的入驻申请' : '关闭业务申请暂停：恢复接收入驻申请'
+    });
+
+    response.success(res, { paused }, paused ? '已暂停业务申请' : '已恢复业务申请');
+  } catch (error) {
+    logger.error('切换业务申请暂停状态错误:', error);
+    response.error(res, error.message);
+  }
+};
 
 const getCompanionApplicationList = async (req, res) => {
   try {
@@ -2565,19 +2857,8 @@ const getCompanionApplicationList = async (req, res) => {
 
     try {
       const { count, rows } = await CompanionProfile.findAndCountAll(queryOptions);
-      const list = rows.map(cp => ({
-        id: cp.id,
-        userId: cp.user_id,
-        gameId: cp.game_id,
-        price: cp.price ? parseFloat(cp.price) : 0,
-        description: cp.description || '',
-        tags: cp.tags || '',
-        voiceIntro: cp.voice_intro || '',
-        status: cp.status,
-        approveTime: cp.approve_time,
-        rejectReason: cp.reject_reason || '',
-        createTime: cp.create_time ? cp.create_time * 1000 : Date.now()
-      }));
+      const refs = await loadCompanionRefs(rows);
+      const list = rows.map(cp => mapCompanionApplication(cp, refs));
 
       response.success(res, {
         list,
@@ -2585,7 +2866,7 @@ const getCompanionApplicationList = async (req, res) => {
       });
     } catch (dbErr) {
       logger.error('[DB] CompanionProfile 查询失败:', dbErr.message);
-      return dbErrorResponse(res, '获取陪玩师申请列表', dbErr);
+      return dbErrorResponse(res, '获取搭子申请列表', dbErr);
     }
   } catch (error) {
     logger.error('获取服务申请列表错误:', error);
@@ -2598,19 +2879,8 @@ const getCompanionApplicationDetail = async (req, res) => {
     const cp = await CompanionProfile.findByPk(parseInt(req.params.id));
     if (!cp) return response.notFound(res, '申请不存在');
 
-    response.success(res, {
-      id: cp.id,
-      userId: cp.user_id,
-      gameId: cp.game_id,
-      price: cp.price ? parseFloat(cp.price) : 0,
-      description: cp.description || '',
-      tags: cp.tags || '',
-      voiceIntro: cp.voice_intro || '',
-      status: cp.status,
-      approveTime: cp.approve_time,
-      rejectReason: cp.reject_reason || '',
-      createTime: cp.create_time ? cp.create_time * 1000 : Date.now()
-    });
+    const refs = await loadCompanionRefs([cp]);
+    response.success(res, mapCompanionApplication(cp, refs));
   } catch (error) {
     logger.error('获取服务申请详情错误:', error);
     response.error(res, error.message);
@@ -2624,7 +2894,7 @@ const approveCompanionApplication = async (req, res) => {
 
     await cp.update({
       // 全仓口径：1=审核中、2=接单中（审核通过）、3=已暂停；审核通过必须写 2，
-      // 否则 getCompanions 的 status=2 过滤看不到该陪玩师、C 端仍显示审核中。
+      // 否则 getCompanions 的 status=2 过滤看不到该搭子、C 端仍显示审核中。
       status: 2,
       approve_time: Math.floor(Date.now() / 1000)
     });
@@ -2646,7 +2916,7 @@ const rejectCompanionApplication = async (req, res) => {
       // 拒绝回到 0（C 端以「0 + 有 gameId」判定未通过并允许重新申请）；不能写 2，
       // 2 在 C 端/列表代表审核通过，会导致被拒用户显示已通过且无法重新申请。
       status: 0,
-      reject_reason: reason || '',
+      reject_reason: String(reason || '').trim().slice(0, 255),
       approve_time: Math.floor(Date.now() / 1000)
     });
 
@@ -2656,6 +2926,28 @@ const rejectCompanionApplication = async (req, res) => {
     response.error(res, error.message);
   }
 };
+
+// 已通过 ↔ 已暂停接单：后台直接管控该搭子是否继续接单（3 时 C 端搭子列表不再展示）
+const setCompanionApplicationStatus = async (req, res, status, message) => {
+  try {
+    const cp = await CompanionProfile.findByPk(parseInt(req.params.id));
+    if (!cp) return response.notFound(res, '申请不存在');
+
+    const current = Number(cp.status);
+    if (status === 3 && current !== 2) return response.badRequest(res, '只有已通过的申请才能暂停接单');
+    if (status === 2 && current !== 3) return response.badRequest(res, '只有已暂停的申请才能恢复接单');
+
+    await cp.update({ status, update_time: Math.floor(Date.now() / 1000) });
+    response.success(res, {}, message);
+  } catch (error) {
+    logger.error('更新服务申请接单状态错误:', error);
+    response.error(res, error.message);
+  }
+};
+
+const pauseCompanionApplication = (req, res) => setCompanionApplicationStatus(req, res, 3, '已暂停接单');
+
+const resumeCompanionApplication = (req, res) => setCompanionApplicationStatus(req, res, 2, '已恢复接单');
 
 const deleteCompanionApplication = async (req, res) => {
   try {
@@ -2910,27 +3202,85 @@ const getCardAdminStats = async (req, res) => {
       else if (st === 2) item.expired += cnt;
     });
 
-    // 3. 关联 xn_admin 表获取账号 username 与昵称 nickname
-    const adminIds = (adminRows || []).map(r => r.admin_id).filter(v => v !== null && v !== undefined);
-    const adminMap = {};
-    if (adminIds.length) {
-      const admins = await Admin.findAll({ where: { id: { [Op.in]: adminIds } }, attributes: ['id', 'username', 'nickname'], raw: true });
-      (admins || []).forEach(a => { adminMap[String(a.id)] = { username: a.username || '', nickname: a.nickname || '' }; });
+    // 3. 管理员池：管理员账号 + 角色账号（与发卡时的「负责管理员」下拉一致）。
+    //    没有密卡的管理员也返回，统计值全为 0，避免列表在无卡密时整块空白。
+    const [admins, roles] = await Promise.all([
+      Admin.findAll({ attributes: ['id', 'username', 'nickname'], raw: true }),
+      AdminRole.findAll({
+        where: { username: { [Op.ne]: null, [Op.ne]: '' } },
+        attributes: ['id', 'username', 'name'],
+        raw: true
+      })
+    ]);
+
+    const pool = new Map();
+    (admins || []).forEach(a => {
+      pool.set(String(a.id), {
+        adminId: a.id,
+        adminName: a.nickname || a.username || '',
+        username: a.username || '',
+        nickname: a.nickname || ''
+      });
+    });
+    (roles || []).forEach(r => {
+      // 角色账号 id 加偏移（100000+），与发卡下拉里的 id 口径保持一致
+      const id = 100000 + Number(r.id);
+      pool.set(String(id), {
+        adminId: id,
+        adminName: r.name || r.username || '',
+        username: r.username || '',
+        nickname: r.name || ''
+      });
+    });
+    // 卡密记录里出现、但账号已被删除的管理员也保留，避免历史数据凭空消失
+    (adminRows || []).forEach(r => {
+      if (!pool.has(String(r.admin_id))) {
+        pool.set(String(r.admin_id), {
+          adminId: r.admin_id,
+          adminName: r.admin_name || '',
+          username: '',
+          nickname: ''
+        });
+      }
+    });
+
+    const statsMap = new Map((adminRows || []).map(r => [String(r.admin_id), r]));
+
+    const list = Array.from(pool.values()).map(a => {
+      const r = statsMap.get(String(a.adminId)) || {};
+      return {
+        ...a,
+        total: parseInt(r.total) || 0,
+        unused: parseInt(r.unused) || 0,
+        used: parseInt(r.used) || 0,
+        expired: parseInt(r.expired) || 0,
+        types: Object.values(typeMap[String(a.adminId)] || {}).sort((x, y) => x.faceValue - y.faceValue)
+      };
+    }).sort((a, b) => b.total - a.total || a.adminId - b.adminId);
+
+    // 导出用：withCards=1 时附带逐张卡密明细（卡号/密钥/状态/时间）
+    let cards = [];
+    if (String(req.query?.withCards || '') === '1') {
+      const cardRows = await Card.findAll({
+        attributes: ['id', 'card_no', 'card_key', 'value', 'coin_amount', 'status', 'admin_id', 'create_time', 'use_time'],
+        where: { admin_id: { [Op.ne]: null } },
+        order: [['admin_id', 'ASC'], ['id', 'ASC']],
+        raw: true
+      });
+      cards = (cardRows || []).map(c => ({
+        id: c.id,
+        cardNo: c.card_no || '',
+        cardKey: c.card_key || '',
+        faceValue: parseFloat(c.value) || 0,
+        coinAmount: parseInt(c.coin_amount) || 0,
+        status: parseInt(c.status) || 0,
+        adminId: c.admin_id,
+        createTime: c.create_time || 0,
+        useTime: c.use_time || 0
+      }));
     }
 
-    const list = (adminRows || []).map(r => ({
-      adminId: r.admin_id,
-      adminName: r.admin_name || '',
-      username: (adminMap[String(r.admin_id)] || {}).username || '',
-      nickname: (adminMap[String(r.admin_id)] || {}).nickname || '',
-      total: parseInt(r.total) || 0,
-      unused: parseInt(r.unused) || 0,
-      used: parseInt(r.used) || 0,
-      expired: parseInt(r.expired) || 0,
-      types: Object.values(typeMap[String(r.admin_id)] || {}).sort((a, b) => a.faceValue - b.faceValue)
-    }));
-
-    response.success(res, { list });
+    response.success(res, { list, cards });
   } catch (error) {
     logger.error('获取卡密管理员统计错误:', error);
     return dbErrorResponse(res, '获取卡密管理员统计', error);
@@ -2938,8 +3288,7 @@ const getCardAdminStats = async (req, res) => {
 };
 
 // 《未完成事项清单》B-2：实名审核列表/详情/审核。
-// C 端提交后状态停在 1（审核中），此前后台没有入口，状态永远不会变 2，
-// 实名经验（EXP_SOURCES.real_name_verified=100）也就永远发不出去。
+// C 端提交后状态停在 1（审核中），此前后台没有入口，状态永远不会变 2。
 const getRealNameList = async (req, res) => {
   try {
     const { status, keyword, page = 1, pageSize = 20 } = req.query;
@@ -3141,6 +3490,9 @@ module.exports = {
   deleteGift,
   getGiftLogList,
   getGiftLogDetail,
+  getRedPacketList,
+  getRedPacketDetail,
+  deleteRedPacket,
   getRechargeRecordList,
   getRechargeRecordDetail,
   deleteRechargeRecord,
@@ -3152,12 +3504,19 @@ module.exports = {
   deleteGame,
   getSystemSettings,
   updateSystemSettings,
+  getHomeRecommend,
+  updateHomeRecommend,
   getDashboardStats,
   getFinanceStats,
   getCompanionApplicationList,
   getCompanionApplicationDetail,
+  getCompanionGlobalStatus,
+  setCompanionGlobalStatus,
+  getAdminOperationLogs,
   approveCompanionApplication,
   rejectCompanionApplication,
+  pauseCompanionApplication,
+  resumeCompanionApplication,
   deleteCompanionApplication,
   getVirtualUserList,
   getVirtualUserDetail,

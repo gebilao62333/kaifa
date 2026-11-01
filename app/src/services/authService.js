@@ -28,7 +28,10 @@ const authService = {
   // 个人中心/主页统计：不传 userId 表示当前登录用户
   async getUserStats(userId = '') {
     const params = userId ? { userId } : {}
-    return request('/api/user/stats', 'GET', params, {}, 5000, { silentAbort: true })
+    // 放宽到 15s：统计接口聚合关注/粉丝/获赞/访客四组计数，
+    // 数据量大或后端繁忙时 5s 容易触发 uni.request 超时中止（控制台表现为 net::ERR_ABORTED），
+    // 中止后返回 null 会让调用方拿不到数据。仍保留 silentAbort，由调用方判空保留旧值。
+    return request('/api/user/stats', 'GET', params, {}, 15000, { silentAbort: true })
   },
 
   // 审计 H-5：服务端登出。必须在清本地令牌之前调用——request() 在同步阶段就用
@@ -106,8 +109,8 @@ const authService = {
     return request('/api/user/send-sms', 'POST', { phone, type })
   },
 
-  async register(phone, password, code) {
-    validateParams({ phone, password, code }, {
+  async register(phone, password, code, inviteCode) {
+    validateParams({ phone, password, code, inviteCode }, {
       phone: {
         required: true,
         label: '手机号',
@@ -127,9 +130,17 @@ const authService = {
         type: 'string',
         minLength: 4,
         maxLength: 6
+      },
+      inviteCode: {
+        required: true,
+        label: '邀请码',
+        type: 'string',
+        minLength: 8,
+        maxLength: 8
       }
     })
-    return request('/api/user/register', 'POST', { phone, password, code })
+    // 仅允许邀请码注册：inviteCode 必填，后端校验其有效性
+    return request('/api/user/register', 'POST', { phone, password, code, inviteCode: String(inviteCode).trim() })
   },
 
   // 已登录改密：旧密码由服务端校验，成功后服务端吊销该账号全部会话（需重新登录）。

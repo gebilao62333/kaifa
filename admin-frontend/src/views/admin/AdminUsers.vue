@@ -24,7 +24,7 @@
           <td>{{ u.nickName || u.nickname || '-' }}</td>
           <td>{{ u.phone || '-' }}</td>
           <td>¥{{ u.balance || u.money || 0 }}</td>
-          <td>{{ u.vipLevel || u.vipLv || 0 }}</td>
+          <td><span :class="['status-tag', (Number(u.vip) === 1 ? 'active' : 'disabled')]">{{ Number(u.vip) === 1 ? 'VIP' : '普通' }}</span></td>
           <td><span :class="['status-tag', (u.status === 1 ? 'active' : 'disabled')]">{{ u.status === 1 ? '正常' : '禁用' }}</span></td>
           <td>{{ formatTime(u.createTime || u.createdAt) }}</td>
           <td class="actions-cell">
@@ -60,7 +60,8 @@
           <div class="detail-row"><span class="detail-label">邮箱</span><span>{{ detailItem.email || '-' }}</span></div>
           <div class="detail-row"><span class="detail-label">性别</span><span>{{ {0:'女',1:'男',2:'保密'}[detailItem.gender] || '-' }}</span></div>
           <div class="detail-row"><span class="detail-label">城市</span><span>{{ detailItem.city || '-' }}</span></div>
-          <div class="detail-row"><span class="detail-label">VIP等级</span><span>Lv.{{ detailItem.vipLevel || detailItem.vipLv || 0 }}</span></div>
+          <div class="detail-row"><span class="detail-label">VIP状态</span><span>{{ Number(detailItem.vip) === 1 ? 'VIP' : '普通用户' }}</span></div>
+          <div class="detail-row"><span class="detail-label">VIP到期</span><span>{{ Number(detailItem.vipExpireTime) > 0 ? formatTime(detailItem.vipExpireTime) : '—' }}</span></div>
           <div class="detail-row"><span class="detail-label">余额</span><span class="price">¥{{ detailItem.balance || detailItem.money || 0 }}</span></div>
           <div class="detail-row"><span class="detail-label">状态</span><span :class="['status-tag', (detailItem.status === 1 ? 'active' : 'disabled')]">{{ detailItem.status === 1 ? '正常' : '禁用' }}</span></div>
           <div class="detail-row"><span class="detail-label">注册时间</span><span>{{ formatTime(detailItem.createTime || detailItem.createdAt) }}</span></div>
@@ -84,7 +85,8 @@
           <label>头像: <input v-model="form.avatar" /></label>
           <label>性别: <select v-model="form.gender"><option :value="0">女</option><option :value="1">男</option><option :value="2">保密</option></select></label>
           <label>城市: <input v-model="form.city" /></label>
-          <label>VIP等级: <input v-model.number="form.vipLv" type="number" /></label>
+          <label>VIP: <select v-model.number="form.vip"><option :value="1">VIP</option><option :value="0">普通用户</option></select></label>
+          <label>VIP到期时间: <input v-model="form.vipExpireDate" type="datetime-local" /></label>
           <label>余额: <input v-model.number="form.money" type="number" /></label>
           <label>状态: <select v-model="form.status"><option :value="1">正常</option><option :value="0">禁用</option></select></label>
         </div>
@@ -104,6 +106,7 @@ import { ref, onMounted, watch } from 'vue'
 import adminService from '../../services/adminService'
 import { useAdminApi } from '../../composables/useAdminApi'
 import { useToast } from '../../composables/useToast'
+import { askConfirm } from '../../composables/useConfirm'
 import AdminRoles from './AdminRoles.vue'
 const { page, pageSize, total, totalPages, searchKeyword, filterStatus, formatTime, getHost, prevPage, nextPage } = useAdminApi()
 const toast = useToast()
@@ -113,7 +116,7 @@ const loading = ref(false)
 const showModal = ref(false)
 const isEdit = ref(false)
 const defaultAvatar = 'https://api.dicebear.com/7.x/avataaars/svg?seed=default'
-const form = ref({ userId: '', nickname: '', phone: '', email: '', avatar: '', gender: 2, city: '', vipLv: 0, money: 0, status: 1 })
+const form = ref({ userId: '', nickname: '', phone: '', email: '', avatar: '', gender: 2, city: '', vip: 0, vipExpireDate: '', money: 0, status: 1 })
 
 const loadList = async () => {
   loading.value = true
@@ -123,11 +126,24 @@ const loadList = async () => {
   } catch (e) { toast.error('加载失败: ' + (e.message || '网络错误')) }
   finally { loading.value = false }
 }
-const openCreate = () => { isEdit.value = false; form.value = { userId: '', nickname: '', phone: '', email: '', avatar: '', gender: 2, city: '', vipLv: 0, money: 0, status: 1 }; showModal.value = true }
-const openEdit = (u) => { isEdit.value = true; form.value = { userId: u.userId || u.id, nickname: u.nickname || u.nickName || '', phone: u.phone || '', email: u.email || '', avatar: u.avatar || '', gender: u.gender || 2, city: u.city || '', vipLv: u.vipLevel || u.vipLv || 0, money: u.balance || u.money || 0, status: u.status }; showModal.value = true }
+// 秒时间戳 ↔ datetime-local 字符串互转（VIP 到期时间编辑用）
+const tsToDatetimeLocal = (ts) => {
+  const n = Number(ts)
+  if (!n) return ''
+  const d = new Date(n * 1000)
+  const pad = (v) => String(v).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+const datetimeLocalToTs = (s) => (s ? Math.floor(new Date(s).getTime() / 1000) : 0)
+
+const openCreate = () => { isEdit.value = false; form.value = { userId: '', nickname: '', phone: '', email: '', avatar: '', gender: 2, city: '', vip: 0, vipExpireDate: '', money: 0, status: 1 }; showModal.value = true }
+const openEdit = (u) => { isEdit.value = true; form.value = { userId: u.userId || u.id, nickname: u.nickname || u.nickName || '', phone: u.phone || '', email: u.email || '', avatar: u.avatar || '', gender: u.gender || 2, city: u.city || '', vip: Number(u.vip) === 1 ? 1 : 0, vipExpireDate: tsToDatetimeLocal(u.vipExpireTime), money: u.balance || u.money || 0, status: u.status }; showModal.value = true }
 const save = async () => {
   try {
-    const res = isEdit.value ? await adminService.updateUser(form.value.userId, form.value) : await adminService.createUser(form.value)
+    // 用户体系二元化：提交 vip 开关 + vipExpireTime 秒时间戳，不再有多级 vipLv
+    const payload = { ...form.value, vipExpireTime: datetimeLocalToTs(form.value.vipExpireDate) }
+    delete payload.vipExpireDate
+    const res = isEdit.value ? await adminService.updateUser(payload.userId, payload) : await adminService.createUser(payload)
     if (res.code === 200 || res.code === 0) { toast.success('保存成功'); showModal.value = false; loadList() } else { toast.error(res.message || '保存失败') }
   } catch (e) { toast.error('保存失败: ' + (e.message || '网络错误')) }
 }
@@ -135,7 +151,7 @@ const showDetail = ref(false)
 const detailItem = ref({})
 const viewDetail = (u) => { detailItem.value = u; showDetail.value = true }
 const toggleStatus = async (u) => { try { const res = await adminService.updateUserStatus(u.userId || u.id, u.status === 1 ? 0 : 1); if (res.code === 200 || res.code === 0) { toast.success(u.status === 1 ? '已禁用' : '已启用'); loadList() } } catch (e) { toast.error('操作失败: ' + (e.message || '网络错误')) } }
-const removeUser = async (u) => { if (!confirm(`确定删除用户 ${u.nickname || u.nickName || u.userId}?`)) return; try { await adminService.deleteUser(u.userId || u.id); toast.success('用户已删除'); loadList() } catch (e) { toast.error('删除失败: ' + (e.message || '网络错误')) } }
+const removeUser = async (u) => { if (!(await askConfirm(`确定删除用户 ${u.nickname || u.nickName || u.userId}?`))) return; try { await adminService.deleteUser(u.userId || u.id); toast.success('用户已删除'); loadList() } catch (e) { toast.error('删除失败: ' + (e.message || '网络错误')) } }
 
 watch([page, searchKeyword, filterStatus], () => loadList(), { immediate: false })
 onMounted(loadList)

@@ -20,14 +20,13 @@ const txn = () => ({
   finished: false
 });
 
-const packageRow = { id: 2, status: 1, name: 'VIP季卡', price: '48.00', duration: 90, level: 1, hot: 0, sort: 2, original_price: '90.00' };
+const packageRow = { id: 2, status: 1, name: 'VIP季卡', price: '48.00', duration: 90, hot: 0, sort: 2, original_price: '90.00' };
 const orderRow = (overrides = {}) => ({
   id: 11,
   order_no: 'V20261004001',
   user_id: 7,
   price: 100,
   duration: 30,
-  level: 2,
   status: 0,
   update: jest.fn().mockResolvedValue(true),
   ...overrides
@@ -50,6 +49,56 @@ describe('Service - vipService', () => {
       expect(pkg.duration).toBe(90);
       expect(pkg.durations).toEqual([{ label: '90天', months: 1, price: 48, original: 90 }]);
     });
+
+    it('下发管理端维护的套餐描述，缺失时回落空串', async () => {
+      VipPackage.findAll.mockResolvedValue([{ ...packageRow, description: '季卡立省42金币' }]);
+      const [pkg] = await vipService.getVipPackages();
+      expect(pkg.description).toBe('季卡立省42金币');
+
+      VipPackage.findAll.mockResolvedValue([packageRow]);
+      const [noDesc] = await vipService.getVipPackages();
+      expect(noDesc.description).toBe('');
+    });
+
+    it('权益文案取自后端唯一真源，且每次下发新数组（防调用方污染全局）', async () => {
+      VipPackage.findAll.mockResolvedValue([packageRow]);
+      const { VIP_BENEFITS } = require('../../../src/utils/vipBenefits');
+
+      const first = await vipService.getVipPackages();
+      const second = await vipService.getVipPackages();
+
+      expect(first[0].benefits).toEqual(VIP_BENEFITS);
+      expect(first[0].benefits).not.toBe(second[0].benefits);
+
+      first[0].benefits.push('伪造权益');
+      const third = await vipService.getVipPackages();
+      expect(third[0].benefits).toEqual(VIP_BENEFITS);
+    });
+  });
+
+  describe('getUserVipOrders', () => {
+    it('按 package_id 回查套餐名，不再读不存在的 package_name', async () => {
+      VipOrder.findAndCountAll.mockResolvedValue({
+        count: 1,
+        rows: [{ order_no: 'V1', package_id: 2, price: 48, duration: 90, status: 1, create_time: 0, pay_time: 0 }]
+      });
+      VipPackage.findAll.mockResolvedValue([{ id: 2, name: 'VIP季卡' }]);
+
+      const result = await vipService.getUserVipOrders(7, 1, 20);
+      expect(VipPackage.findAll).toHaveBeenCalledWith(expect.objectContaining({ where: { id: { [Op.in]: [2] } } }));
+      expect(result.list[0].packageName).toBe('VIP季卡');
+    });
+
+    it('套餐已删除时套餐名回落空串，不报错', async () => {
+      VipOrder.findAndCountAll.mockResolvedValue({
+        count: 1,
+        rows: [{ order_no: 'V1', package_id: 999, price: 48, duration: 90, status: 1, create_time: 0, pay_time: 0 }]
+      });
+      VipPackage.findAll.mockResolvedValue([]);
+
+      const result = await vipService.getUserVipOrders(7);
+      expect(result.list[0].packageName).toBe('');
+    });
   });
 
   describe('createVipOrder', () => {
@@ -62,7 +111,6 @@ describe('Service - vipService', () => {
       const created = VipOrder.create.mock.calls[0][0];
       expect(created.price).toBe(48);
       expect(created.duration).toBe(90);
-      expect(created.level).toBe(1);
       expect(result.amount).toBe(48);
     });
 
@@ -78,7 +126,7 @@ describe('Service - vipService', () => {
       const order = orderRow();
       VipOrder.findOne.mockResolvedValue(order);
       User.decrement.mockResolvedValue([[null, 1]]);
-      User.findByPk.mockResolvedValue({ vip_expire_time: 0, vip_lv: 1 });
+      User.findByPk.mockResolvedValue({ vip_expire_time: 0 });
 
       const result = await vipService.completeVipOrder(order.order_no, 't1', 7);
 
@@ -93,7 +141,6 @@ describe('Service - vipService', () => {
       );
       const renewed = User.update.mock.calls[0][0];
       expect(renewed.vip).toBe(1);
-      expect(renewed.vip_lv).toBe(2);
       expect(result.amount).toBe(100);
       expect(transaction.commit).toHaveBeenCalled();
     });
@@ -113,7 +160,7 @@ describe('Service - vipService', () => {
     it('免费套餐不扣币', async () => {
       const order = orderRow({ price: 0 });
       VipOrder.findOne.mockResolvedValue(order);
-      User.findByPk.mockResolvedValue({ vip_expire_time: 0, vip_lv: 0 });
+      User.findByPk.mockResolvedValue({ vip_expire_time: 0 });
 
       await vipService.completeVipOrder(order.order_no, null, 7);
       expect(User.decrement).not.toHaveBeenCalled();
@@ -132,7 +179,7 @@ describe('Service - vipService', () => {
       const base = Math.floor(Date.now() / 1000) + 10 * 24 * 3600;
       VipOrder.findOne.mockResolvedValue(order);
       User.decrement.mockResolvedValue([[null, 1]]);
-      User.findByPk.mockResolvedValue({ vip_expire_time: base, vip_lv: 2 });
+      User.findByPk.mockResolvedValue({ vip_expire_time: base });
 
       const result = await vipService.completeVipOrder(order.order_no, null, 7);
       expect(result.expireTime).toBe(base + 30 * 86400);

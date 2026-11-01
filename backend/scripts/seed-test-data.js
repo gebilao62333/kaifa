@@ -56,7 +56,6 @@ const DELETE_BY_USER = {
   xn_red_packet_log: ['user_id'],
   xn_report: ['user_id', 'target_user_id'],
   xn_reserve: ['user_id', 'target_user_id'],
-  xn_reserve_slot: ['user_id'],
   xn_demand: ['user_id'],
   xn_call_record: ['caller_id', 'callee_id'],
   xn_call_billing: ['user_id', 'companion_id'],
@@ -106,22 +105,22 @@ const DELETE_BY_USER = {
     // ===== 2. 参考资料（不存在则补最小数据）=====
     let [games] = await q(conn, 'SELECT id, name FROM xn_game WHERE status = 1 LIMIT 20')
     if (!games.length) {
-      const ids = await insert(conn, 'xn_game', Array.from({ length: 5 }, (_, i) => ({ name: '测试游戏' + (i + 1), image: 'https://seed.local/game' + i + '.png', status: 1, sort: i, create_time: now })))
+      const ids = await insert(conn, 'xn_game', Array.from({ length: 5 }, (_, i) => ({ name: '测试游戏' + (i + 1), image: 'https://picsum.photos/200/200?random=' + (8000 + i), status: 1, sort: i, create_time: now })))
       games = ids.map((id, i) => ({ id, name: '测试游戏' + (i + 1) }))
     }
     let [gifts] = await q(conn, 'SELECT id, title, image, money FROM xn_gift WHERE status = 1 LIMIT 20')
     if (!gifts.length) {
-      const ids = await insert(conn, 'xn_gift', Array.from({ length: 5 }, (_, i) => ({ title: '测试礼物' + (i + 1), image: 'https://seed.local/gift' + i + '.png', money: 10 + i * 10, status: 1, sort: i })))
-      gifts = ids.map((id, i) => ({ id, title: '测试礼物' + (i + 1), image: 'https://seed.local/gift' + i + '.png', money: 10 + i * 10 }))
+      const ids = await insert(conn, 'xn_gift', Array.from({ length: 5 }, (_, i) => ({ title: '测试礼物' + (i + 1), image: 'https://picsum.photos/120/120?random=' + (8100 + i), money: 10 + i * 10, status: 1, sort: i })))
+      gifts = ids.map((id, i) => ({ id, title: '测试礼物' + (i + 1), image: 'https://picsum.photos/120/120?random=' + (8100 + i), money: 10 + i * 10 }))
     }
-    let [vipPkgs] = await q(conn, 'SELECT id, name, price, duration, level FROM xn_vip_package WHERE status = 1 LIMIT 10')
+    let [vipPkgs] = await q(conn, 'SELECT id, name, price, duration FROM xn_vip_package WHERE status = 1 LIMIT 10')
     if (!vipPkgs.length) {
-      const ids = await insert(conn, 'xn_vip_package', [{ name: '测试月卡', price: 30, duration: 30, level: 1, status: 1, create_time: now }])
-      vipPkgs = [{ id: ids[0], name: '测试月卡', price: 30, duration: 30, level: 1 }]
+      const ids = await insert(conn, 'xn_vip_package', [{ name: '测试月卡', price: 30, duration: 30, status: 1, create_time: now }])
+      vipPkgs = [{ id: ids[0], name: '测试月卡', price: 30, duration: 30 }]
     }
     let [virtUsers] = await q(conn, 'SELECT id FROM xn_virtual_user WHERE status = 1 LIMIT 20')
     if (!virtUsers.length) {
-      const ids = await insert(conn, 'xn_virtual_user', Array.from({ length: 5 }, (_, i) => ({ name: '测试虚拟用户' + (i + 1), avatar: 'https://seed.local/v' + i + '.png', gender: i % 2, age: 20 + i, region: '北京', tags: '[]', intro: 'seed', price_per_hour: 50, online_status: 1, status: 1, create_time: now, update_time: now })))
+      const ids = await insert(conn, 'xn_virtual_user', Array.from({ length: 5 }, (_, i) => ({ name: '测试虚拟用户' + (i + 1), avatar: 'https://picsum.photos/200/200?random=' + (8200 + i), gender: i % 2, age: 20 + i, region: '北京', tags: '[]', intro: 'seed', price_per_hour: 50, online_status: 1, status: 1, create_time: now, update_time: now })))
       virtUsers = ids.map((id) => ({ id }))
     }
     const cities = ['北京', '上海', '广州', '深圳', '杭州', '成都', '武汉', '南京', '西安', '重庆']
@@ -137,10 +136,7 @@ const DELETE_BY_USER = {
       money: 1000 + i * 10,
       gift_money: 200 + i,
       gift_money_zong: 500,
-      score: 100 + i * 5,
-      lv: 1 + (i % 10),
       vip: i % 3 === 0 ? 1 : 0,
-      vip_lv: i % 3 === 0 ? 1 + (i % 5) : 0,
       vip_expire_time: i % 3 === 0 ? now + 30 * day : 0,
       sex: i % 2,
       city: cities[i % cities.length],
@@ -155,16 +151,19 @@ const DELETE_BY_USER = {
     const userIds = await insert(conn, 'xn_user', userRows)
     console.log('[seed] users:', userIds.length)
 
-    // ===== 4. 陪玩资料 =====
+    // ===== 4. 搭子资料 =====
     const profiles = userIds.map((uid, i) => ({
       user_id: uid,
       game_id: games[i % games.length].id,
+      // 线上/线下搭子各半，C 端「线上搭子 / 线下搭子」两个入口都有数据；
+      // 此前缺这个字段，全部走列默认值 online，导致线下入口为空
+      service_type: i % 2 ? 'online' : 'offline',
       price: 50 + i,
       tags: '王者荣耀,和平精英,聊天',
       voice_intro: 'https://seed.local/voice' + i + '.mp3',
       voice_time: 15,
       icon: 'https://picsum.photos/200/200?random=' + (5000 + i),
-      description: '测试陪玩资料 ' + (i + 1),
+      description: '测试搭子资料 ' + (i + 1),
       order_num: i % 20,
       income_total: 1000 + i * 50,
       pingjia_num: i % 10,
@@ -294,7 +293,6 @@ const DELETE_BY_USER = {
       update_time: now - i * 600
     }))
     await insert(conn, 'xn_reserve', reserveRows)
-    await insert(conn, 'xn_reserve_slot', userIds.map((uid, i) => ({ user_id: uid, game_id: games[i % games.length].id, reserve_date: new Date(Date.now() + (i % 14 + 1) * day).toISOString().slice(0, 10), reserve_time: '21:00:00', status: 0, create_time: now })))
     await insert(conn, 'xn_demand', userIds.map((uid, i) => ({
       user_id: uid,
       service_type: i % 2 ? 'online' : 'offline',
@@ -365,7 +363,7 @@ const DELETE_BY_USER = {
     await insert(conn, 'xn_order_chong', userIds.map((uid, i) => ({ order_no: 'SEEDRC' + (100000 + i), user_id: uid, amount: 10 + i, coins: 100 + i, status: 1, pay_type: i % 2 ? 'wechat' : 'alipay', pay_time: now - i * 3600, create_time: now - i * 3600, update_time: now - i * 3600 })))
     await insert(conn, 'xn_vip_order', userIds.map((uid, i) => {
       const p = vipPkgs[i % vipPkgs.length]
-      return { user_id: uid, order_no: 'SEEDVIP' + (100000 + i), package_id: p.id, price: p.price, duration: p.duration, level: p.level || 1, pay_type: 1, status: 1, pay_no: 'SEEDPAY' + i, create_time: now - i * 3600, pay_time: now - i * 3600 }
+      return { user_id: uid, order_no: 'SEEDVIP' + (100000 + i), package_id: p.id, price: p.price, duration: p.duration, pay_type: 1, status: 1, pay_no: 'SEEDPAY' + i, create_time: now - i * 3600, pay_time: now - i * 3600 }
     }))
     await insert(conn, 'xn_card', Array.from({ length: COUNT }, (_, i) => {
       const key = 'SEEDKEY' + (100000000000000000n + BigInt(i)).toString()
@@ -373,17 +371,17 @@ const DELETE_BY_USER = {
     }))
 
     // ===== 13. 相册 / 举报 / 反馈 / 媒资 / 偏好 =====
-    const photoIds = await insert(conn, 'xn_album_photo', userIds.map((uid, i) => ({ user_id: uid, image_url: 'https://seed.local/photo/' + (i + 1) + '.jpg', description: '测试相册 ' + (i + 1), privacy: i % 4 === 0 ? 'private' : 'public', password: i % 4 === 0 ? '1234' : '', price: i % 4 === 0 ? 5 : 0, likes: i % 10, create_time: now - i * 1200, status: 1 })))
+    const photoIds = await insert(conn, 'xn_album_photo', userIds.map((uid, i) => ({ user_id: uid, image_url: 'https://picsum.photos/600/600?random=' + (8300 + i), description: '测试相册 ' + (i + 1), privacy: i % 4 === 0 ? 'private' : 'public', password: i % 4 === 0 ? '1234' : '', price: i % 4 === 0 ? 5 : 0, likes: i % 10, create_time: now - i * 1200, status: 1 })))
     await insert(conn, 'xn_album_like', photoIds.map((pid, i) => ({ photo_id: pid, user_id: userIds[(i + 9) % COUNT], create_time: now - i * 60 })))
     await insert(conn, 'xn_report', userIds.map((uid, i) => ({ user_id: uid, target_user_id: userIds[(i + 4) % COUNT], target_type: (i % 3) + 1, target_id: postIds[i] || 0, reason: '测试举报 ' + (i + 1), images: '[]', status: i % 2, handle_result: i % 2 ? '已处理' : '', handle_time: i % 2 ? now : 0, create_time: now - i * 600 })))
     await insert(conn, 'xn_feedback', userIds.map((uid, i) => ({ user_id: uid, type: ['bug', 'suggestion', 'other'][i % 3], content: 'Sealos 测试反馈 ' + (i + 1), images: '[]', contact: MOBILE_PREFIX + String(1000 + i), status: i % 2, reply: '', create_time: now - i * 300, update_time: now - i * 300 })))
-    await insert(conn, 'xn_media_asset', userIds.map((uid, i) => ({ user_id: uid, biz_type: 'seed', biz_id: postIds[i], url: 'https://seed.local/media/' + (i + 1) + '.jpg', storage: 'local', file_type: 'image', create_time: now - i * 300, status: 1 })))
+    await insert(conn, 'xn_media_asset', userIds.map((uid, i) => ({ user_id: uid, biz_type: 'seed', biz_id: postIds[i], url: 'https://picsum.photos/800/600?random=' + (8400 + i), storage: 'local', file_type: 'image', create_time: now - i * 300, status: 1 })))
     await insert(conn, 'xn_user_pref', userIds.map((uid, i) => ({ user_id: uid, data: JSON.stringify({ privacy: { showOnline: true, showLocation: i % 2 === 0, allowVisit: true, allowSearch: true }, seed: true }), update_time: now })))
 
     await conn.commit()
 
     // ===== 14. 统计输出 =====
-    const tables = ['xn_user', 'xn_companion_profile', 'xn_game_order', 'xn_post', 'xn_post_like', 'xn_post_comment', 'xn_post_unlock', 'xn_user_follow', 'xn_user_visit', 'xn_gift_log', 'xn_red_packet', 'xn_red_packet_log', 'xn_reserve', 'xn_reserve_slot', 'xn_demand', 'xn_call_record', 'xn_call_billing', 'xn_chat_log', 'xn_chat_room', 'xn_virtual_chat_history', 'xn_withdraw', 'xn_order_chong', 'xn_vip_order', 'xn_card', 'xn_album_photo', 'xn_album_like', 'xn_report', 'xn_feedback', 'xn_media_asset', 'xn_user_pref']
+    const tables = ['xn_user', 'xn_companion_profile', 'xn_game_order', 'xn_post', 'xn_post_like', 'xn_post_comment', 'xn_post_unlock', 'xn_user_follow', 'xn_user_visit', 'xn_gift_log', 'xn_red_packet', 'xn_red_packet_log', 'xn_reserve', 'xn_demand', 'xn_call_record', 'xn_call_billing', 'xn_chat_log', 'xn_chat_room', 'xn_virtual_chat_history', 'xn_withdraw', 'xn_order_chong', 'xn_vip_order', 'xn_card', 'xn_album_photo', 'xn_album_like', 'xn_report', 'xn_feedback', 'xn_media_asset', 'xn_user_pref']
     console.log('\n[seed] 完成，各表 seed 用户/记录数量：')
     const [[uc]] = await q(conn, 'SELECT COUNT(*) c FROM xn_user WHERE username LIKE ?', ['seed_user_%'])
     console.log('  xn_user(seed):', uc.c)

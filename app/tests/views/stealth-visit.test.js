@@ -1,5 +1,6 @@
 import { mount, flushPromises } from '@vue/test-utils'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
 
 const { pref, toast } = vi.hoisted(() => ({
   pref: { get: vi.fn(), save: vi.fn() },
@@ -14,25 +15,27 @@ import StealthVisit from '@/pages/StealthVisit.vue'
 
 describe('StealthVisit 设置持久化', () => {
   beforeEach(() => {
+    // 组件 setup 内 useUserStore() 读取 VIP 身份，需激活 Pinia
+    setActivePinia(createPinia())
     pref.get.mockReset()
     pref.save.mockReset().mockResolvedValue({ data: { code: 200 } })
     toast.show.mockReset()
     localStorage.clear()
   })
 
-  it('服务端按等级门槛拒绝时把原因提示给用户', async () => {
+  it('服务端按 VIP 门槛拒绝时把原因提示给用户', async () => {
     pref.get.mockResolvedValue({ data: { data: {} } })
     const wrapper = mount(StealthVisit)
     await flushPromises()
     pref.save.mockRejectedValue(Object.assign(
-      new Error('等级不足：解锁在线状态隐身需要 Lv.10（当前 Lv.3）'),
+      new Error('开通 VIP 后可使用该权益'),
       { status: 422 }
     ))
 
     await wrapper.findAll('.switch')[0].trigger('click')
     await flushPromises()
 
-    expect(toast.show).toHaveBeenCalledWith('等级不足：解锁在线状态隐身需要 Lv.10（当前 Lv.3）')
+    expect(toast.show).toHaveBeenCalledWith('开通 VIP 后可使用该权益')
   })
 
   it('网络类失败保持静默，不打扰用户', async () => {

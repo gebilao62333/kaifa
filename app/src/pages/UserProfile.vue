@@ -1,12 +1,10 @@
 <template>
   <PageLayout>
     <template #nav>
-      <text class="back-btn" @click="goBack">←</text>
-      <text class="nav-title">用户资料</text>
-      <text class="placeholder"></text>
+      <NavBar title="用户资料" />
     </template>
 
-    <view class="cover-bg" :style="{ backgroundImage: `url(${user.bgImage})` }">
+    <view class="profile-header">
       <view class="user-info-top">
         <view class="avatar-frame" :style="avatarFrameStyle">
           <SafeImage class="avatar" :src="user.avatar" alt="" :fallback="user.name" mode="aspectFill" />
@@ -14,12 +12,7 @@
         <view class="info-right">
           <view class="name-row">
             <text class="name">{{ user.name }}</text>
-            <text class="level" v-if="user.level">Lv.{{ user.level }}</text>
             <text class="vip-tag" v-if="user.vip">VIP</text>
-            <text class="badge-tag" v-if="selectedBadge" :style="selectedBadge.style">
-              <text class="badge-icon">{{ selectedBadge.icon }}</text>
-              {{ selectedBadge.label }}
-            </text>
           </view>
           <view class="signature">{{ user.signature }}</view>
           <view class="id">ID: {{ user.id }}</view>
@@ -49,9 +42,8 @@
         <button class="follow-btn" :class="{ followed: isFollowed }" @click="toggleFollow">
           {{ isFollowed ? '已关注' : '+ 关注' }}
         </button>
-        <button class="chat-btn" @click="goChat">💬 私信</button>
-        <button class="reserve-btn" @click="openReserve">📅 预约</button>
-        <button class="order-btn" @click="openOrder">💰 立即下单</button>
+        <button class="chat-btn" @click="goChat"><AppIcon name="message" :size="16" /> 私信</button>
+        <button class="reserve-btn" @click="openReserve"><AppIcon name="calendar" :size="16" /> 预约</button>
       </view>
 
       <view class="section">
@@ -80,26 +72,33 @@
         <view class="section-title">服务状态</view>
         <view class="service-status">
           <view class="service-item" :class="{ active: user.onlineService }">
-            <text class="service-icon">💻</text>
+            <AppIcon name="monitor" :size="28" class="service-icon" />
             <text class="service-name">线上服务</text>
             <text class="service-badge">{{ user.onlineService ? '已开通' : '未开通' }}</text>
           </view>
           <view class="service-item" :class="{ active: user.offlineService }">
-            <text class="service-icon">📍</text>
+            <AppIcon name="map-pin" :size="28" class="service-icon" />
             <text class="service-name">线下服务</text>
             <text class="service-badge">{{ user.offlineService ? '已开通' : '未开通' }}</text>
           </view>
         </view>
       </view>
 
-      <view class="section">
+      <view class="section hobby-section">
         <view class="section-title">兴趣爱好</view>
-        <view class="tags-list">
+        <view class="tags-list hobby-tags">
           <text class="tag" v-for="(tag, i) in user.tags" :key="i">{{ tag }}</text>
         </view>
       </view>
 
-      <view class="section">
+      <view class="section" v-if="user.slogans.length">
+        <view class="section-title">交友口号</view>
+        <view class="tags-list">
+          <text class="tag" v-for="(slogan, i) in user.slogans" :key="i">「{{ slogan }}」</text>
+        </view>
+      </view>
+
+      <view class="section games-section">
         <view class="section-title">擅长游戏</view>
         <view class="game-list">
           <view class="game-card" v-for="(game, i) in user.games" :key="i">
@@ -112,7 +111,7 @@
       <view class="section">
         <view class="section-title">相册</view>
         <view class="photo-grid">
-          <SafeImage class="photo" v-for="(photo, i) in user.photos" :key="i" :src="photo" alt="" @click="viewPhoto(photo, i)" :fallback="user.name" mode="aspectFill" />
+          <SafeImage class="photo" v-for="(photo, i) in user.photos.slice(0, 4)" :key="i" :src="photo" alt="" @click="viewPhoto(photo, i)" :fallback="user.name" mode="aspectFill" />
         </view>
       </view>
     </view>
@@ -124,14 +123,6 @@
       @close="showReserve = false"
       @submit="handleReserveSubmit"
     />
-
-    <CompanionOrderModal
-      v-if="showOrder"
-      :visible="showOrder"
-      :companion="orderCompanion"
-      @close="showOrder = false"
-      @submitted="handleOrderSubmitted"
-    />
   </PageLayout>
 </template>
 
@@ -141,8 +132,9 @@ import { onShow } from '@dcloudio/uni-app'
 import { useRouter, useRoute } from '@/common/route'
 import { DEFAULT_AVATAR } from '@/common/constants'
 import PageLayout from '../components/PageLayout.vue'
+import NavBar from '../components/ui/NavBar.vue'
+import AppIcon from '@/components/AppIcon.vue'
 import ReserveModal from '../components/ReserveModal.vue'
-import CompanionOrderModal from '../components/CompanionOrderModal.vue'
 import reserveService from '../services/reserveService'
 import authService from '../services/authService'
 import gamesService from '../services/gamesService'
@@ -153,15 +145,10 @@ import SafeImage from '../components/SafeImage.vue'
 const router = useRouter()
 const route = useRoute()
 
-const selectedBadge = ref(null)
 const avatarFrameStyle = ref({})
 
 const loadVipItems = () => {
   try {
-    const savedBadge = localStorage.getItem('selectedBadge')
-    if (savedBadge) {
-      selectedBadge.value = JSON.parse(savedBadge)
-    }
     const savedFrame = localStorage.getItem('selectedAvatarFrame')
     if (savedFrame) {
       const frame = JSON.parse(savedFrame)
@@ -175,9 +162,7 @@ const isFollowed = ref(false)
 const user = ref({
   id: '',
   avatar: DEFAULT_AVATAR,
-  bgImage: '',
   name: '',
-  level: 0,
   vip: false,
   signature: '',
   follows: 0,
@@ -192,13 +177,10 @@ const user = ref({
   price: 0,
   gameId: 0,
   tags: [],
+  slogans: [],
   games: [],
   photos: []
 })
-
-const goBack = () => {
-  router.back()
-}
 
 const toggleFollow = async () => {
   const uid = Number(user.value.id)
@@ -218,31 +200,6 @@ const goChat = () => {
 }
 
 const showReserve = ref(false)
-const showOrder = ref(false)
-
-const orderCompanion = computed(() => ({
-  id: Number(user.value.id) || 0,
-  name: user.value.name || '',
-  gameId: Number(user.value.gameId) || 0,
-  price: Number(user.value.price) || 0
-}))
-
-const openOrder = () => {
-  if (!Number(user.value.id)) {
-    toast.error('用户信息不存在，无法下单')
-    return
-  }
-  showOrder.value = true
-}
-
-const handleOrderSubmitted = (data) => {
-  showOrder.value = false
-  toast.success('下单成功，等待陪玩师接单')
-  if (data && data.orderNo) {
-    console.log('订单号:', data.orderNo)
-  }
-  router.push('/my-order')
-}
 
 const reserveCompanion = computed(() => ({
   id: user.value.id,
@@ -251,14 +208,15 @@ const reserveCompanion = computed(() => ({
   game: user.value.games?.[0]?.name || '',
   onlineService: user.value.onlineService === true,
   offlineService: !!user.value.offlineService,
-  offlineLocation: user.value.region || ''
+  offlineLocation: user.value.region || '',
+  price: Number(user.value.price) || 0
 }))
 
 const openReserve = () => {
   showReserve.value = true
 }
 
-// 后端仅接收 companionId/gameId/date/time，其余字段（时长、价格、线下地点）待接口扩展
+// 价格由服务端按搭子定价重新计算，客户端不再提交 price
 const handleReserveSubmit = async (data, done) => {
   try {
     const res = await reserveService.createReserve({
@@ -268,7 +226,6 @@ const handleReserveSubmit = async (data, done) => {
       time: data.startTime,
       endTime: data.endTime,
       duration: data.duration,
-      price: data.price,
       remark: data.remark,
       serviceType: data.serviceType,
       offlineLocation: data.offlineLocation
@@ -298,7 +255,6 @@ const loadUser = async () => {
       id: d.userId || id,
       name: d.nickname || '',
       avatar: d.avatar || DEFAULT_AVATAR,
-      level: d.level || 1,
       signature: d.signature || '',
       region: d.city || '',
       gender: d.gender === 1 ? 'male' : d.gender === 2 ? 'female' : 'unknown',
@@ -319,6 +275,13 @@ const loadUser = async () => {
       user.value.fans = Number(s.fansCount) || 0
       user.value.likes = Number(s.likeCount) || 0
     } catch (e) { /* 统计失败不影响资料展示 */ }
+    // 交友口号在 profileExtra（公开字段），搭子详情接口不返回，随 /api/user/get 单独拉取
+    try {
+      const infoRes = await authService.getUserInfo(id)
+      const info = infoRes?.data?.user || infoRes?.data || {}
+      const slogans = info.profileExtra?.slogans
+      user.value.slogans = Array.isArray(slogans) ? slogans : []
+    } catch (e) { /* 口号拉取失败不影响资料展示 */ }
     // 擅长游戏：用详情 gameId 映射分类名称
     try {
       const catRes = await gamesService.getCategories()
@@ -344,8 +307,7 @@ const loadUser = async () => {
           id: d.userId || d.id,
           name: d.nickname || d.nickName || '',
           avatar: d.avatar || DEFAULT_AVATAR,
-          level: d.level || d.lv || 1,
-          signature: d.signature || d.dec || '',
+          signature: d.signature || d.description || d.dec || '',
           region: d.city || d.region || ''
         }
       }
@@ -399,36 +361,28 @@ const viewPhoto = (url, index) => {
 </script>
 
 <style scoped>
-.back-btn, .placeholder {
-  width: 40px;
-  font-size: 20px;
-  color: white;
-  cursor: pointer;
+/* 导航结构由 NavBar 提供，本页无需额外导航样式 */
+/* 用户主页返回按钮单独缩小为 30×30，不影响其他页面的全局 44px 口径 */
+:deep(.back-btn) {
+  width: 30px !important;
+  height: 30px !important;
+  min-width: 30px !important;
+  min-height: 30px !important;
 }
 
-.nav-title {
-  flex: 1;
-  text-align: center;
-  font-size: 18px;
-  font-weight: bold;
-  color: white;
-}
-
-.cover-bg {
-  height: 200px;
-  background-size: cover;
-  background-position: center;
-  position: relative;
+.profile-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0;
 }
 
 .user-info-top {
-  position: absolute;
-  bottom: -40px;
-  left: 0;
-  right: 0;
   display: flex;
-  align-items: flex-end;
-  padding: 0 20px;
+  align-items: center;
+  padding: 20px 20px 16px 30px;
+  flex: 1 1 auto;
+  min-width: 260px;
 }
 
 .avatar {
@@ -455,24 +409,10 @@ const viewPhoto = (url, index) => {
   border: none;
 }
 
-.badge-tag {
-  font-size: 10px;
-  font-weight: 600;
-  padding: 2px 8px;
-  border-radius: 8px;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  line-height: 1.4;
-}
-
-.badge-icon {
-  font-size: 11px;
-}
-
 .info-right {
   margin-left: 16px;
   flex: 1;
+  min-width: 0;
 }
 
 .name-row {
@@ -483,24 +423,15 @@ const viewPhoto = (url, index) => {
 }
 
 .name {
-  font-size: 20px;
-  font-weight: bold;
-  color: white;
-  text-shadow: 0 2px 4px rgba(0,0,0,0.3);
-}
-
-.level {
-  background: linear-gradient(135deg, #ffd700, #ff8c00);
-  color: white;
-  font-size: 11px;
-  padding: 2px 6px;
-  border-radius: 10px;
+  font-size: var(--font-xl);
+  font-weight: 400;
+  color: var(--text-primary, #222222);
 }
 
 .vip-tag {
   background: linear-gradient(135deg, #ff6b6b, #ee5a24);
   color: white;
-  font-size: 11px;
+  font-size: 12px;
   padding: 2px 8px;
   border-radius: 10px;
   font-weight: bold;
@@ -508,21 +439,19 @@ const viewPhoto = (url, index) => {
 
 .signature {
   font-size: 13px;
-  color: rgba(255,255,255,0.9);
+  color: var(--text-secondary);
   margin-bottom: 4px;
-  text-shadow: 0 1px 2px rgba(0,0,0,0.3);
 }
 
 .id {
   font-size: 12px;
-  color: rgba(255,255,255,0.7);
+  color: var(--text-muted);
 }
 
 .stats-row {
   display: flex;
-  background: white;
-  padding: 20px;
-  padding-top: 50px;
+  background: var(--surface, #fff);
+  padding: 16px 20px;
   gap: 10px;
 }
 
@@ -534,89 +463,119 @@ const viewPhoto = (url, index) => {
 .stat-item .num {
   font-size: 22px;
   font-weight: bold;
-  color: #333;
+  color: var(--text-primary);
 }
 
 .stat-item .label {
   font-size: 13px;
-  color: #999;
+  color: var(--text-muted);
 }
 
 .divider {
   width: 1px;
-  background: #f0f0f0;
+  background: var(--surface-sunken, #f0f0f0);
 }
 
 .content {
-  padding: 12px;
+  padding: 12px var(--page-gutter) 0;
 }
 
 .action-bar {
   display: flex;
   gap: 10px;
   margin-bottom: 12px;
+  padding-left: 10px;
+  padding-right: 10px;
 }
 
 .action-bar button {
   flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   padding: 12px;
-  border-radius: 24px;
+  border-radius: 15px;
   border: none;
-  font-size: 15px;
-  font-weight: 500;
+  font-size: var(--font-base);
+  font-weight: 600;
+  color: #fff;
   cursor: pointer;
   transition: all 0.2s;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+  /* 禁止文字折行：窄屏下宁可收起装饰图标，也不要「立即/下单」拆成两行 */
+  white-space: nowrap;
 }
 
+/* 窄屏（≤430，手机阶梯上沿）四个按钮平分一行时，「图标 + 4 个字」放不下：
+   隐藏装饰图标并收紧内边距，保证按钮单行且高度一致 */
+@media (max-width: 430px) {
+  .action-bar {
+    gap: 8px;
+  }
+
+  .action-bar button {
+    padding: 12px 8px;
+    font-size: 14px;
+  }
+
+  .action-bar button :deep(.app-icon) {
+    display: none;
+  }
+}
+
+.action-bar button:active {
+  opacity: 0.7;
+}
+
+/* 统一多巴胺色块：高饱和纯色 + 白字，不再混用渐变与白底描边 */
 .follow-btn {
-  background: var(--gradient-primary);
-  color: white;
+  background: #ff5c8a;
 }
 
 .follow-btn.followed {
-  background: #f5f5f5;
-  color: #999;
+  background: #17b059;
+  color: #ffffff;
+  box-shadow: none;
 }
 
 .chat-btn {
-  background: white;
-  color: #333;
-  border: 1px solid #e5e5e5 !important;
+  background: #12cbc4;
 }
 
 .reserve-btn {
-  background: linear-gradient(135deg, #ff6b81, #ff8e53);
-  color: #fff;
-  border: none !important;
-}
-
-.reserve-btn:active {
-  opacity: 0.85;
-}
-
-.order-btn {
-  background: linear-gradient(135deg, #667eea, #764ba2);
-  color: #fff;
-  border: none !important;
-}
-
-.order-btn:active {
-  opacity: 0.85;
+  background: #ff9f43;
 }
 
 .section {
-  background: white;
-  border-radius: 0px;
-  padding: 20px;
-  margin: 12px 20px 0;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+  background: var(--card-bg, #fff);
+  border: var(--card-border, 1px solid var(--border));
+  border-radius: 12px;
+  padding: var(--space-md);
+  margin: 12px 0 0;
 }
 
 .section-title {
-  font-size: 15px;
+  font-size: var(--font-lg);
   font-weight: 500;
-  color: #333;
+  color: var(--text-primary);
   margin-bottom: 12px;
+}
+
+/* 兴趣爱好卡片固定 68px 高：纵向留白与标题下间距同步收紧，避免内容被裁切 */
+.section.hobby-section {
+  height: 68px;
+  padding: 10px var(--space-md);
+}
+
+.section.hobby-section .section-title {
+  margin-bottom: 10px;
+}
+
+/* 擅长游戏卡片单独收紧：上间距 6px，纵向 8px、左右 0，游戏卡直接顶到卡片内边 */
+.section.games-section {
+  margin-top: 6px;
+  padding: 8px 0;
 }
 
 .info-grid {
@@ -633,12 +592,12 @@ const viewPhoto = (url, index) => {
 
 .info-item .key {
   font-size: 12px;
-  color: #999;
+  color: var(--text-muted);
 }
 
 .info-item .value {
   font-size: 14px;
-  color: #333;
+  color: var(--text-primary);
 }
 
 .service-status {
@@ -652,25 +611,28 @@ const viewPhoto = (url, index) => {
   flex-direction: column;
   align-items: center;
   padding: 16px;
-  background: #f8f8f8;
+  background: var(--surface-sunken, #f8f8f8);
   border-radius: 12px;
   border: 2px solid transparent;
   transition: all 0.2s;
 }
 
 .service-item.active {
-  background: linear-gradient(135deg, rgba(102, 126, 234, 0.1), rgba(118, 75, 162, 0.1));
-  border-color: var(--gradient-primary);
+  /* 已开通：整块填充与「关注」按钮一致的红色块 + 白字，与未开通的灰色块形成明确区分
+     （原写法 border-color 取渐变值是无效 CSS，边框从未生效，这里一并去掉） */
+  background: #ff5c8a;
+  border-color: transparent;
+  box-shadow: 0 6px 16px rgba(255, 92, 138, 0.3);
 }
 
 .service-icon {
-  font-size: 28px;
   margin-bottom: 8px;
+  color: #bbb;
 }
 
 .service-name {
   font-size: 13px;
-  color: #666;
+  color: var(--text-muted);
   margin-bottom: 4px;
 }
 
@@ -678,17 +640,21 @@ const viewPhoto = (url, index) => {
   font-size: 12px;
   padding: 2px 10px;
   border-radius: 10px;
-  background: #e5e5e5;
-  color: #999;
+  background: var(--surface-sunken, #e5e5e5);
+  color: var(--text-muted);
+}
+
+.service-item.active .service-icon {
+  color: #fff;
 }
 
 .service-item.active .service-badge {
-  background: var(--gradient-primary);
+  background: rgba(255, 255, 255, 0.22);
   color: white;
 }
 
 .service-item.active .service-name {
-  color: #333;
+  color: #fff;
 }
 
 .tags-list {
@@ -705,6 +671,12 @@ const viewPhoto = (url, index) => {
   border-radius: 16px;
 }
 
+/* 兴趣爱好标签单独定为 22px 高：纵向留白收到 4px，配合 14px 行高刚好填满，避免文字溢出 */
+.tags-list.hobby-tags .tag {
+  height: 22px;
+  padding: 4px 14px;
+}
+
 .game-list {
   display: flex;
   gap: 10px;
@@ -712,8 +684,12 @@ const viewPhoto = (url, index) => {
 }
 
 .game-card {
-  flex: 1;
+  /* 不再用 flex:1 撑满整行：单个游戏时按内容宽度显示，最多占半行，
+     多个游戏时每行两个自动换行，长名字不会互相挤压 */
+  flex: 0 0 auto;
   min-width: 100px;
+  max-width: calc(50% - 5px);
+  box-sizing: border-box;
   background: linear-gradient(135deg, #f093fb, #f5576c);
   padding: 12px;
   border-radius: 12px;
@@ -725,16 +701,21 @@ const viewPhoto = (url, index) => {
   color: white;
   font-weight: 500;
   margin-bottom: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .game-level {
-  font-size: 11px;
+  font-size: 12px;
   color: rgba(255,255,255,0.9);
 }
 
 .photo-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  /* 按最小 100px 自动排布：移动端每行 3 张，桌面端容器变宽时自动增加列数，
+     不会因三列平分把每张图撑到 200px 高 */
+  grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
   gap: 8px;
 }
 
@@ -744,5 +725,39 @@ const viewPhoto = (url, index) => {
   border-radius: 8px;
   object-fit: cover;
   cursor: pointer;
+}
+/* 移动端：区块标题 14px、操作按钮 13px、服务名 12px */
+@media (max-width: 767px) {
+  .section-title {
+    font-size: var(--font-base);
+  }
+
+  .action-bar button {
+    font-size: var(--font-sm);
+  }
+
+  .service-name {
+    font-size: var(--font-xs);
+  }
+}
+
+/* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+@media (min-width: 768px) {
+  .profile-header {
+    gap: 24px;
+  }
+
+  .user-info-top {
+    padding: 20px 0 16px 10px;
+    flex: 0 0 auto;
+  }
+
+  .stats-row {
+    padding: 16px 0;
+  }
+
+  .content {
+    padding: 12px 0 0;
+  }
 }
 </style>

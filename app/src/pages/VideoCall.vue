@@ -4,58 +4,77 @@
       <text class="caller-info">{{ callerName }}</text>
       <text class="call-status">{{ callStatus }}</text>
       <text class="call-mode" v-if="callMode">{{ callMode === 'webrtc' ? (nativeCall ? '原生 WebRTC' : 'WebRTC') : 'TRTC' }}</text>
-      <view class="call-rate-info" v-if="videoPrice > 0">
-        <text class="rate-badge">{{ videoPrice }} 金币/分钟</text>
-      </view>
     </view>
-    
+
     <view class="video-container">
       <view class="remote-video">
-        <video ref="remoteVideoRef" autoplay playsinline></video>
+        <video ref="remoteVideoRef" playsinline></video>
+        <!-- 等待/无远端流时的占位：布局与语音通话页 .call-visual 保持一致 -->
         <view class="video-placeholder" v-if="!remoteStream && !trtcActive && (!nativeCall || !isConnected)">
           <view class="avatar-circle">
             {{ callerName.charAt(0) }}
           </view>
-          <text class="placeholder-text">{{ callerName }}</text>
+          <view class="call-rate" v-if="videoPrice > 0">
+            <text class="rate-label">{{ videoPrice }} 金币/分钟</text>
+          </view>
+          <view class="call-timer" v-if="isConnected">
+            <text class="timer-text">{{ formattedDuration }}</text>
+            <text class="cost-text" v-if="videoPrice > 0">费用：{{ totalCost }} 金币</text>
+          </view>
         </view>
       </view>
       
-      <view class="local-video" v-if="localStream">
-        <video ref="localVideoRef" autoplay playsinline muted></video>
-        <text class="local-label">我</text>
-      </view>
-      
-      <view class="call-overlay" v-if="isConnected">
+      <!-- 远端画面在播时才显示顶部悬浮计时；等待阶段的计时在占位层内（同语音页） -->
+      <view class="call-overlay" v-if="isConnected && (remoteStream || trtcActive || nativeCall)">
         <text class="overlay-timer">{{ formattedDuration }}</text>
         <text class="overlay-cost" v-if="videoPrice > 0">{{ totalCost }} 金币</text>
+      </view>
+
+      <!-- 摄像头不可用提示：通话继续（仅音频），由用户手动决策是否切语音 -->
+      <view class="video-unavailable-banner" v-if="videoUnavailable">
+        <AppIcon name="alert" :size="16" />
+        <text class="banner-text">摄像头不可用，当前为语音通话，可手动挂断切换</text>
       </view>
     </view>
     
     <view class="call-actions">
-      <button class="action-btn audio-btn" :class="{ active: audioEnabled }" @click="toggleAudio">
-        <text>{{ audioEnabled ? '🔊' : '🔇' }}</text>
-      </button>
-      <button class="action-btn video-btn" :class="{ active: videoEnabled }" @click="toggleVideo">
-        <text>{{ videoEnabled ? '📹' : '🚫' }}</text>
-      </button>
-      <button v-if="nativeCall" class="action-btn switch-btn" @click="switchCamera">
-        <text>🔄</text>
-      </button>
-      <button class="action-btn hangup-btn" @click="hangup">
-        <text>📞</text>
-      </button>
+      <view class="action-item">
+        <button class="action-btn audio-btn" :class="{ active: audioEnabled }" @click="toggleAudio">
+          <AppIcon :name="audioEnabled ? 'mic' : 'mic-off'" :size="30" />
+        </button>
+        <text class="action-label">{{ audioEnabled ? '麦克风开启' : '麦克风关闭' }}</text>
+      </view>
+      <view class="action-item">
+        <button class="action-btn hangup-btn" @click="hangup">
+          <AppIcon name="phone" :size="30" />
+        </button>
+        <text class="action-label">挂断</text>
+      </view>
+      <view v-if="nativeCall" class="action-item">
+        <button class="action-btn switch-btn" @click="switchCamera">
+          <AppIcon name="refresh" :size="30" />
+        </button>
+        <text class="action-label">切换</text>
+      </view>
+      <view class="action-item">
+        <button class="action-btn video-btn" :class="{ active: videoEnabled }" @click="toggleVideo">
+          <AppIcon :name="videoEnabled ? 'video' : 'eye-off'" :size="30" />
+        </button>
+        <text class="action-label">{{ videoEnabled ? '摄像头开启' : '摄像头关闭' }}</text>
+      </view>
     </view>
   </view>
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted, watch } from 'vue';
+import { ref, onMounted, onUnmounted } from 'vue';
 import { useRoute, useRouter } from '@/common/route';
 import { callService } from '../services/callService';
 import { webrtcCallService } from '../services/webrtcCallService';
 import { socketService } from '../services/socketService';
 import { trtcRoomService } from '../services/trtcRoomService';
 import { isNativeCallAvailable } from '../services/nativeCallAdapter';
+import AppIcon from '../components/AppIcon.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -85,30 +104,54 @@ const connectionError = ref('');
 
 const localStream = ref(null);
 const remoteStream = ref(null);
-const localVideoRef = ref(null);
 const remoteVideoRef = ref(null);
 const audioEnabled = ref(true);
 const videoEnabled = ref(true);
+const videoUnavailable = ref(false);
 const videoPrice = ref(0);
 const callDuration = ref(0);
 const formattedDuration = ref('00:00');
 const totalCost = ref(0);
 let durationTimer = null;
+// 主叫 60s 未接听自动取消并退出：后端清理器 120s 才把 status 置 5 且不下发事件，前端自行兜底
+const UNANSWERED_TIMEOUT = 60000;
+let unansweredTimer = null;
+const clearUnansweredTimer = () => {
+  if (unansweredTimer) {
+    clearTimeout(unansweredTimer);
+    unansweredTimer = null;
+  }
+};
+const startUnansweredTimer = () => {
+  console.log('[VideoCall] startUnansweredTimer - 60s timeout started')
+  clearUnansweredTimer();
+  unansweredTimer = setTimeout(() => {
+    console.log('[VideoCall] unanswered timer fired (60s)')
+    unansweredTimer = null;
+    callStatus.value = '对方未接听';
+    setTimeout(() => hangup(), 1500);
+  }, UNANSWERED_TIMEOUT);
+};
 
 const isIncoming = ref(false);
 // 主叫是否已被接听（后端 status 从 0 呼叫中变为 1）：区分「取消呼叫」与「结束通话」
 const callAccepted = ref(false);
-const handleCallAccepted = () => { callAccepted.value = true; };
+const handleCallAccepted = () => {
+  console.log('[VideoCall] call_accept received - clearing unanswered timer')
+  callAccepted.value = true;
+  clearUnansweredTimer();
+};
 // TRTC 模式下远端画面由官方 SDK 直接渲染进 <video>，此时不要显示占位层
 const trtcActive = ref(false);
 
-// flush: 'post' —— <video> 由 v-if="localStream" 控制，默认 pre 时机触发时 ref 仍为 null，
-// 会导致本地自画面永远绑不上 srcObject（远端画面不受影响）
-watch(localStream, (stream) => {
-  if (stream && localVideoRef.value) {
-    localVideoRef.value.srcObject = stream;
-  }
-}, { flush: 'post' });
+// 绑定媒体流后再主动播放：<video> 不再写 autoplay，
+// 避免元素还没有源时浏览器抛 NotSupportedError: no supported sources
+const bindStream = (el, stream) => {
+  if (!el || !stream) return;
+  el.srcObject = stream;
+  const played = el.play();
+  if (played && typeof played.catch === 'function') played.catch(() => {});
+};
 
 const initCall = async () => {
   callerId.value = route.params.id;
@@ -117,7 +160,8 @@ const initCall = async () => {
   const saved = localStorage.getItem('callSettings');
   if (saved) {
     const settings = JSON.parse(saved);
-    videoPrice.value = settings.videoPrice || 0;
+    // video 开关关闭时为免费通话，单价为 0
+    videoPrice.value = settings.video ? (settings.videoPrice || 0) : 0;
   }
 
   isIncoming.value = route.query.incoming === '1';
@@ -127,15 +171,14 @@ const initCall = async () => {
     onRemoteStream: (stream) => {
       if (nativeCall) return;
       remoteStream.value = stream;
-      if (remoteVideoRef.value) {
-        remoteVideoRef.value.srcObject = stream;
-      }
+      bindStream(remoteVideoRef.value, stream);
     },
     onLocalStream: (stream) => {
       if (nativeCall) return;
       localStream.value = stream;
     },
     onCallStateChange: (state) => {
+      console.log('[VideoCall] onCallStateChange:', state, 'isConnected:', isConnected.value, 'callAccepted:', callAccepted.value)
       if (state === 'connected') {
         isConnected.value = true;
         isConnecting.value = false;
@@ -145,8 +188,17 @@ const initCall = async () => {
         callStatus.value = state === 'failed' ? '连接失败' : '对方已挂断';
         setTimeout(() => hangup(), 1500);
       }
+    },
+    onVideoUnavailable: (reason) => {
+      console.warn('[VideoCall] video unavailable:', reason)
+      videoUnavailable.value = true;
     }
   });
+
+  // 被叫先接听后挂载页面：摄像头可能已在接听阶段判定为不可用，回灌一次
+  if (webrtcCallService.videoUnavailable) {
+    videoUnavailable.value = true;
+  }
 
   // 设置 callService 回调
   callService.setCallbacks({
@@ -213,10 +265,12 @@ const initCall = async () => {
 
       callStatus.value = '等待对方接听...';
       isConnecting.value = true;
+      startUnansweredTimer();
     }
 
     // 信令已下沉到 webrtcCallService，这里只保留挂断提示
     socketService.on('call_end', () => {
+      console.log('[VideoCall] received call_end socket event')
       callStatus.value = '对方已挂断';
       setTimeout(() => hangup(), 1500);
     });
@@ -263,6 +317,8 @@ const switchCamera = () => {
 };
 
 const hangup = async () => {
+  console.log('[VideoCall] hangup called, isConnected:', isConnected.value, 'isIncoming:', isIncoming.value, 'callAccepted:', callAccepted.value, new Error().stack)
+  clearUnansweredTimer();
   if (durationTimer) {
     clearInterval(durationTimer);
     durationTimer = null;
@@ -295,6 +351,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  clearUnansweredTimer();
   if (durationTimer) {
     clearInterval(durationTimer);
     durationTimer = null;
@@ -311,6 +368,14 @@ onUnmounted(() => {
   background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
   display: flex;
   flex-direction: column;
+}
+
+/* 桌面端 uni-app 壳固定 1200px，100dvh 只等于浏览器视口高度，底部会留空 */
+@media (min-width: 768px) {
+  .call-page {
+    min-height: 100%;
+    height: 100%;
+  }
 }
 
 .call-header {
@@ -331,32 +396,22 @@ onUnmounted(() => {
   display: block;
   font-size: 14px;
   color: rgba(255,255,255,0.7);
-  margin-bottom: 4px;
 }
 
 .call-mode {
   display: inline-block;
-  font-size: 11px;
+  font-size: 12px;
   color: rgba(255,255,255,0.5);
   background: rgba(255,255,255,0.1);
   padding: 2px 8px;
   border-radius: 8px;
-}
-
-.call-rate-info {
   margin-top: 6px;
 }
 
-.rate-badge {
-  font-size: 13px;
-  color: rgba(255,255,255,0.7);
-  background: rgba(255,255,255,0.1);
-  padding: 3px 14px;
-  border-radius: 10px;
-}
-
 .video-container {
-  flex: 1;
+  /* 固定高度 700px，与语音页 .call-visual 一致，底部按钮区随之上移；
+     flex-basis:0% 会覆盖 height，故不能保留 flex:1 */
+  height: 700px;
   position: relative;
   padding: 20px;
 }
@@ -366,7 +421,6 @@ onUnmounted(() => {
   height: 100%;
   border-radius: 16px;
   overflow: hidden;
-  background: rgba(0,0,0,0.5);
   position: relative;
 }
 
@@ -374,6 +428,51 @@ onUnmounted(() => {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+/* H5 下 <video> 被编译为 uni-video 组件：容器自带黑底且 scoped 选择器命不中内部，
+   需 :deep() 透出页面背景并铺满容器；原生/小程序端不受影响 */
+.remote-video :deep(uni-video),
+.remote-video :deep(.uni-video-container) {
+  width: 100%;
+  height: 100%;
+  background: transparent;
+}
+
+.remote-video :deep(video) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: transparent;
+}
+
+/* uni-video 的封面遮罩层：未开始播放时以 rgba(1,1,1,0.5) 黑罩盖住整个区域，
+   通话页不需要它（占位头像层在其上方），直接隐藏 */
+.remote-video :deep(.uni-video-cover),
+.remote-video :deep(.uni-video-cover-play-button) {
+  display: none;
+}
+
+.video-unavailable-banner {
+  position: absolute;
+  top: 30px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(255, 152, 0, 0.9);
+  color: #fff;
+  padding: 8px 16px;
+  border-radius: 20px;
+  font-size: 13px;
+  z-index: 10;
+  box-shadow: 0 2px 12px rgba(0,0,0,0.3);
+}
+
+.banner-text {
+  color: #fff;
+  font-size: 13px;
 }
 
 .video-placeholder {
@@ -386,53 +485,56 @@ onUnmounted(() => {
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  z-index: 5;
+  /* 与语音通话页 .call-visual 一致：视觉区上移 100px */
+  transform: translateY(-100px);
 }
 
 .avatar-circle {
-  width: 100px;
-  height: 100px;
-  border-radius: 50%;
+  width: 160px;
+  height: 160px;
+  border-radius: 8px;
   background: var(--gradient-primary);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 40px;
+  font-size: 60px;
   color: white;
+  margin-bottom: 40px;
+  box-shadow: 0 8px 32px rgba(102,126,234,0.3);
+}
+
+/* 以下与语音通话页 AudioCall 保持一致：头像下方的单价与计时 */
+.call-rate {
+  margin-bottom: 8px;
+}
+
+.rate-label {
+  font-size: 14px;
+  color: rgba(255,255,255,0.7);
+  background: rgba(255,255,255,0.1);
+  padding: 4px 16px;
+  border-radius: 12px;
+}
+
+.call-timer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
   margin-bottom: 16px;
 }
 
-.placeholder-text {
-  color: rgba(255,255,255,0.8);
-  font-size: 16px;
-}
-
-.local-video {
-  position: absolute;
-  bottom: 40px;
-  right: 40px;
-  width: 120px;
-  height: 160px;
-  border-radius: 12px;
-  overflow: hidden;
-  border: 3px solid rgba(255,255,255,0.3);
-  box-shadow: 0 4px 12px rgba(0,0,0,0.3);
-}
-
-.local-video video {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.local-label {
-  position: absolute;
-  bottom: 4px;
-  left: 4px;
-  font-size: 12px;
+.timer-text {
+  font-size: 32px;
+  font-weight: bold;
   color: white;
-  background: rgba(0,0,0,0.5);
-  padding: 2px 6px;
-  border-radius: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cost-text {
+  font-size: 13px;
+  color: rgba(255,255,255,0.6);
 }
 
 .call-overlay {
@@ -449,7 +551,7 @@ onUnmounted(() => {
 }
 
 .overlay-timer {
-  font-size: 20px;
+  font-size: var(--font-2xl);
   font-weight: bold;
   color: white;
   text-shadow: 0 2px 8px rgba(0,0,0,0.5);
@@ -465,9 +567,30 @@ onUnmounted(() => {
 .call-actions {
   display: flex;
   justify-content: center;
-  gap: 30px;
+  gap: 140px;
   padding: 30px 20px;
   padding-bottom: calc(30px + env(safe-area-inset-bottom));
+}
+
+/* 手机端：140px 固定间距会把按钮推出屏幕，按视口宽度收缩 */
+@media (max-width: 767px) {
+  .call-actions {
+    gap: clamp(16px, 6vw, 40px);
+    padding: 20px 16px calc(20px + env(safe-area-inset-bottom));
+  }
+}
+
+.action-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.action-label {
+  font-size: 12px;
+  color: rgba(255,255,255,0.7);
+  white-space: nowrap;
 }
 
 .action-btn {
@@ -478,7 +601,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 28px;
+  color: #fff;
   cursor: pointer;
   transition: all 0.2s;
 }
@@ -522,5 +645,31 @@ onUnmounted(() => {
 .hangup-btn:hover {
   background: rgba(255,107,107,1);
   transform: scale(1.05);
+}
+
+/* 手机端：固定 700px 视频区会把底部操作栏挤出视口，改为整屏 flex 布局 */
+@media (max-width: 767px) {
+  .call-page {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .call-header {
+    padding: 40px 20px 20px;
+    flex: 0 0 auto;
+  }
+
+  .video-container {
+    height: auto;
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 16px;
+  }
+
+  .call-actions {
+    flex: 0 0 auto;
+  }
 }
 </style>

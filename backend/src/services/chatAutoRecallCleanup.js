@@ -23,10 +23,12 @@ const runChatAutoRecallCleanupOnce = async () => {
     const { chatService } = require('./index');
     const revoked = await chatService.sweepExpiredMessages();
     const destroyed = await chatService.sweepDestroyedMessages();
-    return { revoked, destroyed };
+    // 阅后即焚兜底：一直没被点开的焚毁消息到期也要销毁，不能永久占着存储
+    const burned = await chatService.sweepUnviewedBurnMessages();
+    return { revoked, destroyed, burned };
   } catch (e) {
     logger.error('聊天生命周期清理失败:', e.message);
-    return { revoked: 0, destroyed: 0 };
+    return { revoked: 0, destroyed: 0, burned: 0 };
   }
 };
 

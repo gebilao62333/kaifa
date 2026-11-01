@@ -45,6 +45,8 @@ pnpm task:context    # 查看上下文使用量（70% 阈值）
 - 174 个唯一 `/api/*` 字面量与旧站集合差 0；socket 事件名集合差 0；`vue-router` 残留 import = 0（仅注释）
 - 页面级内容相似度 95.5%–100%；差异仅限预期兼容改造：vue-router → `src/common/route.js`、fetch → `uni.request`、登录表单 submit → click、上传/原生通话/App 平台分支新增
 - 2026-10-21 收口批：聊天选图/选视频与三处录音接 `mediaPicker`/`audioRecorder`；登录补第三方登录入口；`/` 路由解析、深链登录回跳、App 冷启动、`/records-center` 旧链接、token/pinia/偏好存储统一；`onShow` 静默刷新（32 页）；定位/剪贴板/分享/预览/网络状态/表单 picker 等平台化。详见《前端功能差异清单》§11.8
+- 2026-10-22：登录页「微信登录 / QQ 登录」改由管理后台「系统设置 → 登录方式」控制（`GET /api/config/login`），关闭后按钮隐藏且接口 403。详见《前端功能差异清单》§11.12
+- 2026-10-22：修复首页「线上搭子/线下搭子」快捷入口点击无反应（旧路径缺前导斜杠导致 `/pages/companion-list` 404）；搭子列表 DTO 补 `serviceType`，种子数据线上/线下各半，两个列表均有内容。详见《前端功能差异清单》§11.13
 
 ## 关键文件（来源 automation/HANDOFF §六，该文件已归档）
 

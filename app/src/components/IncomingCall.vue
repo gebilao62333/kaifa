@@ -8,17 +8,18 @@
           </view>
           <view class="caller-name">{{ callerInfo.nickname || '未知用户' }}</view>
           <view class="call-type">
-            {{ callerInfo.callType === 2 ? '📹 视频通话' : '📞 语音通话' }}
+            <AppIcon :name="callerInfo.callType === 2 ? 'video' : 'phone'" :size="14" />
+            {{ callerInfo.callType === 2 ? '视频通话' : '语音通话' }}
           </view>
           <view class="call-tip">邀请你进行{{ callerInfo.callType === 2 ? '视频' : '语音' }}通话</view>
 
           <view class="action-buttons">
             <view class="action-btn reject-btn" @click="handleReject">
-              <text class="btn-icon">📵</text>
+              <text class="btn-icon"><AppIcon name="phone-off" :size="28" /></text>
               <text class="btn-text">拒绝</text>
             </view>
             <view class="action-btn accept-btn" @click="handleAccept">
-              <text class="btn-icon">📞</text>
+              <text class="btn-icon"><AppIcon name="phone" :size="28" /></text>
               <text class="btn-text">接听</text>
             </view>
           </view>
@@ -38,6 +39,7 @@ import { useRouter } from '@/common/route'
 import { callService } from '../services/callService'
 import { socketService } from '../services/socketService'
 import storage from '../common/storage'
+import AppIcon from '@/components/AppIcon.vue'
 
 const router = useRouter()
 const visible = ref(false)
@@ -173,6 +175,24 @@ defineExpose({
   z-index: 9999;
 }
 
+/* 桌面端：来电全屏遮罩约束到 800×1200 画布内并等比缩放 */
+/* #ifdef H5 */
+@media (min-width: 768px) {
+  .incoming-call-overlay {
+    top: auto;
+    left: auto;
+    right: auto;
+    bottom: auto;
+    width: 800px;
+    height: 1200px;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%) scale(var(--app-scale, 1));
+    transform-origin: center center;
+  }
+}
+/* #endif */
+
 .incoming-call-card {
   background: linear-gradient(145deg, #2a2a3e 0%, #1a1a2e 100%);
   border-radius: 24px;
@@ -214,6 +234,10 @@ defineExpose({
   font-size: 14px;
   color: rgba(255, 255, 255, 0.7);
   margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
 }
 
 .call-tip {
@@ -243,7 +267,7 @@ defineExpose({
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 28px;
+  color: #fff;
   margin-bottom: 8px;
   transition: transform 0.2s;
 }
@@ -257,7 +281,7 @@ defineExpose({
 }
 
 .action-btn:active .btn-icon {
-  transform: scale(0.95);
+  transform: scale(0.97);
 }
 
 .btn-text {

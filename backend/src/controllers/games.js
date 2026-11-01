@@ -25,7 +25,23 @@ const getOfflineServices = async (req, res) => {
 
 const getCompanions = async (req, res) => {
   try {
-    const { gameId, page = 1, pageSize = 20, serviceType, sort } = req.query;
+    const { gameId, page = 1, pageSize = 20, serviceType, sort, scene } = req.query;
+    // 交友页热榜：选好「交友口号」的用户与审核通过的搭子合并，
+    // 按粉丝数+获赞数综合热度取前 15（与 gameId/serviceType 的分类浏览模式互斥）
+    if (scene === 'hot') {
+      const result = await gamesService.getHotRecommendCompanions();
+      return response.success(res, result);
+    }
+    // 首页「猜你喜欢」：管理端「推荐管理」已配置手动推荐时按配置下发；
+    // 未配置（configured=false）时回落默认搭子列表并带标记，前端据此切回旧分页逻辑
+    if (scene === 'recommend') {
+      const result = await gamesService.getHomeRecommendCompanions(parseInt(page), parseInt(pageSize));
+      if (result.configured) {
+        return response.success(res, result);
+      }
+      const fallback = await gamesService.getCompanions(null, parseInt(page), parseInt(pageSize), {});
+      return response.success(res, { ...fallback, configured: false });
+    }
     const result = await gamesService.getCompanions(
       gameId ? parseInt(gameId) : null,
       parseInt(page),
@@ -34,34 +50,8 @@ const getCompanions = async (req, res) => {
     );
     response.success(res, result);
   } catch (error) {
-    logger.error('获取陪玩师列表错误:', error);
+    logger.error('获取搭子列表错误:', error);
     response.error(res, error.message);
-  }
-};
-
-const createOrder = async (req, res) => {
-  try {
-    const { targetUserId, gameId, num = 1, price } = req.body;
-    
-    if (!gameId) {
-      return response.badRequest(res, '游戏ID不能为空');
-    }
-    // 不传 targetUserId 视为派单大厅悬赏单，此时必须提供单价
-    if (!targetUserId && !price) {
-      return response.badRequest(res, '请选择陪玩师或填写悬赏单价');
-    }
-    
-    const result = await gamesService.createOrder(
-      req.userId,
-      targetUserId ? parseInt(targetUserId) : 0,
-      parseInt(gameId),
-      parseInt(num),
-      price
-    );
-    response.success(res, result, '下单成功');
-  } catch (error) {
-    logger.error('创建订单错误:', error);
-    response.unprocessableEntity(res, error.message);
   }
 };
 
@@ -81,8 +71,39 @@ const grabOrder = async (req, res) => {
   }
 };
 
-const startOrder = async (req, res) => {
+const acceptOrder = async (req, res) => {
   try {
+    const { orderId } = req.body;
+
+    if (!orderId) {
+      return response.badRequest(res, '订单ID不能为空');
+    }
+
+    await gamesService.acceptOrder(req.userId, parseInt(orderId));
+    response.success(res, {}, '已接单');
+  } catch (error) {
+    logger.error('接单错误:', error);
+    response.unprocessableEntity(res, error.message);
+  }
+};
+
+const rejectOrder = async (req, res) => {
+  try {
+    const { orderId, reason } = req.body;
+
+    if (!orderId) {
+      return response.badRequest(res, '订单ID不能为空');
+    }
+
+    const result = await gamesService.rejectOrder(req.userId, parseInt(orderId), reason);
+    response.success(res, result, '已拒单，用户支付金额已全额退回');
+  } catch (error) {
+    logger.error('拒单错误:', error);
+    response.unprocessableEntity(res, error.message);
+  }
+};
+
+const startOrder = async (req, res) => {  try {
     const { orderId } = req.body;
     
     if (!orderId) {
@@ -90,9 +111,9 @@ const startOrder = async (req, res) => {
     }
     
     await gamesService.startOrder(req.userId, parseInt(orderId));
-    response.success(res, {}, '已开始陪玩');
+    response.success(res, {}, '已开始搭子');
   } catch (error) {
-    logger.error('开始陪玩错误:', error);
+    logger.error('开始搭子错误:', error);
     response.unprocessableEntity(res, error.message);
   }
 };
@@ -106,7 +127,7 @@ const completeOrder = async (req, res) => {
     }
     
     await gamesService.completeOrder(req.userId, parseInt(orderId));
-    response.success(res, {}, '已完成陪玩');
+    response.success(res, {}, '已完成搭子');
   } catch (error) {
     logger.error('完成订单错误:', error);
     response.unprocessableEntity(res, error.message);
@@ -178,14 +199,15 @@ const applyAsCompanion = async (req, res) => {
     );
     response.success(res, {}, (edit === true || edit === 'true') ? '服务信息已更新' : '申请已提交，等待审核');
   } catch (error) {
-    logger.error('申请陪玩师错误:', error);
+    logger.error('申请搭子错误:', error);
     response.unprocessableEntity(res, error.message);
   }
 };
 
 const getApplyStatus = async (req, res) => {
   try {
-    const result = await gamesService.getApplyStatus(req.userId);
+    // serviceType 可选：指定后只查该业务类型的档案（线上/线下各自独立审核）
+    const result = await gamesService.getApplyStatus(req.userId, req.query.serviceType);
     response.success(res, result);
   } catch (error) {
     logger.error('获取申请状态错误:', error);
@@ -204,7 +226,7 @@ const searchCompanions = async (req, res) => {
     );
     response.success(res, result);
   } catch (error) {
-    logger.error('搜索陪玩师错误:', error);
+    logger.error('搜索搭子错误:', error);
     response.error(res, error.message);
   }
 };
@@ -213,14 +235,14 @@ const getCompanionDetail = async (req, res) => {
   try {
     const { companionId } = req.params;
     if (!companionId) {
-      return response.badRequest(res, '陪玩师ID不能为空');
+      return response.badRequest(res, '搭子ID不能为空');
     }
 
     const companion = await gamesService.getCompanionDetail(parseInt(companionId));
     response.success(res, companion);
   } catch (error) {
-    logger.error('获取陪玩师详情错误:', error);
-    if (error.message === '陪玩师不存在') {
+    logger.error('获取搭子详情错误:', error);
+    if (error.message === '搭子不存在') {
       response.notFound(res, error.message);
     } else {
       response.error(res, error.message);
@@ -306,7 +328,7 @@ const getPool = async (req, res) => {
   }
 };
 
-// 我的服务（陪玩师端）
+// 我的服务（搭子端）
 const getMyServices = async (req, res) => {
   try {
     const result = await gamesService.getMyServices(req.userId);
@@ -334,6 +356,23 @@ const toggleServiceStatus = async (req, res) => {
   }
 };
 
+// 放弃被拒的服务档案
+const abandonService = async (req, res) => {
+  try {
+    const { serviceId } = req.body;
+
+    if (!serviceId) {
+      return response.badRequest(res, '服务ID不能为空');
+    }
+
+    const result = await gamesService.abandonService(req.userId, parseInt(serviceId));
+    response.success(res, result, '已放弃该服务');
+  } catch (error) {
+    logger.error('放弃服务错误:', error);
+    response.unprocessableEntity(res, error.message);
+  }
+};
+
 const appealOrder = async (req, res) => {
   try {
     const { orderId, reason } = req.body;
@@ -353,9 +392,10 @@ module.exports = {
   getOfflineServices,
   getCompanions,
   searchCompanions,
-  createOrder,
   getPool,
   grabOrder,
+  acceptOrder,
+  rejectOrder,
   startOrder,
   completeOrder,
   cancelOrder,
@@ -364,6 +404,7 @@ module.exports = {
   getApplyStatus,
   getMyServices,
   toggleServiceStatus,
+  abandonService,
   getCompanionDetail,
   evaluateOrder,
   getOrderDetail,

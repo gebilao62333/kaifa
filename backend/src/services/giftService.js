@@ -475,6 +475,132 @@ const getRedPacketHistory = async (userId, type = 'all', page = 1, pageSize = 20
   };
 };
 
+// ==================== 管理端红包记录 ====================
+// 红包此前只有用户端收发入口，后台既查不到也删不掉；联调/误发产生的红包只能永久留在库里。
+// 这里补管理端列表、详情与删除。删除只做数据清理（红包 + 领取明细），不回补资金：
+// 仍有未领取余额时默认拒绝，必须显式 force 才允许删除，避免静默吞掉发送方被冻结的钱。
+
+const normalizePacketId = (id) => {
+  const packetId = Number(id);
+  if (!Number.isInteger(packetId) || packetId <= 0) {
+    throw new Error('红包不存在');
+  }
+  return packetId;
+};
+
+const mapRedPacket = (packet) => {
+  const totalNum = Number(packet.total_num) || 0;
+  const remainNum = Number(packet.remain_num) || 0;
+  const totalAmount = Number(packet.total_amount) || 0;
+  const remainAmount = Number(packet.remain_amount) || 0;
+  return {
+    id: packet.id,
+    packetNo: packet.packet_no,
+    senderId: packet.sender_id,
+    senderNickname: packet.sender_nickname || '',
+    type: packet.type === 1 ? 'lucky' : 'normal',
+    totalNum,
+    totalAmount,
+    remainNum,
+    remainAmount,
+    claimedNum: Math.max(totalNum - remainNum, 0),
+    claimedAmount: Math.max(Number((totalAmount - remainAmount).toFixed(2)), 0),
+    expireTime: packet.expire_time,
+    status: packet.status,
+    createTime: packet.create_time
+  };
+};
+
+const listRedPackets = async ({ page = 1, pageSize = 20, senderId, status, packetNo } = {}) => {
+  const { page: safePage, pageSize: safePageSize, offset } = parseQuery({ page, pageSize });
+
+  const where = {};
+  const sender = Number(senderId);
+  if (Number.isInteger(sender) && sender > 0) where.sender_id = sender;
+  if (status !== undefined && status !== null && String(status).trim() !== '') {
+    where.status = Number(status);
+  }
+  if (packetNo && String(packetNo).trim()) {
+    where.packet_no = String(packetNo).trim();
+  }
+
+  const { count, rows } = await RedPacket.findAndCountAll({
+    where,
+    order: [['create_time', 'DESC'], ['id', 'DESC']],
+    offset,
+    limit: safePageSize
+  });
+
+  const total = Number(count) || 0;
+  return {
+    list: rows.map(mapRedPacket),
+    pagination: {
+      page: safePage,
+      pageSize: safePageSize,
+      total,
+      totalPages: Math.ceil(total / safePageSize) || 0
+    }
+  };
+};
+
+const getRedPacketDetail = async (id) => {
+  const packetId = normalizePacketId(id);
+  const packet = await RedPacket.findByPk(packetId);
+  if (!packet) throw new Error('红包不存在');
+
+  const logs = await RedPacketLog.findAll({
+    where: { packet_id: packetId },
+    order: [['create_time', 'ASC'], ['id', 'ASC']]
+  });
+
+  return {
+    ...mapRedPacket(packet),
+    claims: logs.map(log => ({
+      id: log.id,
+      userId: log.user_id,
+      userNickname: log.user_nickname || '',
+      amount: Number(log.amount) || 0,
+      createTime: log.create_time
+    }))
+  };
+};
+
+const deleteRedPacket = async (id, { force = false } = {}) => {
+  const packetId = normalizePacketId(id);
+  const transaction = await sequelize.transaction();
+
+  try {
+    const lock = transaction.LOCK ? transaction.LOCK.UPDATE : undefined;
+    const packet = await RedPacket.findByPk(packetId, { transaction, lock });
+    if (!packet) throw new Error('红包不存在');
+
+    const remainNum = Number(packet.remain_num) || 0;
+    const remainAmount = Number(packet.remain_amount) || 0;
+    if (remainNum > 0 && remainAmount > 0 && !force) {
+      throw new Error('红包仍有未领取余额，确认删除将不再回补资金，请显式强制删除');
+    }
+
+    const deletedLogs = await RedPacketLog.destroy({
+      where: { packet_id: packetId },
+      transaction
+    });
+    await packet.destroy({ transaction });
+    await transaction.commit();
+
+    return {
+      id: packetId,
+      packetNo: packet.packet_no,
+      deletedLogs: Number(deletedLogs) || 0,
+      forced: !!force && remainAmount > 0
+    };
+  } catch (error) {
+    if (!transaction.finished) {
+      try { await transaction.rollback(); } catch (rollbackError) { /* 已回滚，忽略 */ }
+    }
+    throw error;
+  }
+};
+
 module.exports = {
   sendGift,
   getGiftList,
@@ -482,5 +608,8 @@ module.exports = {
   withdraw,
   sendRedPacket,
   receiveRedPacket,
-  getRedPacketHistory
+  getRedPacketHistory,
+  listRedPackets,
+  getRedPacketDetail,
+  deleteRedPacket
 };

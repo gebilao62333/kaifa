@@ -2,7 +2,7 @@ export const payMethods = {
   coin: {
     id: 'coin',
     name: '金币支付',
-    icon: '💰',
+    iconName: 'coins',
     desc: '使用金币支付',
     bg: 'linear-gradient(135deg, #fbbf24, #f59e0b)'
   },

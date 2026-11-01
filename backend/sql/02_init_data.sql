@@ -12,12 +12,12 @@ INSERT INTO `xn_admin` (`id`, `username`, `password`, `nickname`, `role_id`, `st
 (1, 'admin', '$2a$10$YourPasswordHash', '系统管理员', 1, 1, UNIX_TIMESTAMP());
 
 -- 用户数据
-INSERT INTO `xn_user` (`id`, `username`, `nickname`, `avatar`, `mobile`, `email`, `money`, `gift_money`, `score`, `lv`, `vip`, `vip_lv`, `vip_expire_time`, `sex`, `city`, `status`, `fans_num`, `create_time`, `last_login_time`, `dec`) VALUES
-(1, 'user001', '游戏达人小王', 'https://picsum.photos/100/100?random=1', '13800138001', 'user1@example.com', 5000.00, 200.00, 1500, 5, 1, 2, UNIX_TIMESTAMP() + 86400*30, 1, '北京', 1, 120, UNIX_TIMESTAMP() - 86400*30, UNIX_TIMESTAMP() - 3600, '喜欢玩各种游戏'),
-(2, 'user002', '玩家小美', 'https://picsum.photos/100/100?random=2', '13800138002', 'user2@example.com', 1200.00, 50.00, 300, 3, 0, 0, 0, 0, '上海', 1, 35, UNIX_TIMESTAMP() - 86400*20, UNIX_TIMESTAMP() - 7200, ''),
-(3, 'user003', '新手玩家', 'https://picsum.photos/100/100?random=3', '13800138003', 'user3@example.com', 0.00, 0.00, 0, 1, 0, 0, 0, 1, '广州', 0, 0, UNIX_TIMESTAMP() - 86400*10, UNIX_TIMESTAMP() - 86400, '已被禁用'),
-(4, 'user004', '游戏爱好者', 'https://picsum.photos/100/100?random=4', '13800138004', 'user4@example.com', 800.00, 100.00, 200, 2, 0, 0, 0, 0, '深圳', 1, 15, UNIX_TIMESTAMP() - 86400*5, UNIX_TIMESTAMP() - 18000, '新人报道'),
-(5, 'user005', '资深玩家', 'https://picsum.photos/100/100?random=5', '13800138005', 'user5@example.com', 15000.00, 500.00, 5000, 10, 1, 3, UNIX_TIMESTAMP() + 86400*90, 1, '杭州', 1, 500, UNIX_TIMESTAMP() - 86400*60, UNIX_TIMESTAMP() - 3600, '资深游戏玩家');
+INSERT INTO `xn_user` (`id`, `username`, `nickname`, `avatar`, `mobile`, `email`, `money`, `gift_money`, `vip`, `vip_expire_time`, `sex`, `city`, `status`, `fans_num`, `create_time`, `last_login_time`, `dec`) VALUES
+(1, 'user001', '游戏达人小王', 'https://picsum.photos/100/100?random=1', '13800138001', 'user1@example.com', 5000.00, 200.00, 1, UNIX_TIMESTAMP() + 86400*30, 1, '北京', 1, 120, UNIX_TIMESTAMP() - 86400*30, UNIX_TIMESTAMP() - 3600, '喜欢玩各种游戏'),
+(2, 'user002', '玩家小美', 'https://picsum.photos/100/100?random=2', '13800138002', 'user2@example.com', 1200.00, 50.00, 0, 0, 0, '上海', 1, 35, UNIX_TIMESTAMP() - 86400*20, UNIX_TIMESTAMP() - 7200, ''),
+(3, 'user003', '新手玩家', 'https://picsum.photos/100/100?random=3', '13800138003', 'user3@example.com', 0.00, 0.00, 0, 0, 1, '广州', 0, 0, UNIX_TIMESTAMP() - 86400*10, UNIX_TIMESTAMP() - 86400, '已被禁用'),
+(4, 'user004', '游戏爱好者', 'https://picsum.photos/100/100?random=4', '13800138004', 'user4@example.com', 800.00, 100.00, 0, 0, 0, '深圳', 1, 15, UNIX_TIMESTAMP() - 86400*5, UNIX_TIMESTAMP() - 18000, '新人报道'),
+(5, 'user005', '资深玩家', 'https://picsum.photos/100/100?random=5', '13800138005', 'user5@example.com', 15000.00, 500.00, 1, UNIX_TIMESTAMP() + 86400*90, 1, '杭州', 1, 500, UNIX_TIMESTAMP() - 86400*60, UNIX_TIMESTAMP() - 3600, '资深游戏玩家');
 
 -- 虚拟用户
 INSERT INTO `xn_virtual_user` (`id`, `name`, `avatar`, `gender`, `age`, `region`, `tags`, `intro`, `price_per_hour`, `online_status`, `is_recommend`, `status`, `create_time`, `update_time`) VALUES
@@ -51,11 +51,11 @@ INSERT INTO `xn_virtual_user_tag_relation` (`id`, `virtual_user_id`, `tag_id`, `
 (12, 5, 2, UNIX_TIMESTAMP());
 
 -- VIP套餐
-INSERT INTO `xn_vip_package` (`id`, `name`, `price`, `original_price`, `duration`, `level`, `hot`, `sort`, `status`, `create_time`) VALUES
-(1, 'VIP月卡', 18.00, 30.00, 30, 1, 1, 1, 1, UNIX_TIMESTAMP()),
-(2, 'VIP季卡', 48.00, 90.00, 90, 1, 0, 2, 1, UNIX_TIMESTAMP()),
-(3, 'VIP年卡', 128.00, 360.00, 365, 2, 1, 3, 1, UNIX_TIMESTAMP()),
-(4, 'VIP永久', 298.00, NULL, 3650, 3, 0, 4, 1, UNIX_TIMESTAMP());
+INSERT INTO `xn_vip_package` (`id`, `name`, `price`, `original_price`, `duration`, `hot`, `sort`, `status`, `create_time`) VALUES
+(1, 'VIP月卡', 18.00, 30.00, 30, 1, 1, 1, UNIX_TIMESTAMP()),
+(2, 'VIP季卡', 48.00, 90.00, 90, 0, 2, 1, UNIX_TIMESTAMP()),
+(3, 'VIP年卡', 128.00, 360.00, 365, 1, 3, 1, UNIX_TIMESTAMP()),
+(4, 'VIP永久', 298.00, NULL, 3650, 0, 4, 1, UNIX_TIMESTAMP());
 
 -- 游戏
 INSERT INTO `xn_game` (`id`, `name`, `image`, `image_bg`, `status`, `sort`, `create_time`) VALUES
@@ -84,10 +84,10 @@ INSERT INTO `xn_recharge_package` (`id`, `name`, `price`, `coins`, `bonus_coins`
 
 -- 动态
 INSERT INTO `xn_post` (`id`, `user_id`, `content`, `images`, `thumb_num`, `comment_num`, `share_num`, `tag_id`, `type`, `status`, `is_private`, `create_time`, `update_time`) VALUES
-(1, 1, '今天和陪玩师一起打王者荣耀，太开心了！配合默契，连赢五把，强烈推荐！', '["https://picsum.photos/400/300?random=201"]', 42, 8, 3, 1, 0, 1, 0, UNIX_TIMESTAMP() - 3600, UNIX_TIMESTAMP()),
+(1, 1, '今天和搭子一起打王者荣耀，太开心了！配合默契，连赢五把，强烈推荐！', '["https://picsum.photos/400/300?random=201"]', 42, 8, 3, 1, 0, 1, 0, UNIX_TIMESTAMP() - 3600, UNIX_TIMESTAMP()),
 (2, 2, '晒一下今天的游戏成果，吃鸡三连！', '["https://picsum.photos/400/300?random=202"]', 28, 5, 1, 3, 0, 1, 0, UNIX_TIMESTAMP() - 7200, UNIX_TIMESTAMP()),
 (3, 3, '有没有一起玩原神的小伙伴？周末可以组队！', NULL, 15, 12, 0, 4, 0, 1, 0, UNIX_TIMESTAMP() - 10800, UNIX_TIMESTAMP()),
-(4, 5, '这个陪玩师技术太好了，带飞全场，必须五星好评！', '["https://picsum.photos/400/300?random=204"]', 56, 15, 5, 1, 0, 1, 0, UNIX_TIMESTAMP() - 14400, UNIX_TIMESTAMP());
+(4, 5, '这个搭子技术太好了，带飞全场，必须五星好评！', '["https://picsum.photos/400/300?random=204"]', 56, 15, 5, 1, 0, 1, 0, UNIX_TIMESTAMP() - 14400, UNIX_TIMESTAMP());
 
 -- 动态点赞
 INSERT INTO `xn_post_like` (`id`, `post_id`, `user_id`, `create_time`) VALUES
@@ -124,9 +124,9 @@ INSERT INTO `xn_user_follow` (`id`, `follower_id`, `following_id`, `create_time`
 
 -- Banner
 INSERT INTO `xn_banner` (`id`, `title`, `image`, `link_url`, `sort_order`, `status`, `create_time`, `update_time`) VALUES
-(1, '新用户注册送好礼', 'banner1.png', '/promo/new-user', 1, 1, UNIX_TIMESTAMP(), UNIX_TIMESTAMP()),
-(2, 'VIP会员限时特惠', 'banner2.png', '/vip', 2, 1, UNIX_TIMESTAMP(), UNIX_TIMESTAMP()),
-(3, '热门游戏推荐', 'banner3.png', '/games', 3, 1, UNIX_TIMESTAMP(), UNIX_TIMESTAMP());
+(1, '新用户注册送好礼', 'banner1.png', '/invite-reward', 1, 1, UNIX_TIMESTAMP(), UNIX_TIMESTAMP()),
+(2, 'VIP会员限时特惠', 'banner2.png', '/vip-center', 2, 1, UNIX_TIMESTAMP(), UNIX_TIMESTAMP()),
+(3, '热门游戏推荐', 'banner3.png', '/game-index', 3, 1, UNIX_TIMESTAMP(), UNIX_TIMESTAMP());
 
 -- 相册照片
 INSERT INTO `xn_album_photo` (`id`, `user_id`, `image_url`, `description`, `privacy`, `create_time`, `status`) VALUES

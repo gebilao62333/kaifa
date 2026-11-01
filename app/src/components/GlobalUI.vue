@@ -8,9 +8,9 @@
   <!-- 全局错误兜底（旧版 ErrorBoundary 的全屏页版本） -->
   <view class="global-error-mask" v-if="globalError">
     <view class="global-error-card">
-      <view class="global-error-icon">⚠️</view>
-      <view class="global-error-title">页面加载出错</view>
-      <view class="global-error-message">{{ globalError.message }}</view>
+      <AppIcon class="global-error-icon" name="alert" :size="34" style="color:#f59e0b" />
+      <view class="global-error-title">页面加载失败</view>
+      <view class="global-error-message">页面暂时无法显示，请重新加载或稍后再试。</view>
       <button class="global-error-retry" @click="handleGlobalReload">重新加载</button>
     </view>
   </view>
@@ -23,18 +23,20 @@ import { socketService } from '../services/socketService'
 import { useToast } from '../composables/useToast'
 import { useSplash, closeSplash, navigateSplash } from '../composables/useSplash'
 import { useGlobalError, clearGlobalError } from '../composables/useGlobalError'
+import { overlayCount } from '../composables/useFullscreenOverlay'
 import BottomNav from './BottomNav.vue'
 import Toast from './Toast.vue'
 import IncomingCall from './IncomingCall.vue'
 import NetworkStatus from './NetworkStatus.vue'
 import SplashPopup from './SplashPopup.vue'
+import AppIcon from '@/components/AppIcon.vue'
 
 const route = useRoute()
 const toast = useToast()
 const splash = useSplash()
 const globalError = useGlobalError()
 const incomingRef = ref(null)
-const showNav = computed(() => route.path !== '/login' && !route.meta.fullscreen)
+const showNav = computed(() => route.path !== '/login' && !route.meta.fullscreen && overlayCount.value === 0)
 
 const handleGlobalReload = () => {
   clearGlobalError()
@@ -141,7 +143,7 @@ onUnmounted(() => {
 .global-error-card {
   width: 100%;
   max-width: 320px;
-  background: #fff;
+  background: var(--surface, #fff);
   border-radius: 16px;
   padding: 28px 24px 22px;
   text-align: center;
@@ -149,21 +151,20 @@ onUnmounted(() => {
 }
 
 .global-error-icon {
-  font-size: 34px;
   margin-bottom: 10px;
 }
 
 .global-error-title {
-  font-size: 17px;
+  font-size: var(--font-xl);
   font-weight: 600;
-  color: #333;
+  color: var(--text-primary);
   margin-bottom: 8px;
 }
 
 .global-error-message {
   font-size: 13px;
   line-height: 1.5;
-  color: #888;
+  color: var(--text-muted, #888888);
   word-break: break-all;
   margin-bottom: 18px;
 }
@@ -175,7 +176,22 @@ onUnmounted(() => {
   border-radius: 10px;
   background: var(--gradient-primary, #667eea);
   color: #fff;
-  font-size: 15px;
+  font-size: var(--font-base);
   cursor: pointer;
 }
+
+/* 桌面端：约束到 800×1200 画布内并等比缩放，避免铺满整个浏览器视口 */
+/* #ifdef H5 */
+@media (min-width: 768px) {
+  .global-error-mask {
+    inset: auto;
+    width: 800px;
+    height: 1200px;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%) scale(var(--app-scale, 1));
+    transform-origin: center center;
+  }
+}
+/* #endif */
 </style>

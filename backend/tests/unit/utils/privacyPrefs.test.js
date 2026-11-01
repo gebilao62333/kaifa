@@ -52,4 +52,21 @@ describe('utils/privacyPrefs（C-9 隐私开关服务端消费）', () => {
     expect(map).toEqual({});
     expect(UserPref.findAll).not.toHaveBeenCalled();
   });
+
+  it('批量在线可见性：关闭展示在线或开启隐身/隐藏在线时不可见', async () => {
+    UserPref.findAll.mockResolvedValue([
+      { user_id: 7, data: JSON.stringify({ privacy: { showOnline: false } }) },
+      { user_id: 8, data: JSON.stringify({ stealthSettings: { hideOnline: true } }) },
+      { user_id: 9, data: JSON.stringify({ stealthSettings: { stealth: true } }) },
+      { user_id: 10, data: JSON.stringify({ privacy: { showOnline: true } }) }
+    ]);
+    const map = await privacy.getOnlineVisibilityForUsers([7, 8, 9, 10, 11]);
+    expect(map).toEqual({ 7: false, 8: false, 9: false, 10: true, 11: true });
+  });
+
+  it('批量在线可见性：读取失败按公开兜底，不抛错', async () => {
+    UserPref.findAll.mockRejectedValue(new Error('db down'));
+    const map = await privacy.getOnlineVisibilityForUsers([7]);
+    expect(map).toEqual({ 7: true });
+  });
 });

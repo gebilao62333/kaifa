@@ -1,31 +1,36 @@
 const authService = require('../../../src/services/authService');
 const chatService = require('../../../src/services/chatService');
 
-jest.mock('../../../src/models', () => ({
-  User: {
+jest.mock('../../../src/models', () => {
+  const User = {
     findByPk: jest.fn(),
     findOne: jest.fn(),
     update: jest.fn(),
     increment: jest.fn(),
-    decrement: jest.fn()
-  },
-  UserFollow: {
-    findOne: jest.fn(),
-    findAndCountAll: jest.fn(),
-    create: jest.fn(),
-    destroy: jest.fn()
-  },
-  ChatLog: {
-    findAndCountAll: jest.fn(),
-    create: jest.fn()
-  },
-  ChatSession: {
-    findAndCountAll: jest.fn()
-  },
-  VirtualUser: {
-    findByPk: jest.fn()
-  }
-}));
+    decrement: jest.fn(),
+    scope: jest.fn()
+  };
+  User.scope.mockImplementation(() => User);
+  return {
+    User,
+    UserFollow: {
+      findOne: jest.fn(),
+      findAndCountAll: jest.fn(),
+      create: jest.fn(),
+      destroy: jest.fn()
+    },
+    ChatLog: {
+      findAndCountAll: jest.fn(),
+      create: jest.fn()
+    },
+    ChatSession: {
+      findAndCountAll: jest.fn()
+    },
+    VirtualUser: {
+      findByPk: jest.fn()
+    }
+  };
+});
 
 describe('数据模型字段一致性测试', () => {
   describe('User 字段映射', () => {
@@ -35,12 +40,10 @@ describe('数据模型字段一致性测试', () => {
         nickname: '测试用户',
         avatar: 'https://example.com/avatar.png',
         city: '北京',
-        lv: 5,
         vip: 1,
-        vip_lv: 2,
+        vip_expire_time: 2000000000,
         money: 1000.00,
         gift_money: 500.00,
-        score: 100,
         fans_num: 50,
         dec: '这是一个测试用户',
         sex: 1
@@ -63,12 +66,11 @@ describe('数据模型字段一致性测试', () => {
         nickname: '登录用户',
         avatar: 'https://example.com/avatar2.png',
         password: '$2a$10$hashed',
-        lv: 3,
         vip: 0,
-        vip_lv: 0,
+        vip_expire_time: 0,
         money: 500.00,
-        score: 50,
         fans_num: 20,
+        status: 1,
         update: jest.fn()
       };
 
@@ -83,6 +85,20 @@ describe('数据模型字段一致性测试', () => {
       expect(result).toHaveProperty('nickname');
       expect(result).not.toHaveProperty('nickName');
       expect(result.nickname).toBe('登录用户');
+    });
+
+    // BUG-01：管理端禁用（status!==1）的账号不得在登录入口换发令牌
+    it('loginWithPassword 禁用账号拒绝登录', async () => {
+      const bcrypt = require('bcryptjs');
+      jest.spyOn(bcrypt, 'compare').mockImplementation(() => Promise.resolve(true));
+
+      const { User } = require('../../../src/models');
+      User.findOne.mockResolvedValue({
+        id: 3, nickname: '已禁用', password: '$2a$10$hashed', status: 0, update: jest.fn()
+      });
+
+      await expect(authService.loginWithPassword('disabled', 'password123'))
+        .rejects.toThrow('账号已被禁用');
     });
   });
 
@@ -123,8 +139,8 @@ describe('数据模型字段一致性测试', () => {
 
   describe('字段命名规范验证', () => {
     it('应使用 camelCase 或 snake_case 命名', () => {
-      const validCamelCaseFields = ['userId', 'nickname', 'avatar', 'level'];
-      const validSnakeCaseFields = ['user_id', 'nick_name', 'avatar_url', 'user_lv'];
+      const validCamelCaseFields = ['userId', 'nickname', 'avatar', 'isVip'];
+      const validSnakeCaseFields = ['user_id', 'nick_name', 'avatar_url', 'create_time'];
 
       validCamelCaseFields.forEach(field => {
         expect(field).toMatch(/^[a-z]+([A-Z][a-z]*)*$|^[a-z]+$/);
@@ -178,16 +194,14 @@ describe('API 响应格式一致性测试', () => {
   });
 
   describe('用户数据响应字段', () => {
-    it('用户信息响应应包含正确的字段', () => {
+    it('用户信息响应应包含正确的字段（二元化后无等级字段）', () => {
       const userResponse = {
         userId: 1,
         nickname: '测试用户',
         avatar: 'https://example.com/avatar.png',
-        level: 5,
-        vip: true,
-        vipLevel: 2,
+        vip: 1,
+        vipExpireTime: 2000000000,
         balance: 1000.00,
-        score: 100,
         fansCount: 50
       };
 
@@ -195,11 +209,9 @@ describe('API 响应格式一致性测试', () => {
         'userId',
         'nickname',
         'avatar',
-        'level',
         'vip',
-        'vipLevel',
+        'vipExpireTime',
         'balance',
-        'score',
         'fansCount'
       ];
 
@@ -209,7 +221,10 @@ describe('API 响应格式一致性测试', () => {
 
       expect(userResponse).not.toHaveProperty('nickName');
       expect(userResponse).not.toHaveProperty('lv');
+      expect(userResponse).not.toHaveProperty('level');
       expect(userResponse).not.toHaveProperty('vip_lv');
+      expect(userResponse).not.toHaveProperty('vipLevel');
+      expect(userResponse).not.toHaveProperty('score');
       expect(userResponse).not.toHaveProperty('money');
     });
   });

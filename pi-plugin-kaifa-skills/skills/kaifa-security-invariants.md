@@ -54,7 +54,7 @@ tags: ["自习"]
 | M-2 | adminAuth 每请求回读库主体（禁用/删除/改权限即生效） | `src/middlewares/auth.js:134,183`、`src/controllers/adminManage.js:76,130,171` | `cd backend; npx jest tests/unit/middlewares/auth.test.js` |
 | M-3 | 管理端令牌独立签名密钥；固定令牌常量时间比对 | `src/config/jwt.js:27`、`src/middlewares/auth.js:200`、`src/controllers/adminManage.js:166` | `cd backend; npx jest tests/unit/utils/secureCompare.test.js` |
 | **S-1** | **未收口**：optionalAuth 须与 authMiddleware 一致拒绝封禁用户 | `src/middlewares/auth.js:115-120` vs `:63` | `Select-String -Path backend\src\middlewares\auth.js -Pattern "status !== 1"` |
-| M-5 | 验证码只在显式声明 NODE_ENV 的非生产回传 | `src/config/index.js:146` | `cd backend; npx jest tests/unit/services/smsDevReturn.test.js` |
+| M-5 | **2026-10-22 已按业务要求放宽**：生产未配短信凭据时回传验证码兜底（配齐 `SMS_APP_ID`/`SMS_SECRET_ID`/`SMS_SECRET_KEY` 自动切真实短信）；非生产仍需显式声明 NODE_ENV | `src/services/smsService.js:80-110`、`src/config/index.js:149` | `cd backend; npx jest tests/unit/services/smsDevReturn.test.js` |
 | M-6 | 写接口入参严格十进制强转+上下限（10 条路由挂载） | `src/middlewares/validation.js:22,31` | `cd backend; npx jest tests/unit/middlewares/validation.test.js` |
 | M-7 | 红包领取单事务内 FOR UPDATE 锁定后算金额 | `src/services/giftService.js:290` | `cd backend; npx jest tests/unit/services/giftService.test.js` |
 | M-8 | 实名 PII 静态加密；password 默认查询剔除 | `src/utils/pii.js:28,45`、`src/controllers/user.js:406-409`、`src/models/mysql/User.js` | `Select-String -Path backend\src\utils\pii.js -Pattern "encryptField"` |

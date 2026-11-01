@@ -230,7 +230,7 @@ export async function upgradeViaP2P({ peerId, url, timeout = 1500, onBlob }) {
   return false
 }
 
-async function checkPeerOnline(peerId) {
+export async function checkPeerOnline(peerId) {
   // 走统一请求层：自动补 VITE_API_ORIGIN（App 绝对域名）、token、超时与 401 处理。
   // 超时时 request 返回 null（silentAbort），按「不在线」回退签名 URL。
   try {
@@ -245,4 +245,4 @@ async function checkPeerOnline(peerId) {
   }
 }
 
-export default { setupP2PFetchResponder, p2pFetch, upgradeViaP2P }
+export default { setupP2PFetchResponder, p2pFetch, upgradeViaP2P, checkPeerOnline }

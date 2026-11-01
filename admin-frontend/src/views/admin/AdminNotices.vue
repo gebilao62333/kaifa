@@ -83,6 +83,7 @@ import { computed, onMounted, ref } from 'vue'
 import adminService from '../../services/adminService'
 import { useAdminApi } from '../../composables/useAdminApi'
 import { useToast } from '../../composables/useToast'
+import { askConfirm } from '../../composables/useConfirm'
 import { hasPermission, readStoredAdmin } from '../../common/adminPermission'
 
 const { page, pageSize, total, totalPages, searchKeyword, filterStatus, formatTime } = useAdminApi()
@@ -208,7 +209,7 @@ const save = async () => {
 
 const toggleStatus = async (item) => {
   const next = item.status === 1 ? 0 : 1
-  if (!confirm(next === 1 ? '确定发布该公告？' : '确定下线该公告？')) return
+  if (!(await askConfirm(next === 1 ? '确定发布该公告？' : '确定下线该公告？'))) return
   try {
     await adminService.updateNotice(item.id, { status: next })
     toast.success(next === 1 ? '已发布' : '已下线')
@@ -219,7 +220,7 @@ const toggleStatus = async (item) => {
 }
 
 const remove = async (item) => {
-  if (!confirm(`确定删除公告「${item.title}」吗？`)) return
+  if (!(await askConfirm(`确定删除公告「${item.title}」吗？`))) return
   try {
     await adminService.deleteNotice(item.id)
     toast.success('公告已删除')

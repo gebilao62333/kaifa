@@ -22,7 +22,6 @@ const regionService = require('./regionService');
 const walletService = require('./walletService');
 const feedbackService = require('./feedbackService');
 const settingsService = require('./settingsService');
-const levelService = require('./levelService');
 // 审计 H-6：装扮目录/价格/所有权收归服务端
 const skinService = require('./skinService');
 // 《未完成事项清单》B-3：平台公告落库
@@ -31,10 +30,13 @@ const noticeService = require('./noticeService');
 const mobileChangeService = require('./mobileChangeService');
 // P2-7：资料扩展字段（存 xn_user_pref.data.profileExtra）
 const userPrefService = require('./userPrefService');
+// 图片/视频付费查看：解锁扣款 + 交易记录 + 收益结算
+const mediaPayService = require('./mediaPayService');
 
 module.exports = {
   authService,
   chatService,
+  mediaPayService,
   giftService,
   payService,
   wechatPayService,
@@ -57,9 +59,9 @@ module.exports = {
   walletService,
   feedbackService,
   settingsService,
-  levelService,
   skinService,
   noticeService,
   mobileChangeService,
-  userPrefService
+  userPrefService,
+  mediaPayService
 };

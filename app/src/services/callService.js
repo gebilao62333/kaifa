@@ -131,7 +131,7 @@ class CallService {
     try {
       // 通话单是计费的唯一依据：isCompanionCall/orderId 必须和 _startTRTCCall 一样透传。
       // 后端 callBillingService.endCall 只在 is_companion_call===1 时建计费单，
-      // 写死 false/0 会让默认 webrtc 通道下的陪玩通话全部不计费（P1-6 资损）。
+      // 写死 false/0 会让默认 webrtc 通道下的搭子通话全部不计费（P1-6 资损）。
       const res = await request('/api/trtc/start', 'POST', {
         calleeId,
         callType,

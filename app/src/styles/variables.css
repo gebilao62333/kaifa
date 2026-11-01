@@ -2,55 +2,206 @@
  * 全局主题变量（统一视觉规范）
  * 通过 main.js 全局引入，所有 .vue 的 scoped 样式均可直接 var(--xxx) 使用。
  * 目的：消除各页面硬编码颜色/渐变/间距导致的视觉不一致。
+ *
+ * 分层约定：
+ *   1) 品牌层   --color-primary / --gradient-*  业务语义色，不随主题翻转
+ *   2) 语义层   --color-success / danger / warning  状态色
+ *   3) 表面层   --surface-* / --border-* / --divider  随主题翻转（浅/深）
+ *   4) 文本层   --text-primary / secondary / muted / hint  随主题翻转
+ *   5) 尺度层   --radius-* / --space-* / --font-* / --shadow-* / --duration-*
+ *
+ * 扩展规则：新增样式优先引用本文件的令牌，禁止在页面里再写死颜色与间距。
  */
 
 :root {
-  /* 主色 / 品牌渐变 */
+  /* ===== 品牌主色 ===== */
   --color-primary: #667eea;
   --color-primary-end: #764ba2;
   --gradient-primary: linear-gradient(135deg, #667eea, #764ba2);
   --gradient-primary-90: linear-gradient(90deg, #667eea, #764ba2);
   --gradient-primary-180: linear-gradient(180deg, #667eea, #764ba2);
+  /* 主色低透明度版：标签/徽章/图标底座等浅色场景，替代各页硬编码的 #667eea15/20 */
+  --gradient-primary-soft: linear-gradient(135deg, #667eea20, #764ba220);
 
-  /* 金色 / VIP 渐变 */
+  /* 危险渐变：退出登录/删除等破坏性主按钮，替代各页硬编码的 #ff6b6b 系渐变 */
+  --gradient-danger: linear-gradient(135deg, #ff6b6b, #ee5a5a);
+  --shadow-danger-btn: 0 4px 12px rgba(255, 107, 107, 0.24);
+
+  /* 主色浅底的分层描边（提示卡/选中卡等），深色模式提高一点透明度保证可见 */
+  --color-primary-soft-border: rgba(102, 126, 234, 0.18);
+
+  /* ===== 金色 / VIP 渐变 ===== */
   --color-gold: #ffd700;
   --color-gold-end: #ff8c00;
   --gradient-gold: linear-gradient(135deg, #ffd700, #ff8c00);
 
-  /* 背景 */
+  /* ===== 语义状态色 ===== */
+  --color-success: #34c759;
+  --color-success-soft: #e8f8ec;
+  --color-danger: #ff4d4f;
+  --color-danger-soft: #fff1f0;
+  --color-warning: #fa8c16;
+  --color-warning-soft: #fff7e6;
+  --color-online: #52c41a;
+  --color-offline: #8b8f99;
+  --color-price: #ff6b6b;
+  /* 价格强调块的浅底/描边：用低透明度红，深色模式下同样成立，无需单独翻转 */
+  --color-price-soft-bg: rgba(255, 107, 107, 0.1);
+  --color-price-soft-border: rgba(255, 107, 107, 0.24);
+
+  /* ===== 背景 ===== */
   --bg-page: #f5f5f5;
   --bg-app: #f0f2f5;
   --bg-card: #ffffff;
+  /* 浅底填充：搜索框/标签 chips/图标底座等，替代各页硬编码 #f5f5f5/#f2f3f5 */
+  --bg-soft: #f2f3f7;
+  /* 主色浅底：图标底座、浅色标签（纯色版，渐变版见 --gradient-primary-soft） */
+  --bg-primary-soft: rgba(102, 126, 234, 0.1);
 
-  /* 文字 */
+  /* ===== 表面层（新增：卡片/浮层/嵌套块统一口径） ===== */
+  --surface: #ffffff;
+  --surface-sunken: #f2f3f7;
+  --surface-elevated: #ffffff;
+  --border: rgba(17, 24, 39, 0.06);
+  --border-strong: rgba(17, 24, 39, 0.12);
+  --divider: #f0f0f0;
+
+  /* ===== 文字 ===== */
   --text-primary: #333333;
   --text-secondary: #666666;
   --text-muted: #999999;
+  --text-hint: #cccccc;
 
-  /* 圆角 */
+  /* ===== 圆角 ===== */
   --radius-sm: 8px;
   --radius-md: 12px;
   --radius-lg: 16px;
+  --radius-xl: 20px;
   --radius-pill: 999px;
 
-  /* 间距 */
-  --space-xs: 8px;
-  --space-sm: 12px;
-  --space-md: 16px;
-  --space-lg: 20px;
-  --space-xl: 24px;
+  /* ===== UI 缩放（图标 / 胶囊统一缩小的倍数） =====
+     桌面（含 800×1200 画布预览）保持 1，即原尺寸；
+     移动端（<768px）在文件末尾的媒体查询里改为 0.8，统一缩小 20%。
+     图标尺寸、胶囊 zoom 与按钮高度/字号均引用该变量，改一处即可整体调整。 */
+  --ui-scale: 1;
 
-  /* 字号 */
+  /* ===== 卡片（简约原生口径） =====
+     全站内容卡片统一：12px 圆角 + 1px 描边分层，不再用投影制造层级。
+     卡片之间的区分依赖描边与背景差，避免大面积阴影堆叠带来的厚重感。 */
+  --card-radius: var(--radius-md);
+  --card-bg: var(--surface);
+  --card-border: 1px solid var(--border);
+
+  /* ===== 间距（紧凑档位） =====
+     4px 基准、2px 细调；微间距（4/8）保持原值不动，把 12px 以上的区块间距整体收紧约 15%，
+     一屏可多露出约一个卡片的高度。
+     使用口径：2xs/xs 用于图标与文字、标签等微间隙；sm 用于模块内部行距与卡片间距；
+     md/lg 用于卡片内边距；xl/2xl 只用于页面级大分块，页面内不要再堆两级大间距。 */
+  --space-2xs: 4px;
+  --space-xs: 8px;
+  --space-sm: 10px;
+  --space-md: 14px;
+  --space-lg: 18px;
+  --space-xl: 22px;
+  --space-2xl: 28px;
+
+  /* ===== 字号（四级节奏） =====
+     低端 12/13/14 保持可读性下限不变，只把最大档抬高到 22px，
+     让「数值/昵称/页面主标题」与正文拉开一档对比。
+     口径：xs=辅助说明(时间/计数)，sm=次级文案，base=正文，lg=卡片标题，
+     xl=页面标题，2xl=关键数值。新增文案优先落在这 6 档里，不要再造 15/17/19 等中间值。 */
   --font-xs: 12px;
   --font-sm: 13px;
   --font-base: 14px;
   --font-lg: 16px;
   --font-xl: 18px;
+  --font-2xl: 22px;
 
-  /* 阴影 */
+  /* 全站唯一字体族：正文 / 导航 / 按钮 / 输入框统一继承这一套，
+     组件内不要再写自定义 font-family（金额、卡密等特殊字体现已并入统一口径） */
+  --font-family-base: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+
+  /* ===== 行高（与字号配套的纵向节奏） =====
+     tight 给大字号标题与数值（避免 22px 标题行高过大），
+     snug 给正文/列表（默认行高），normal 给多行长文本。 */
+  --leading-tight: 1.25;
+  --leading-snug: 1.4;
+  --leading-normal: 1.6;
+
+  /* ===== 阴影（分层：静止 / 悬停 / 浮动） ===== */
   --shadow-card: 0 2px 12px rgba(0, 0, 0, 0.08);
+  --shadow-card-hover: 0 6px 16px rgba(0, 0, 0, 0.08);
   --shadow-nav: 0 2px 8px rgba(0, 0, 0, 0.08);
+  /* 主色按钮投影：渐变主按钮（交友/发布等）共用 */
+  --shadow-primary-btn: 0 4px 10px rgba(102, 126, 234, 0.28);
+  --shadow-sm: 0 1px 3px rgba(17, 24, 39, 0.06);
+  --shadow-float: 0 6px 20px rgba(0, 0, 0, 0.1), 0 2px 6px rgba(0, 0, 0, 0.06);
 
-  /* 导航栏 */
-  --nav-height: 50px;
+  /* ===== 动效 ===== */
+  --duration-fast: 0.15s;
+  --duration-base: 0.2s;
+  --duration-slow: 0.32s;
+  --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+
+  /* ===== 层级 ===== */
+  --z-base: 1;
+  --z-sticky: 100;
+  --z-overlay: 1000;
+  --z-toast: 9999;
+
+  /* ===== 骨架屏 ===== */
+  --skeleton-base: #eceef2;
+  --skeleton-shine: #f7f8fa;
+
+  /* ===== 导航栏 ===== */
+  /* 移动端顶部导航高度与固定底栏（--bottom-nav-height）同口径，
+     桌面端两者同为 70px（见 PageLayout / BottomNav 的 768px 断点） */
+  --nav-height: 56px;
+}
+
+/* ===== 深色模式令牌 =====
+   .dark 由 useTheme 统一挂在 documentElement 上。这里只翻转「表面层 / 文本层 / 骨架」，
+   品牌色与状态色保持不变；新写的组件全部走令牌，即可自动获得深色适配，
+   历史页面里写死 #fff 的卡片不受影响（渐进迁移，不会突然变花）。 */
+html.dark {
+  --bg-page: #121212;
+  --bg-app: #0f0f0f;
+  --bg-card: #1c1c1e;
+  --bg-soft: #262629;
+  --bg-primary-soft: rgba(122, 142, 240, 0.16);
+
+  --surface: #1c1c1e;
+  --surface-sunken: #262629;
+  --surface-elevated: #242427;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --divider: #2c2c30;
+
+  --text-primary: #e6e6e6;
+  --text-secondary: #b0b0b5;
+  --text-muted: #8b8f99;
+  --text-hint: #5a5a60;
+
+  --skeleton-base: #2a2a2e;
+  --skeleton-shine: #34343a;
+
+  /* 语义状态浅底同步翻转：写死的 #fff7e6/#e8f8ec/#fff1f0 在深色底上会过亮，
+     统一改为低透明度色，组件无需再各自写 .dark 覆盖 */
+  --color-success-soft: rgba(52, 199, 89, 0.16);
+  --color-danger-soft: rgba(255, 77, 79, 0.16);
+  --color-warning-soft: rgba(250, 140, 22, 0.16);
+  --color-primary-soft-border: rgba(122, 142, 240, 0.3);
+
+  --shadow-card: 0 2px 12px rgba(0, 0, 0, 0.4);
+  --shadow-card-hover: 0 6px 16px rgba(0, 0, 0, 0.45);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35);
+  --shadow-float: 0 6px 20px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+
+/* 移动端（<768px）：图标与胶囊统一缩小 20%；
+   桌面端保持 --ui-scale: 1，800×1200 画布预览回到原尺寸口径 */
+@media (max-width: 767px) {
+  :root {
+    --ui-scale: 0.8;
+  }
 }

@@ -22,7 +22,7 @@ const orderRow = (orderId, status, gameName) => ({
   gameName,
   num: 1,
   totalPrice: 10,
-  targetNickName: '陪玩师',
+  targetNickName: '搭子',
   createTime: 1700000000
 })
 

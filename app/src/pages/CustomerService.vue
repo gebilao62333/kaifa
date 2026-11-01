@@ -1,23 +1,25 @@
 <template>
   <PageLayout>
     <template #nav>
-      <text class="back-btn" @click="goBack">←</text>
-      <text class="nav-title">在线客服</text>
-      <text class="placeholder"></text>
+      <NavBar title="在线客服" />
     </template>
 
     <view class="content">
-      <view class="greeting-card">
-        <view class="greeting-icon">👋</view>
+      <section class="greeting-card">
+        <view class="greeting-icon"><AppIcon name="hand" :size="32" style="color: #fff" /></view>
         <view class="greeting-text">您好，请问有什么可以帮您的？</view>
-      </view>
+      </section>
 
-      <view class="agent-section" v-if="agentList.length > 0">
-        <view class="section-title">客服人员</view>
-        <view class="agent-list">
-          <view class="agent-item" v-for="agent in agentList" :key="agent.id" @click="startChat(agent)">
+      <SectionPanel title="客服人员">
+        <StateBlock v-if="supportLoading" state="loading" loading-text="加载客服列表..." />
+        <view v-else-if="agentList.length === 0" class="agent-empty">
+          <AppIcon class="agent-empty-icon" name="headphones" :size="28" />
+          <text class="agent-empty-text">在线客服暂未配置，请拨打客服热线或留言反馈</text>
+        </view>
+        <view v-else class="agent-list">
+          <view class="agent-item" v-for="agent in agentList" :key="agent.id" role="button" @click="startChat(agent)">
             <view class="agent-avatar-wrapper">
-              <image mode="aspectFill" class="agent-avatar" :src="agent.avatar" :alt="agent.name" />
+              <SafeImage mode="aspectFill" class="agent-avatar" :src="agent.avatar" :fallback="agent.name || '客服'" lazy />
               <text class="agent-status" :class="{ online: agent.online }"></text>
             </view>
             <view class="agent-info">
@@ -30,45 +32,30 @@
             <text class="agent-status-text" :class="{ online: agent.online }">{{ agent.online ? '在线' : '离线' }}</text>
           </view>
         </view>
-      </view>
-      <view class="agent-section" v-else-if="!supportLoading">
-        <view class="section-title">客服人员</view>
-        <view class="agent-empty">
-          <text class="agent-empty-icon">🎧</text>
-          <text class="agent-empty-text">在线客服暂未配置，请拨打客服热线或留言反馈</text>
-        </view>
-      </view>
+      </SectionPanel>
 
-      <view class="contact-section">
-        <view class="section-title">其他渠道</view>
-        <view class="contact-list">
-          <view class="contact-item" @click="callPhone">
-            <view class="contact-icon-wrapper phone">
-              <text class="contact-icon">📞</text>
-            </view>
-            <view class="contact-info">
-              <view class="contact-name">客服热线</view>
-              <view class="contact-desc">{{ hotline }}</view>
-            </view>
-            <text class="contact-arrow">›</text>
-          </view>
-        </view>
-      </view>
+      <ListCard title="其他渠道">
+        <ListRow label="客服热线" :value="hotline" icon="phone" arrow clickable @click="callPhone" />
+      </ListCard>
 
-      <view class="faq-section">
-        <view class="section-title">常见问题</view>
+      <SectionPanel title="常见问题">
         <view class="faq-list">
-          <view class="faq-item" v-for="(item, index) in faqList" :key="index" @click="toggleFaq(index)">
+          <view class="faq-item" v-for="(item, index) in faqList" :key="index" role="button" @click="toggleFaq(index)">
             <view class="faq-header">
               <text class="faq-question">{{ item.question }}</text>
-              <text class="faq-arrow" :class="{ expanded: item.expanded }">›</text>
+              <AppIcon
+                name="chevron-right"
+                :size="18"
+                class="faq-arrow"
+                :class="{ expanded: item.expanded }"
+              />
             </view>
             <view class="faq-body" v-show="item.expanded">
               <view class="faq-answer">{{ item.answer }}</view>
             </view>
           </view>
         </view>
-      </view>
+      </SectionPanel>
     </view>
   </PageLayout>
 </template>
@@ -77,9 +64,16 @@
 import { ref, onMounted } from 'vue'
 import { useRouter } from '@/common/route'
 import PageLayout from '../components/PageLayout.vue'
+import NavBar from '../components/ui/NavBar.vue'
+import SectionPanel from '../components/ui/SectionPanel.vue'
+import ListCard from '../components/ui/ListCard.vue'
+import ListRow from '../components/ui/ListRow.vue'
+import StateBlock from '../components/ui/StateBlock.vue'
 import { toast } from '../composables/useToast'
 import { DEFAULT_AVATAR } from '../common/constants'
 import homeService from '../services/homeService'
+import AppIcon from '@/components/AppIcon.vue'
+import SafeImage from '../components/SafeImage.vue'
 
 const router = useRouter()
 
@@ -137,8 +131,8 @@ const faqList = ref([
     expanded: false
   },
   {
-    question: '如何联系陪玩？',
-    answer: '下单成功后，在"我的订单"中找到对应订单，点击"联系陪玩"即可与陪玩进行在线沟通。',
+    question: '如何联系搭子？',
+    answer: '下单成功后，在"我的订单"中找到对应订单，点击"联系搭子"即可与搭子进行在线沟通。',
     expanded: false
   },
   {
@@ -147,10 +141,6 @@ const faqList = ref([
     expanded: false
   }
 ])
-
-const goBack = () => {
-  router.back()
-}
 
 const toggleFaq = (index) => {
   faqList.value[index].expanded = !faqList.value[index].expanded
@@ -171,43 +161,26 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.back-btn,
-.placeholder {
-  width: 40px;
-  font-size: 20px;
-  color: white;
-  cursor: pointer;
-}
-
-.nav-title {
-  flex: 1;
-  text-align: center;
-  font-size: 18px;
-  font-weight: bold;
-  color: white;
-}
-
 .content {
-  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--page-gutter) 0;
 }
 
 .greeting-card {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-sm);
   background: var(--gradient-primary);
-  border-radius: 16px;
-  padding: 16px 20px;
-  margin-bottom: 16px;
-}
-
-.greeting-icon {
-  font-size: 32px;
+  border-radius: var(--card-radius, 12px);
+  padding: var(--space-md);
+  box-shadow: var(--shadow-primary-btn);
 }
 
 .greeting-text {
-  font-size: 15px;
-  color: white;
+  font-size: var(--font-lg);
+  color: #fff;
   line-height: 1.5;
 }
 
@@ -215,32 +188,33 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
-  padding: 24px 20px;
-  background: #fff;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+  gap: var(--space-xs);
+  padding: var(--space-lg) 0;
 }
-.agent-empty-icon { font-size: 28px; }
-.agent-empty-text { font-size: 13px; color: #999; text-align: center; }
 
-.agent-section {
-  margin-bottom: 16px;
+.agent-empty-icon {
+  color: var(--text-hint);
+}
+
+.agent-empty-text {
+  font-size: var(--font-sm);
+  color: var(--text-muted);
+  text-align: center;
 }
 
 .agent-list {
-  background: white;
-  border-radius: 0px;
-  overflow: hidden;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+  display: flex;
+  flex-direction: column;
 }
 
 .agent-item {
   display: flex;
   align-items: center;
-  padding: 14px 20px;
-  border-bottom: 1px solid #f5f5f5;
+  gap: var(--space-sm);
+  padding: var(--space-sm) 0;
+  border-bottom: 1px solid var(--divider);
   cursor: pointer;
-  transition: background-color 0.2s;
+  transition: background-color var(--duration-fast) var(--ease-standard);
 }
 
 .agent-item:last-child {
@@ -248,15 +222,14 @@ onMounted(() => {
 }
 
 .agent-item:active {
-  background-color: #f9f9f9;
+  background-color: var(--surface-sunken, #f7f8fa);
 }
 
 .agent-avatar-wrapper {
   position: relative;
   width: 48px;
   height: 48px;
-  margin-right: 14px;
-  flex-shrink: 0;
+  flex: none;
 }
 
 .agent-avatar {
@@ -273,12 +246,12 @@ onMounted(() => {
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: #ccc;
-  border: 2.5px solid white;
+  background: var(--text-hint);
+  border: 2.5px solid var(--surface, #fff);
 }
 
 .agent-status.online {
-  background: #34c759;
+  background: var(--color-online);
   box-shadow: 0 0 6px rgba(52, 199, 89, 0.5);
 }
 
@@ -290,141 +263,64 @@ onMounted(() => {
 .agent-name-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 4px;
+  gap: var(--space-xs);
+  margin-bottom: var(--space-2xs);
 }
 
 .agent-name {
-  font-size: 15px;
+  font-size: var(--font-lg);
   font-weight: 600;
-  color: #333;
+  color: var(--text-primary);
 }
 
 .agent-role {
-  font-size: 11px;
-  padding: 2px 8px;
-  border-radius: 10px;
-  background: #f0f0f0;
-  color: #999;
+  flex: none;
+  font-size: var(--font-xs);
+  padding: 2px var(--space-xs);
+  border-radius: var(--radius-pill);
+  background: var(--surface-sunken, #f2f3f7);
+  color: var(--text-muted);
 }
 
 .agent-role.senior {
-  background: linear-gradient(135deg, #667eea20, #764ba220);
+  background: var(--bg-primary-soft);
   color: var(--color-primary);
 }
 
 .agent-desc {
-  font-size: 13px;
-  color: #999;
-  white-space: nowrap;
+  font-size: var(--font-sm);
+  color: var(--text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .agent-status-text {
-  font-size: 12px;
+  flex: none;
+  font-size: var(--font-xs);
   font-weight: 500;
-  color: #999;
-  flex-shrink: 0;
-  margin-left: 12px;
+  color: var(--text-muted);
 }
 
 .agent-status-text.online {
-  color: #34c759;
-}
-
-.section-title {
-  font-size: 15px;
-  font-weight: 600;
-  color: #333;
-  margin-bottom: 12px;
-}
-
-.contact-section {
-  margin-bottom: 16px;
-}
-
-.contact-list {
-  background: white;
-  border-radius: 0px;
-  overflow: hidden;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
-}
-
-.contact-item {
-  display: flex;
-  align-items: center;
-  padding: 16px 20px;
-  border-bottom: 1px solid #f5f5f5;
-  cursor: pointer;
-  transition: background-color 0.2s;
-}
-
-.contact-item:last-child {
-  border-bottom: none;
-}
-
-.contact-item:active {
-  background-color: #f9f9f9;
-}
-
-.contact-icon-wrapper {
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-right: 14px;
-}
-
-.contact-icon-wrapper.online {
-  background: linear-gradient(135deg, #667eea20, #764ba220);
-}
-
-.contact-icon-wrapper.phone {
-  background: linear-gradient(135deg, #34c75920, #28a74520);
-}
-
-.contact-icon {
-  font-size: 22px;
-}
-
-.contact-info {
-  flex: 1;
-}
-
-.contact-name {
-  font-size: 15px;
-  font-weight: 500;
-  color: #333;
-  margin-bottom: 2px;
-}
-
-.contact-desc {
-  font-size: 13px;
-  color: #999;
-}
-
-.contact-arrow {
-  font-size: 20px;
-  color: #ccc;
-}
-
-.faq-section {
-  margin-bottom: 16px;
+  color: var(--color-online);
 }
 
 .faq-list {
-  background: white;
-  border-radius: 0px;
-  overflow: hidden;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+  display: flex;
+  flex-direction: column;
 }
 
 .faq-item {
-  border-bottom: 1px solid #f5f5f5;
+  /* 常见问题整行热区 44px */
+  min-height: 44px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: var(--space-xs) 0;
+  border-bottom: 1px solid var(--divider);
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 .faq-item:last-child {
@@ -435,20 +331,20 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 16px 20px;
+  gap: var(--space-xs);
 }
 
 .faq-question {
-  font-size: 14px;
-  color: #333;
+  font-size: var(--font-base);
+  color: var(--text-primary);
   flex: 1;
+  min-width: 0;
 }
 
 .faq-arrow {
-  font-size: 20px;
-  color: #ccc;
-  transition: transform 0.3s;
-  margin-left: 12px;
+  flex: none;
+  color: var(--text-hint);
+  transition: transform var(--duration-base) var(--ease-standard);
 }
 
 .faq-arrow.expanded {
@@ -456,15 +352,22 @@ onMounted(() => {
 }
 
 .faq-body {
-  padding: 0 20px 16px;
+  padding-top: var(--space-xs);
 }
 
 .faq-answer {
-  font-size: 13px;
-  color: #666;
+  font-size: var(--font-sm);
+  color: var(--text-secondary);
   line-height: 1.8;
-  background: #f9f9f9;
-  padding: 12px 16px;
-  border-radius: 8px;
+  background: var(--surface-sunken, #f7f8fa);
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius-md);
+}
+
+/* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+@media (min-width: 768px) {
+  .content {
+    padding: var(--space-sm) 0 0;
+  }
 }
 </style>

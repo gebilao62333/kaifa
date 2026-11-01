@@ -1,120 +1,115 @@
 <template>
   <PageLayout>
     <template #nav>
-      <text class="back-btn" @click="goBack">←</text>
-      <text class="nav-title">我的举报</text>
-      <text class="placeholder"></text>
+      <NavBar title="我的举报" />
     </template>
 
-    <view class="filter-tabs">
-      <text
-        v-for="tab in statusTabs"
-        :key="String(tab.value)"
-        :class="['filter-tab', { active: status === tab.value }]"
-        @click="changeStatus(tab.value)"
-      >
-        {{ tab.label }}
-      </text>
+    <view class="content">
+      <ChipTabs :items="statusTabs" :model-value="status" @change="changeStatus" />
+
+      <StateBlock v-if="loading && list.length === 0" state="loading" loading-text="加载举报记录…" />
+
+      <template v-else>
+        <view v-if="list.length > 0" class="report-list">
+          <view
+            v-for="item in list"
+            :key="item.reportId"
+            class="report-card"
+            role="button"
+            @click="openDetail(item.reportId)"
+          >
+            <view class="card-top">
+              <text class="target-type">{{ targetTypeText(item.targetType) }}</text>
+              <text class="status-tag" :class="`status-${item.status}`">{{ statusText(item.status) }}</text>
+            </view>
+            <view class="card-reason">{{ item.reason }}</view>
+            <view class="card-meta">
+              <text class="meta-user">被举报人：{{ item.targetUserName || '—' }}</text>
+              <text class="meta-time">{{ formatTime(item.createTime) }}</text>
+            </view>
+            <view class="card-result" v-if="item.handleResult">处理结果：{{ item.handleResult }}</view>
+          </view>
+
+          <LoadMoreRow :state="loadState" @load-more="loadList(true)" />
+        </view>
+
+        <StateBlock v-else state="empty" empty-icon="alert" empty-text="暂无举报记录" fill />
+      </template>
     </view>
 
-    <view class="list">
-      <view
-        v-for="item in list"
-        :key="item.reportId"
-        class="report-card"
-        @click="openDetail(item.reportId)"
-      >
-        <view class="card-top">
-          <text class="target-type">{{ targetTypeText(item.targetType) }}</text>
-          <text class="status-tag" :class="'status-' + item.status">
-            {{ statusText(item.status) }}
-          </text>
-        </view>
-        <view class="card-reason">{{ item.reason }}</view>
-        <view class="card-meta">
-          <text>被举报人：{{ item.targetUserName || '—' }}</text>
-          <text>{{ formatTime(item.createTime) }}</text>
-        </view>
-        <view class="card-result" v-if="item.handleResult">
-          处理结果：{{ item.handleResult }}
-        </view>
-      </view>
-
-      <EmptyState v-if="!loading && list.length === 0" text="暂无举报记录" />
-
-      <view class="list-footer" v-if="list.length">
-        <text v-if="loading" class="footer-text">加载中...</text>
-        <text v-else-if="hasMore" class="footer-text loading" @click="loadList(true)">加载更多</text>
-        <text v-else class="footer-text">没有更多了</text>
-      </view>
-    </view>
-
-    <view v-if="detailVisible" class="detail-mask" @click.self="detailVisible = false">
-      <view class="detail-modal">
-        <view class="detail-header">
-          <text class="detail-title">举报详情</text>
-          <text class="detail-close" @click="detailVisible = false">✕</text>
-        </view>
+    <CenterModal
+      :model-value="detailVisible"
+      title="举报详情"
+      :teleport="false"
+      overlay-class="detail-mask"
+      box-class="detail-modal"
+      max-width="420px"
+      @update:model-value="detailVisible = $event"
+    >
         <view class="detail-body" v-if="detail">
           <view class="detail-row">
             <text class="detail-label">举报类型</text>
-            <text>{{ targetTypeText(detail.targetType) }}</text>
+            <text class="detail-value">{{ targetTypeText(detail.targetType) }}</text>
           </view>
           <view class="detail-row">
             <text class="detail-label">举报原因</text>
-            <text>{{ detail.reason }}</text>
+            <text class="detail-value">{{ detail.reason }}</text>
           </view>
           <view class="detail-row">
             <text class="detail-label">被举报人</text>
-            <text>{{ detail.targetUser?.nickname || '—' }}</text>
+            <text class="detail-value">{{ detail.targetUser?.nickname || '—' }}</text>
           </view>
           <view class="detail-row">
             <text class="detail-label">处理状态</text>
-            <text>{{ statusText(detail.status) }}</text>
+            <text class="detail-value">{{ statusText(detail.status) }}</text>
           </view>
           <view class="detail-row" v-if="detail.handleResult">
             <text class="detail-label">处理结果</text>
-            <text>{{ detail.handleResult }}</text>
+            <text class="detail-value">{{ detail.handleResult }}</text>
           </view>
           <view class="detail-row">
             <text class="detail-label">提交时间</text>
-            <text>{{ formatTime(detail.createTime) }}</text>
+            <text class="detail-value">{{ formatTime(detail.createTime) }}</text>
           </view>
           <view class="detail-images" v-if="detail.images && detail.images.length">
-            <image mode="aspectFill"
+            <SafeImage
+              mode="aspectFill"
               v-for="(img, index) in detail.images"
               :key="index"
               class="detail-image"
               :src="img"
-              alt="证据"
+              fallback="证据"
+              lazy
             />
           </view>
         </view>
         <view class="detail-body" v-else>
-          <text class="detail-loading">加载中...</text>
+          <text class="detail-loading">加载中…</text>
         </view>
-      </view>
-    </view>
+    </CenterModal>
   </PageLayout>
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
-import { useRouter } from '@/common/route'
 import PageLayout from '../components/PageLayout.vue'
-import EmptyState from '../components/EmptyState.vue'
+import NavBar from '../components/ui/NavBar.vue'
+import ChipTabs from '../components/ui/ChipTabs.vue'
+import LoadMoreRow from '../components/ui/LoadMoreRow.vue'
+import CenterModal from '../components/ui/CenterModal.vue'
+import StateBlock from '../components/ui/StateBlock.vue'
+import AppIcon from '@/components/AppIcon.vue'
+import SafeImage from '../components/SafeImage.vue'
 import reportService from '../services/reportService'
 import { toast } from '../composables/useToast'
-
-const router = useRouter()
 
 const PAGE_SIZE = 20
 
 const statusTabs = [
-  { label: '全部', value: '' },
-  { label: '待处理', value: 0 },
-  { label: '已处理', value: 2 }
+  { value: '', label: '全部' },
+  { value: 0, label: '待处理' },
+  { value: 2, label: '已处理' }
 ]
 
 const status = ref('')
@@ -128,6 +123,11 @@ const detailVisible = ref(false)
 const detail = ref(null)
 
 const hasMore = ref(false)
+
+const loadState = computed(() => {
+  if (loading.value || refreshing.value) return 'loading'
+  return hasMore.value ? 'more' : 'done'
+})
 
 const targetTypeText = (type) => ({ 1: '用户', 2: '动态', 3: '评论', 4: '聊天消息' }[type] || '其他')
 const statusText = (s) => ({ 0: '待处理', 2: '已处理' }[s] || '处理中')
@@ -162,8 +162,7 @@ const loadList = async (append = false, silent = false) => {
 }
 
 const changeStatus = (value) => {
-  if (status.value === value) return
-  status.value = value
+  status.value = value ?? ''
   page.value = 1
   list.value = []
   loadList()
@@ -180,8 +179,6 @@ const openDetail = async (reportId) => {
     detailVisible.value = false
   }
 }
-
-const goBack = () => router.back()
 
 // 返回本页时从第一页静默刷新，不闪 loading、不重复首载
 const refreshOnShow = () => {
@@ -204,198 +201,161 @@ onShow(() => {
 </script>
 
 <style scoped>
-.back-btn, .placeholder {
-  width: 40px;
-  font-size: 20px;
-  color: var(--color-primary);
+/* 我的举报页返回按钮单独设为 30×30，不影响其他页面 */
+:deep(.back-btn) {
+  width: 30px !important;
+  height: 30px !important;
+  min-width: 30px !important;
+  min-height: 30px !important;
 }
 
-.nav-title {
-  flex: 1;
-  text-align: center;
-  font-size: 17px;
-  font-weight: 600;
-}
-
-.filter-tabs {
+.content {
   display: flex;
-  gap: 10px;
-  padding: 12px 16px;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--page-gutter) 0;
 }
 
-.filter-tab {
-  padding: 6px 16px;
-  border-radius: 16px;
-  background: #f5f5f5;
-  font-size: 13px;
-  color: #666;
-  cursor: pointer;
-}
-
-.filter-tab.active {
-  background: rgba(102, 126, 234, 0.1);
-  color: var(--color-primary);
-  font-weight: 600;
-}
-
-.list {
-  padding: 0 16px 24px;
+.report-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
 }
 
 .report-card {
-  background: #fff;
-  border-radius: 12px;
-  padding: 14px;
-  margin-bottom: 12px;
-  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.05);
+  height: 86px;
+  background: var(--card-bg, #fff);
+  border-radius: var(--radius-md);
+  padding: var(--space-md) 8px;
+  border: 1px solid var(--border);
   cursor: pointer;
+}
+
+@media (hover: hover) {
+  .report-card:hover {
+    border-color: var(--border-strong);
+  }
 }
 
 .card-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 8px;
+  gap: var(--space-xs);
+  margin-bottom: var(--space-xs);
 }
 
 .target-type {
-  font-size: 12px;
+  flex: none;
+  font-size: var(--font-xs);
   color: #fff;
   background: var(--color-primary);
-  border-radius: 4px;
-  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  padding: 2px var(--space-xs);
 }
 
 .status-tag {
-  font-size: 12px;
-  padding: 2px 8px;
-  border-radius: 4px;
+  flex: none;
+  font-size: var(--font-xs);
+  padding: 2px var(--space-xs);
+  border-radius: var(--radius-sm);
 }
 
 .status-0 {
-  color: #faad14;
-  background: rgba(250, 173, 20, 0.12);
+  color: var(--color-warning);
+  background: var(--color-warning-soft);
 }
 
 .status-2 {
-  color: #52c41a;
-  background: rgba(82, 196, 26, 0.12);
+  color: var(--color-success);
+  background: var(--color-success-soft);
 }
 
 .card-reason {
-  font-size: 14px;
-  color: #333;
+  font-size: var(--font-base);
+  color: var(--text-primary);
   line-height: 1.5;
-  margin-bottom: 8px;
+  margin-bottom: var(--space-xs);
   word-break: break-all;
 }
 
 .card-meta {
   display: flex;
   justify-content: space-between;
-  font-size: 12px;
-  color: #999;
+  gap: var(--space-xs);
+  font-size: var(--font-xs);
+  color: var(--text-muted);
+}
+
+.meta-user {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .card-result {
-  margin-top: 8px;
-  font-size: 12px;
-  color: #52c41a;
-  background: rgba(82, 196, 26, 0.08);
-  border-radius: 6px;
-  padding: 6px 10px;
+  margin-top: var(--space-xs);
+  font-size: var(--font-xs);
+  color: var(--color-success);
+  background: var(--color-success-soft);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2xs) var(--space-xs);
 }
 
-.list-footer {
-  text-align: center;
-  padding: 12px 0;
-}
-
-.footer-text {
-  font-size: 13px;
-  color: #999;
-}
-
-.footer-text.loading {
-  color: var(--color-primary);
-  cursor: pointer;
-}
-
-.detail-mask {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 100;
-  padding: 20px;
-}
-
-.detail-modal {
-  width: 100%;
-  max-width: 400px;
-  background: #fff;
-  border-radius: 16px;
-  overflow: hidden;
-}
-
-.detail-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 16px;
-  border-bottom: 1px solid #f5f5f5;
-}
-
-.detail-title {
-  font-size: 16px;
-  font-weight: 600;
-}
-
-.detail-close {
-  color: #999;
-  cursor: pointer;
-}
-
+/* 弹层容器/标题/滚动区由 CenterModal 提供，这里只留详情行样式 */
 .detail-body {
-  padding: 16px;
-  max-height: 60vh;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
 }
 
 .detail-row {
   display: flex;
-  font-size: 14px;
-  margin-bottom: 12px;
+  gap: var(--space-sm);
+  font-size: var(--font-base);
+  margin-bottom: var(--space-sm);
   line-height: 1.5;
 }
 
 .detail-label {
   width: 72px;
-  flex-shrink: 0;
-  color: #999;
+  flex: none;
+  color: var(--text-muted);
+}
+
+.detail-value {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-primary);
+  word-break: break-word;
 }
 
 .detail-images {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 4px;
+  gap: var(--space-xs);
 }
 
 .detail-image {
   width: 80px;
   height: 80px;
   object-fit: cover;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
 }
 
 .detail-loading {
   display: block;
   text-align: center;
-  color: #999;
-  font-size: 14px;
-  padding: 20px 0;
+  color: var(--text-muted);
+  font-size: var(--font-base);
+  padding: var(--space-lg) 0;
+}
+
+/* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+@media (min-width: 768px) {
+  .content {
+    padding: var(--space-sm) 0 0;
+  }
 }
 </style>

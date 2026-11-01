@@ -3,23 +3,22 @@ const { User, UserPref } = require('../models');
 const sequelize = require('../config/mysql');
 const { affectedCount } = require('../utils/sql');
 const { getTimestamp } = require('../utils/helper');
-const { findBenefit } = require('../utils/level');
 const { SKINS, SKIN_TYPES, findSkin, findSkinByKey, isFreeSkin } = require('../utils/skinCatalog');
-const levelService = require('./levelService');
+const { isVipActive } = require('../utils/vipStatus');
 const logger = require('../utils/logger');
 
 // 装扮商城服务端化（审计 H-6）
 //
 // 改造前的信任边界是错的：客户端提交 body.spend 当扣款额、body.data.skinShop.owned 当所有权，
-// 服务端只判断余额够不够。于是「spend=0 + owned 全 true」就能白拿任意装扮，
-// 而 skin_shop 的 Lv.45 门槛又只在 spend>0 时才入列检查（controllers/user.js 的 benefitsRequested），
-// 白拿的同时连等级门槛一起绕过。
+// 服务端只判断余额够不够。于是「spend=0 + owned 全 true」就能白拿任意装扮。
 //
 // 现在的口径：
 //   1. 价格与 VIP 门槛只由 utils/skinCatalog.js 决定，客户端只提交 skinId；
 //   2. 所有权只由本服务写入 xn_user_pref.data.skinShop，读写都按目录过滤；
 //   3. 门槛校验、条件扣款、所有权落库在同一事务内完成；
 //   4. 历史脏数据（客户端伪造的 owned）按目录过滤后保留，但不再新增伪造入口（详见后端开发文档 H-6 遗留）。
+//
+// 用户体系二元化后：VIP 专属装扮（目录中 vipOnly=true）只对有效 VIP 开放，其余装扮全员可购。
 
 const STATE_KEY = 'skinShop';
 
@@ -39,15 +38,7 @@ const businessError = (code, message, extra = {}) => {
 
 const isBusinessError = (error) => !!error && BUSINESS_ERROR_CODES.indexOf(error.code) >= 0;
 
-// 与 levelService.getInfo 保持同一口径：vip_expire_time 为 0 视为不限期。
-const effectiveVipLevel = (user) => {
-  if (!user || !user.vip) return 0;
-  const expire = Number(user.vip_expire_time) || 0;
-  if (expire > 0 && expire <= getTimestamp()) return 0;
-  return Number(user.vip_lv) || 0;
-};
-
-const USER_ATTRIBUTES = ['id', 'lv', 'money', 'vip', 'vip_lv', 'vip_expire_time'];
+const USER_ATTRIBUTES = ['id', 'money', 'vip', 'vip_expire_time'];
 
 const parsePrefData = (row) => {
   if (!row || !row.data) return {};
@@ -116,8 +107,7 @@ const buildItem = (skin, state) => ({
   type: skin.type,
   name: skin.name,
   price: Number(skin.price) || 0,
-  vipLevel: Number(skin.vipLevel) || 0,
-  vipOnly: Number(skin.vipLevel) > 0,
+  vipOnly: skin.vipOnly === true,
   assets: skin.assets,
   owned: isOwned(skin, state),
   using: !!state.using[skin.key]
@@ -133,14 +123,8 @@ const listForUser = async (userId) => {
   const user = await User.findByPk(userId, { attributes: USER_ATTRIBUTES });
   if (!user) throw new Error('用户不存在');
   const state = await readState(userId);
-  const needLevel = Number(findBenefit('skin_shop').level) || 0;
-  const lv = Number(user.lv) || 1;
   return {
     balance: Number(user.money) || 0,
-    lv,
-    vipLevel: effectiveVipLevel(user),
-    needLevel,
-    unlocked: lv >= needLevel,
     types: SKIN_TYPES,
     items: SKINS.map((skin) => buildItem(skin, state))
   };
@@ -149,9 +133,6 @@ const listForUser = async (userId) => {
 // 购买（0 金币的免费装扮也走这里，等价于「领取」）：金额一律取自服务端目录。
 const purchase = async (userId, skinId) => {
   const skin = resolveSkin(skinId);
-
-  // 任何购买都要过 Lv.45 门槛——改造前 spend=0 会让这条判定整个被跳过。
-  await levelService.requireLevel(userId, 'skin_shop');
 
   const transaction = await sequelize.transaction();
   try {
@@ -169,12 +150,9 @@ const purchase = async (userId, skinId) => {
       return { skin, charged: 0, alreadyOwned: true, balance };
     }
 
-    const vipLevel = effectiveVipLevel(user);
-    if (skin.vipOnly && vipLevel < skin.vipLevel) {
-      throw businessError('SKIN_VIP_REQUIRED', `需要 VIP${skin.vipLevel} 及以上才可购买`, {
-        needVipLevel: skin.vipLevel,
-        currentVipLevel: vipLevel
-      });
+    // VIP 专属装扮：非有效 VIP 直接拦截
+    if (skin.vipOnly && !isVipActive(user)) {
+      throw businessError('SKIN_VIP_REQUIRED', '需要开通 VIP 才可购买');
     }
 
     const price = Number(skin.price) || 0;
@@ -207,7 +185,7 @@ const purchase = async (userId, skinId) => {
   }
 };
 
-// 切换已拥有的装扮：不扣款，因此不要求 Lv.45（沿用「切换已有装扮不该被门槛挡住」的口径）。
+// 切换已拥有的装扮：不扣款。
 const use = async (userId, skinId) => {
   const skin = resolveSkin(skinId);
   const transaction = await sequelize.transaction();
@@ -237,7 +215,6 @@ module.exports = {
   purchase,
   use,
   sanitizeState,
-  effectiveVipLevel,
   isBusinessError,
   BUSINESS_ERROR_CODES
 };

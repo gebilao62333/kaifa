@@ -1,95 +1,68 @@
 <template>
   <view class="skin-shop-page">
     <view class="header">
-      <text class="back-btn" @click="goBack">←</text>
+      <view class="back-btn" aria-label="返回" @click="goBack">
+        <AppIcon name="chevron-left" :size="18" />
+      </view>
       <text class="title">装扮商城</text>
       <text class="balance-display">
-        <text class="balance-icon">💰</text>
+        <AppIcon class="balance-icon" name="coins" :size="16" />
         <text class="balance-value">{{ userBalance }}</text>
       </text>
     </view>
 
-    <view class="tabs">
-      <view class="tab-item" :class="{ active: activeTab === 'frame' }" @click="activeTab = 'frame'">头像框</view>
-      <view class="tab-item" :class="{ active: activeTab === 'badge' }" @click="activeTab = 'badge'">身份标识</view>
-      <view class="tab-item" :class="{ active: activeTab === 'bubble' }" @click="activeTab = 'bubble'">聊天气泡</view>
-      <view class="tab-item" :class="{ active: activeTab === 'theme' }" @click="activeTab = 'theme'">主题皮肤</view>
+    <view class="tabs" role="tablist">
+      <view
+        v-for="tab in typeTabs"
+        :key="tab.value"
+        class="tab-item"
+        :class="{ active: activeTab === tab.value }"
+        role="tab"
+        @click="activeTab = tab.value"
+      >{{ tab.label }}</view>
     </view>
 
     <view class="content">
-      <view class="skin-grid" v-if="activeTab === 'frame'">
-        <view class="skin-card" v-for="item in frameList" :key="item.id" :class="{ owned: item.owned, using: item.using }" @click="actionItem(item)">
-          <view class="skin-preview" :style="item.style">
-            <image mode="aspectFill" class="skin-avatar" :src="demoAvatar" alt="" />
-          </view>
-          <view class="skin-name">{{ item.name }}</view>
-          <view class="skin-tag" v-if="item.using">使用中</view>
-          <view class="skin-tag owned-tag" v-else-if="item.owned">已拥有</view>
-          <view class="skin-price" v-else-if="!item.vipOnly">
-            <text class="price-icon">💰</text>
-            <text>{{ item.price }}</text>
-          </view>
-          <view class="skin-price vip-price" v-else>
-            <text>VIP{{ item.vipLevel }}+</text>
-          </view>
-        </view>
-      </view>
-
-      <view class="skin-grid" v-if="activeTab === 'badge'">
-        <view class="skin-card" v-for="item in badgeList" :key="item.id" :class="{ owned: item.owned, using: item.using }" @click="actionItem(item)">
-          <view class="badge-preview" :style="item.style">
-            <text class="badge-preview-icon">{{ item.icon }}</text>
-            <text class="badge-preview-label">{{ item.label }}</text>
-          </view>
-          <view class="skin-name">{{ item.name }}</view>
-          <view class="skin-tag" v-if="item.using">使用中</view>
-          <view class="skin-tag owned-tag" v-else-if="item.owned">已拥有</view>
-          <view class="skin-price" v-else-if="!item.vipOnly">
-            <text class="price-icon">💰</text>
-            <text>{{ item.price }}</text>
-          </view>
-          <view class="skin-price vip-price" v-else>
-            <text>VIP{{ item.vipLevel }}+</text>
-          </view>
-        </view>
-      </view>
-
-      <view class="skin-grid" v-if="activeTab === 'bubble'">
-        <view class="skin-card" v-for="item in bubbleList" :key="item.id" :class="{ owned: item.owned, using: item.using }" @click="actionItem(item)">
-          <view class="bubble-preview" :style="item.style">
-            <text class="bubble-text">{{ item.preview }}</text>
-          </view>
-          <view class="skin-name">{{ item.name }}</view>
-          <view class="skin-tag" v-if="item.using">使用中</view>
-          <view class="skin-tag owned-tag" v-else-if="item.owned">已拥有</view>
-          <view class="skin-price" v-else-if="!item.vipOnly">
-            <text class="price-icon">💰</text>
-            <text>{{ item.price }}</text>
-          </view>
-          <view class="skin-price vip-price" v-else>
-            <text>VIP{{ item.vipLevel }}+</text>
-          </view>
-        </view>
-      </view>
-
-      <view class="skin-grid" v-if="activeTab === 'theme'">
-        <view class="skin-card" v-for="item in themeList" :key="item.id" :class="{ owned: item.owned, using: item.using }" @click="actionItem(item)">
-          <view class="theme-preview" :style="{ background: item.bg }">
+      <!-- 三类预览形态不同，但卡片骨架一致：只按 Tab 切换预览区，不再复制三份网格 -->
+      <view class="skin-grid">
+        <view
+          class="skin-card"
+          v-for="item in currentList"
+          :key="item.id"
+          :class="{ owned: item.owned, using: item.using }"
+          role="button"
+          @click="actionItem(item)"
+        >
+          <view v-if="activeTab === 'theme'" class="theme-preview" :style="{ background: item.bg }">
             <view class="theme-preview-item" :style="{ background: item.primary }"></view>
             <view class="theme-preview-item sm" :style="{ background: item.secondary }"></view>
           </view>
+          <view v-else-if="activeTab === 'bubble'" class="bubble-preview" :style="item.style">
+            <text class="bubble-text">{{ item.preview }}</text>
+          </view>
+          <view v-else class="skin-preview" :style="item.style">
+            <image mode="aspectFill" class="skin-avatar" :src="demoAvatar" alt="" />
+          </view>
+
           <view class="skin-name">{{ item.name }}</view>
           <view class="skin-tag" v-if="item.using">使用中</view>
           <view class="skin-tag owned-tag" v-else-if="item.owned">已拥有</view>
           <view class="skin-price" v-else-if="!item.vipOnly">
-            <text class="price-icon">💰</text>
+            <AppIcon class="price-icon" name="coins" :size="14" />
             <text>{{ item.price }}</text>
           </view>
           <view class="skin-price vip-price" v-else>
-            <text>VIP{{ item.vipLevel }}+</text>
+            <text>VIP 专属</text>
           </view>
         </view>
       </view>
+
+      <StateBlock
+        v-if="currentList.length === 0"
+        state="empty"
+        empty-icon="sparkles"
+        empty-text="该类装扮暂未上架"
+      />
     </view>
 
     <view class="toast" v-if="toast.show">{{ toast.message }}</view>
@@ -97,12 +70,21 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { useRouter } from '@/common/route'
 import { DEFAULT_AVATAR } from '@/common/constants'
+import AppIcon from '@/components/AppIcon.vue'
+import StateBlock from '../components/ui/StateBlock.vue'
 import skinService from '../services/skinService'
 import { applyLegacySkinSelection } from '../utils/skinBridge'
+
+// Tab 与列表的映射：模板只关心「当前 Tab 的那一列」
+const typeTabs = [
+  { value: 'frame', label: '头像框' },
+  { value: 'bubble', label: '聊天气泡' },
+  { value: 'theme', label: '主题皮肤' }
+]
 
 const router = useRouter()
 
@@ -123,14 +105,15 @@ const showToast = (msg) => {
 // 此前这里硬编码四个目录、把 owned/using 快照连同客户端自报的 spend 发给 /api/user/pref，
 // 抓包改 spend=0 即可白拿任意装扮；现在组件只认 GET /api/user/skins 的返回，也不再写本地所有权缓存。
 const frameList = ref([])
-const badgeList = ref([])
 const bubbleList = ref([])
 const themeList = ref([])
 
-const LISTS = { frame: frameList, badge: badgeList, bubble: bubbleList, theme: themeList }
+const LISTS = { frame: frameList, bubble: bubbleList, theme: themeList }
+
+const currentList = computed(() => LISTS[activeTab.value]?.value || [])
 
 const renderGroups = (payload) => {
-  const groups = { frame: [], badge: [], bubble: [], theme: [] }
+  const groups = { frame: [], bubble: [], theme: [] }
   const items = Array.isArray(payload.items) ? payload.items : []
   items.forEach((item) => {
     const group = groups[item.type]
@@ -154,7 +137,6 @@ const loadSkins = async () => {
     const res = await skinService.list()
     const payload = (res && res.data) || {}
     renderGroups(payload)
-    if (payload.unlocked === false) showToast(`装扮商城需 Lv.${payload.needLevel} 解锁`)
   } catch (e) {
     showToast(e.message || '装扮列表加载失败')
   }
@@ -189,7 +171,7 @@ const markUsed = (skinId) => {
 }
 
 // 余额与 VIP 都不做本地预判：本地值可能已过期，判定权交给服务端，
-// 用户看到的是服务端给出的真实原因（等级不足 / 需要 VIP / 金币不足）。
+// 用户看到的是服务端给出的真实原因（需要开通 VIP / 金币不足）。
 const actionItem = async (item) => {
   if (busy.value || item.using) return
   const wasOwned = !!item.owned
@@ -200,7 +182,7 @@ const actionItem = async (item) => {
       : await skinService.purchase(item.id)
     const payload = (res && res.data) || {}
     markUsed(payload.skin && payload.skin.id ? payload.skin.id : item.id)
-    // C-3：切换成功后同步历史页面的 localStorage 展示态（frame/badge）
+    // C-3：切换成功后同步历史页面的 localStorage 展示态（frame）
     applyLegacySkinSelection(item)
     if (payload.balance != null) userBalance.value = Number(payload.balance) || 0
     if (payload.charged > 0) showToast(`购买成功，已切换至「${item.name}」`)
@@ -221,8 +203,9 @@ const goBack = () => {
 <style scoped>
 .skin-shop-page {
   min-height: 100dvh;
-  background-color: #f5f5f5;
-  padding-bottom: 80px;
+  background-color: var(--surface-sunken, #f2f3f7);
+  /* 与 BottomNav 共用高度变量（含实心底栏内边距与 iPhone 安全区） */
+  padding-bottom: calc(var(--bottom-nav-height) + var(--bottom-nav-safe) + 24px);
 }
 
 .header {
@@ -238,60 +221,66 @@ const goBack = () => {
 }
 
 .back-btn {
-  font-size: 20px;
-  color: white;
+  display: flex;
+  align-items: center;
+  color: #fff;
   cursor: pointer;
-  width: 40px;
 }
 
 .title {
-  font-size: 18px;
-  font-weight: bold;
-  color: white;
+  font-size: var(--font-xl);
+  font-weight: 700;
+  color: #fff;
 }
 
 .balance-display {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2xs);
   background: rgba(255, 255, 255, 0.2);
-  padding: 6px 14px;
-  border-radius: 16px;
+  padding: var(--space-2xs) var(--space-sm);
+  border-radius: var(--radius-pill);
 }
 
 .balance-icon {
-  font-size: 16px;
+  display: inline-flex;
+  color: var(--color-gold);
 }
 
 .balance-value {
-  font-size: 14px;
+  font-size: var(--font-base);
   font-weight: 600;
-  color: white;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
 }
 
+/* 三类装扮是固定三项，用等分下划线标签而非横滑胶囊 */
 .tabs {
   display: flex;
-  background: white;
-  padding: 0 12px;
-  border-bottom: 1px solid #f0f0f0;
-  overflow-x: auto;
-  gap: 0;
+  background: var(--surface, #fff);
+  border-bottom: 1px solid var(--divider);
 }
 
 .tab-item {
   flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   text-align: center;
-  padding: 14px 8px;
-  font-size: 14px;
-  color: #666;
+  /* 分类 Tab 热区 44px */
+  min-height: 44px;
+  padding: 0 var(--space-xs);
+  font-size: var(--font-base);
+  color: var(--text-secondary);
   position: relative;
   cursor: pointer;
   white-space: nowrap;
-  transition: all 0.2s;
+  touch-action: manipulation;
+  transition: color var(--duration-base) var(--ease-standard);
 }
 
 .tab-item.active {
-  color: #667eea;
+  color: var(--color-primary);
   font-weight: 600;
 }
 
@@ -308,133 +297,120 @@ const goBack = () => {
 }
 
 .content {
-  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--page-gutter) 0;
 }
 
 .skin-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-sm);
 }
 
 .skin-card {
-  background: white;
-  border-radius: 0px;
-  padding: 16px;
+  background: var(--card-bg, #fff);
+  border-radius: var(--radius-md);
+  padding: var(--space-md);
   text-align: center;
-  border: 2px solid transparent;
+  border: 2px solid var(--border);
   cursor: pointer;
   position: relative;
-  transition: all 0.2s;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+  transition: border-color var(--duration-base) var(--ease-standard),
+    background-color var(--duration-base) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-standard);
+}
+
+@media (hover: hover) {
+  .skin-card:hover {
+    border-color: var(--border-strong);
+  }
 }
 
 .skin-card:active {
   transform: scale(0.97);
 }
 
-.skin-card.owned {
-  border-color: transparent;
-}
-
 .skin-card.using {
-  border-color: #667eea;
-  background: rgba(102, 126, 234, 0.03);
+  border-color: var(--color-primary);
+  background: var(--bg-primary-soft);
 }
 
-.skin-preview {
+.skin-preview,
+.theme-preview {
   width: 80px;
-  height: 80px;
-  margin: 0 auto 10px;
+  margin: 0 auto var(--space-xs);
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.skin-preview {
+  height: 80px;
 }
 
 .skin-avatar {
   width: 74px;
   height: 74px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   object-fit: cover;
 }
 
 .skin-name {
-  font-size: 14px;
-  color: #333;
+  font-size: var(--font-base);
+  color: var(--text-primary);
   font-weight: 500;
-  margin-bottom: 6px;
+  margin-bottom: var(--space-2xs);
 }
 
 .skin-tag {
   display: inline-block;
-  font-size: 11px;
+  font-size: var(--font-xs);
   font-weight: 600;
-  padding: 3px 12px;
-  border-radius: 10px;
-  background: #667eea;
-  color: white;
+  padding: 3px var(--space-sm);
+  border-radius: var(--radius-pill);
+  background: var(--gradient-primary);
+  color: #fff;
 }
 
 .skin-tag.owned-tag {
-  background: #e5e5e5;
-  color: #999;
+  background: var(--surface-sunken, #e5e5e5);
+  color: var(--text-muted);
 }
 
 .skin-price {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: 13px;
+  gap: var(--space-2xs);
+  font-size: var(--font-sm);
   font-weight: 600;
-  color: #ff6b6b;
+  color: var(--color-price);
 }
 
 .price-icon {
-  font-size: 14px;
+  display: inline-flex;
 }
 
 .skin-price.vip-price {
-  color: #ff8c00;
-}
-
-.badge-preview {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  font-weight: 600;
-  margin-bottom: 10px;
-}
-
-.badge-preview-icon {
-  font-size: 16px;
-}
-
-.badge-preview-label {
-  font-size: 12px;
+  color: var(--color-gold);
 }
 
 .bubble-preview {
-  display: inline-block;
-  font-size: 13px;
-  margin-bottom: 10px;
+  display: inline-flex;
   max-width: 100%;
+  margin-bottom: var(--space-xs);
 }
 
 .bubble-text {
-  font-size: 13px;
+  font-size: var(--font-sm);
 }
 
 .theme-preview {
-  width: 80px;
   height: 56px;
-  border-radius: 10px;
-  margin: 0 auto 10px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 8px;
+  border-radius: var(--radius-md);
+  gap: var(--space-2xs);
+  padding: var(--space-xs);
 }
 
 .theme-preview-item {
@@ -473,18 +449,29 @@ const goBack = () => {
     transform: translateX(-50%) translateY(0);
   }
 }
-/* 旧版 App.vue 的 route-shell 会给所有非全屏页做 PC 居中；本页没有用 PageLayout，这里补上 */
-@media (min-width: 768px) {
-  .skin-shop-page {
-    max-width: var(--layout-max-width-pc, 650px);
-    margin: 0 auto;
-    position: relative;
+/* 移动端分段 Tab 统一 0.8 缩放口径：等分宽度不整体 zoom，
+   只按 --ui-scale 缩高度、内边距与字号（与我的订单/派单大厅视觉一致） */
+@media (max-width: 767px) {
+  .tab-item {
+    min-height: calc(44px * var(--ui-scale));
+    padding: 0 calc(var(--space-xs) * var(--ui-scale));
+    font-size: calc(var(--font-sm) * var(--ui-scale));
+  }
+
+  .skin-name {
+    font-size: var(--font-xs);
   }
 }
 
-@media (min-width: 1024px) {
+/* 旧版 App.vue 的 route-shell 会给所有非全屏页做 PC 居中；本页没有用 PageLayout，这里补上 */
+/* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+@media (min-width: 768px) {
   .skin-shop-page {
-    max-width: var(--layout-max-width-pc-lg, 720px);
+    position: relative;
+  }
+
+  .content {
+    padding: 12px 0;
   }
 }
 </style>

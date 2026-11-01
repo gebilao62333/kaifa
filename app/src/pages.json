@@ -68,7 +68,7 @@
       "path": "pages/CompanionList",
       "style": {
         "navigationStyle": "custom",
-        "navigationBarTitleText": "陪玩列表",
+        "navigationBarTitleText": "搭子列表",
         "backgroundColor": "#f5f5f7"
       }
     },
@@ -353,22 +353,6 @@
       }
     },
     {
-      "path": "pages/LevelAcceleration",
-      "style": {
-        "navigationStyle": "custom",
-        "navigationBarTitleText": "等级加速",
-        "backgroundColor": "#f5f5f7"
-      }
-    },
-    {
-      "path": "pages/IdentityBadge",
-      "style": {
-        "navigationStyle": "custom",
-        "navigationBarTitleText": "身份标识",
-        "backgroundColor": "#f5f5f7"
-      }
-    },
-    {
       "path": "pages/AvatarFrame",
       "style": {
         "navigationStyle": "custom",
@@ -417,18 +401,18 @@
       }
     },
     {
-      "path": "pages/TagManager",
-      "style": {
-        "navigationStyle": "custom",
-        "navigationBarTitleText": "标签管理",
-        "backgroundColor": "#f5f5f7"
-      }
-    },
-    {
       "path": "pages/RecordsCenter",
       "style": {
         "navigationStyle": "custom",
         "navigationBarTitleText": "我的记录",
+        "backgroundColor": "#f5f5f7"
+      }
+    },
+    {
+      "path": "pages/InviteReward",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "邀请有礼",
         "backgroundColor": "#f5f5f7"
       }
     },

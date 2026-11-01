@@ -22,6 +22,13 @@ export default defineConfig(({ mode }) => ({
     //  - 本地开发（默认）：http://localhost:3000 → 后端直连
     //  - Docker 开发：VITE_API_TARGET=http://nginx:80
     proxy: {
+      // 开发环境把上传目录也代理到后端：否则 /uploads/xxx 会命中 Vite 的 SPA fallback
+      // 返回 index.html（200 但非图片），后台预览头像/运营图会全部失效
+      '/uploads': {
+        target: process.env.VITE_API_TARGET || 'http://localhost:3000',
+        changeOrigin: true,
+        secure: false
+      },
       '/api': {
         target: process.env.VITE_API_TARGET || 'http://localhost:3000',
         changeOrigin: true,

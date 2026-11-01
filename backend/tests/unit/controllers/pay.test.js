@@ -32,6 +32,12 @@ jest.mock('../../../src/models', () => ({
 
 const { payService, wechatPayService } = require('../../../src/services');
 const { OrderChong } = require('../../../src/models');
+
+jest.mock('../../../src/services/settingsService', () => ({
+  getBooleanSetting: jest.fn(async () => true),
+  getCommissionRate: jest.fn()
+}));
+const settingsService = require('../../../src/services/settingsService');
 // 错误码取自真实常量模块（controller 同样从这里取），避免测试里写死字符串与实现分叉
 const { PAY_ERRORS } = require('../../../src/services/payService');
 
@@ -72,14 +78,24 @@ describe('Controller - Pay', () => {
     payService.createOrder.mockResolvedValue({ orderNo: 'O1' });
     const ok = mockRes();
     await payController.createOrder(mockReq({ body: { packageId: '2' } }), ok);
-    expect(payService.createOrder).toHaveBeenCalledWith(100001, 2, 1);
+    expect(payService.createOrder).toHaveBeenCalledWith(100001, 2, 1, undefined);
     expect(ok.status).toHaveBeenCalledWith(200);
 
     payService.createOrder.mockRejectedValue(new Error('bad'));
     const err = mockRes();
     await payController.createOrder(mockReq({ body: { packageId: 2, payType: 2 } }), err);
-    expect(payService.createOrder).toHaveBeenCalledWith(100001, 2, 2);
+    expect(payService.createOrder).toHaveBeenCalledWith(100001, 2, 2, undefined);
     expect(err.status).toHaveBeenCalledWith(422);
+  });
+
+  // packageId=0 为「不指定套餐」（自定义金额）：controller 不得把合法的 0 当缺失拦截，
+  // 且必须将自定义金额 amount（元）透传给服务层
+  it('createOrder accepts packageId=0 with custom amount', async () => {
+    payService.createOrder.mockResolvedValue({ orderNo: 'OC1', amount: 50 });
+    const ok = mockRes();
+    await payController.createOrder(mockReq({ body: { packageId: 0, amount: 50 } }), ok);
+    expect(payService.createOrder).toHaveBeenCalledWith(100001, 0, 1, 50);
+    expect(ok.status).toHaveBeenCalledWith(200);
   });
 
   it('createWxOrder rejects missing packageId and succeeds', async () => {
@@ -95,9 +111,27 @@ describe('Controller - Pay', () => {
     await payController.createWxOrder(mockReq({ body: { packageId: '3' } }), ok);
     expect(wechatPayService.createUnifiedOrder).toHaveBeenCalledWith(100001, 3, {
       tradeType: undefined,
-      openid: undefined
+      openid: undefined,
+      amount: undefined
     });
     expect(ok.status).toHaveBeenCalledWith(200);
+  });
+
+  // packageId=0（不指定套餐/自定义金额）：0 是合法值，amount 必须透传给统一下单
+  it('createWxOrder accepts packageId=0 with custom amount', async () => {
+    wechatPayService.createUnifiedOrder.mockResolvedValue({
+      orderId: 9, orderNo: 'OC9', amount: 25, tradeType: 'NATIVE', codeUrl: 'weixin://wxpay/bizpayurl?pr=custom'
+    });
+    const res = mockRes();
+    await payController.createWxOrder(mockReq({ body: { packageId: 0, amount: 25, tradeType: 'NATIVE' } }), res);
+    expect(wechatPayService.createUnifiedOrder).toHaveBeenCalledWith(100001, 0, {
+      tradeType: 'NATIVE',
+      openid: undefined,
+      amount: 25
+    });
+    expect(res.status).toHaveBeenCalledWith(200);
+    const payload = res.json.mock.calls[0][0];
+    expect(payload.data.codeUrl).toBe('weixin://wxpay/bizpayurl?pr=custom');
   });
 
   it('createWxOrder returns NATIVE codeUrl for scan pay', async () => {
@@ -117,6 +151,15 @@ describe('Controller - Pay', () => {
     const err = mockRes();
     await payController.createWxOrder(mockReq({ body: { packageId: 3 } }), err);
     expect(err.status).toHaveBeenCalledWith(422);
+  });
+
+  // 管理后台「功能开关」关闭微信支付后，后端必须拒绝，避免绕过用户端入口继续下单
+  it('createWxOrder 在微信支付开关关闭时拒绝下单', async () => {
+    settingsService.getBooleanSetting.mockResolvedValueOnce(false);
+    const res = mockRes();
+    await payController.createWxOrder(mockReq({ body: { packageId: 3 } }), res);
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(wechatPayService.createUnifiedOrder).not.toHaveBeenCalled();
   });
 
   it('wxNotify responds SUCCESS on successful notify', async () => {
@@ -164,6 +207,7 @@ describe('Controller - Pay', () => {
 
     // 回归：未配置微信支付应返回 503，而不是 500
     wechatPayService.isConfigured.mockReturnValueOnce(false);
+    payService.requireOwnedOrder.mockClear();
     const notCfg = mockRes();
     await payController.queryWxOrder(mockReq({ query: { orderNo: 'O1' } }), notCfg);
     expect(notCfg.status).toHaveBeenCalledWith(503);
@@ -184,6 +228,7 @@ describe('Controller - Pay', () => {
     expect(ok.status).toHaveBeenCalledWith(200);
 
     wechatPayService.isConfigured.mockReturnValueOnce(false);
+    payService.requireOwnedOrder.mockClear();
     const notCfg = mockRes();
     await payController.closeWxOrder(mockReq({ body: { orderNo: 'O1' } }), notCfg);
     expect(notCfg.status).toHaveBeenCalledWith(503);
@@ -278,6 +323,7 @@ describe('Controller - Pay', () => {
 
   it('wxCallback 默认拒绝未经服务端校验的支付回执（403）', async () => {
     delete process.env.ALLOW_UNVERIFIED_PAY_CALLBACK;
+    wechatPayService.isConfigured.mockReturnValueOnce(false);
     const res = mockRes();
     await payController.wxCallback(mockReq({ body: { payNo: 'O1', transactionId: 't' } }), res);
     expect(res.status).toHaveBeenCalledWith(403);

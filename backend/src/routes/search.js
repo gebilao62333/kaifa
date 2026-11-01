@@ -20,7 +20,7 @@ router.get('/hot', (req, res) => {
       { keyword: '王者荣耀', tag: '热门' },
       { keyword: '和平精英', tag: '热门' },
       { keyword: '英雄联盟', tag: '' },
-      { keyword: '陪玩师小美', tag: '沸' },
+      { keyword: '搭子小美', tag: '沸' },
       { keyword: '狼人杀', tag: '' },
       { keyword: '剧本杀', tag: '' },
       { keyword: '聊天搭子', tag: '' },
@@ -72,7 +72,7 @@ router.get('/users', optionalAuth, async (req, res) => {
 
     const result = await User.findAndCountAll({
       where,
-      attributes: ['id', 'nickname', 'avatar', 'lv', 'sex', 'fans_num'],
+      attributes: ['id', 'nickname', 'avatar', 'sex', 'fans_num'],
       offset,
       limit,
       order: [['id', 'DESC']]
@@ -95,7 +95,6 @@ router.get('/users', optionalAuth, async (req, res) => {
         userId: row.id,
         nickname: row.nickname || '',
         avatar: row.avatar || '',
-        level: row.lv || 1,
         sex: row.sex || 0,
         fansCount: row.fans_num || 0
       }));

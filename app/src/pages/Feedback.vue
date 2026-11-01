@@ -1,29 +1,38 @@
 <template>
   <PageLayout>
     <template #nav>
-      <text class="back-btn" @click="goBack">←</text>
-      <text class="nav-title">意见反馈</text>
-      <text class="placeholder"></text>
+      <NavBar title="意见反馈" />
     </template>
 
     <view class="content">
-      <view class="type-card">
-        <view class="section-title">反馈类型</view>
+      <SectionPanel title="反馈类型">
         <view class="type-grid">
-          <view class="type-item" :class="{ active: feedbackType === item.value }" v-for="item in typeList" :key="item.value" @click="feedbackType = item.value">
-            <text class="type-icon">{{ item.icon }}</text>
+          <view
+            class="type-item"
+            :class="{ active: feedbackType === item.value }"
+            v-for="item in typeList"
+            :key="item.value"
+            role="button"
+            @click="feedbackType = item.value"
+          >
+            <AppIcon :name="item.icon" :size="32" class="type-icon" :style="item.color ? { color: item.color } : null" />
             <text class="type-text">{{ item.label }}</text>
           </view>
         </view>
-      </view>
+      </SectionPanel>
 
-      <view class="form-card">
+      <section class="form-card">
         <view class="form-item">
           <view class="form-label">
             反馈内容
             <text class="count">{{ feedbackContent.length }}/500</text>
           </view>
-          <textarea class="form-textarea" v-model="feedbackContent" placeholder="请详细描述您遇到的问题或建议..." maxlength="500"></textarea>
+          <textarea
+            class="form-textarea"
+            v-model="feedbackContent"
+            placeholder="请详细描述你遇到的问题或建议"
+            maxlength="500"
+          ></textarea>
         </view>
 
         <view class="form-item">
@@ -31,11 +40,13 @@
           <view class="upload-list">
             <view class="upload-item" v-for="(img, index) in uploadImages" :key="index">
               <image mode="aspectFill" class="upload-img" :src="img" alt="" />
-              <text class="upload-remove" @click="removeImage(index)">×</text>
+              <text class="upload-remove" role="button" @click="removeImage(index)">
+                <AppIcon name="x" :size="14" />
+              </text>
             </view>
-            <view class="upload-btn" @click="uploadImage" v-if="uploadImages.length < 6">
-              <text class="upload-add">+</text>
-              <text class="upload-hint">{{ uploadImages.length }}/6</text>
+            <view class="upload-btn" v-if="uploadImages.length < MAX_IMAGE_COUNT" role="button" @click="uploadImage">
+              <AppIcon name="plus" :size="24" />
+              <text class="upload-hint">{{ uploadImages.length }}/{{ MAX_IMAGE_COUNT }}</text>
             </view>
           </view>
         </view>
@@ -44,54 +55,63 @@
           <view class="form-label">联系方式（选填）</view>
           <input type="text" class="form-input" v-model="contact" placeholder="手机号或微信，方便我们联系您" />
         </view>
-      </view>
+      </section>
 
-      <button class="submit-btn" @click="submitFeedback">提交反馈</button>
+      <button class="submit-btn" :disabled="submitting || uploading" @click="submitFeedback">
+        {{ submitting ? '提交中…' : (uploading ? '图片上传中…' : '提交反馈') }}
+      </button>
 
-      <view class="history-card">
-        <view class="section-title">我的反馈</view>
-        <view class="history-list">
+      <SectionPanel title="我的反馈">
+        <StateBlock
+          v-if="historyList.length === 0"
+          state="empty"
+          empty-icon="message"
+          empty-text="还没有提交过反馈"
+        />
+        <view v-else class="history-list">
           <view class="history-item" v-for="(item, index) in historyList" :key="index">
             <view class="history-header">
-              <view class="history-type">{{ item.type }}</view>
-              <view class="history-status" :class="item.status">{{ item.statusText }}</view>
+              <text class="history-type">{{ item.type }}</text>
+              <text class="history-status" :class="item.status">{{ item.statusText }}</text>
             </view>
             <view class="history-content">{{ item.content }}</view>
             <view class="history-time">{{ item.time }}</view>
           </view>
         </view>
-      </view>
+      </SectionPanel>
     </view>
-
-    <input type="file" ref="fileInput" accept="image/*" multiple style="display: none" @change="handleFileChange" />
   </PageLayout>
 </template>
 
 <script setup>
 import { ref, onMounted } from 'vue'
-import { useRouter } from '@/common/route'
 import PageLayout from '../components/PageLayout.vue'
+import NavBar from '../components/ui/NavBar.vue'
+import SectionPanel from '../components/ui/SectionPanel.vue'
+import StateBlock from '../components/ui/StateBlock.vue'
+import AppIcon from '@/components/AppIcon.vue'
 import { toast } from '../composables/useToast'
 import { uploadFile } from '../services/uploadService'
 import { chooseImages } from '../services/mediaPicker'
 import { isApp } from '../common/platform'
 import feedbackService from '../services/feedbackService'
-
-const router = useRouter()
+import { openFilePicker } from '../utils/filePicker'
 
 const feedbackType = ref('bug')
 const feedbackContent = ref('')
 const contact = ref('')
 const uploadImages = ref([])
-const fileInput = ref(null)
 const uploading = ref(false)
 const submitting = ref(false)
 
+const MAX_IMAGE_SIZE = 10 * 1024 * 1024
+const MAX_IMAGE_COUNT = 6
+
 const typeList = [
-  { label: '功能问题', value: 'bug', icon: '⚠️' },
-  { label: '意见建议', value: 'suggest', icon: '💡' },
-  { label: '内容举报', value: 'report', icon: '🚫' },
-  { label: '其他问题', value: 'other', icon: '❓' },
+  { label: '功能问题', value: 'bug', icon: 'alert', color: 'var(--color-warning)' },
+  { label: '意见建议', value: 'suggest', icon: 'bulb', color: 'var(--color-warning)' },
+  { label: '内容举报', value: 'report', icon: 'x-circle', color: 'var(--color-danger)' },
+  { label: '其他问题', value: 'other', icon: 'help-circle' }
 ]
 
 const historyList = ref([])
@@ -120,20 +140,13 @@ const loadHistory = async () => {
 
 onMounted(loadHistory)
 
-const goBack = () => {
-  router.back()
-}
-
-const MAX_IMAGE_SIZE = 10 * 1024 * 1024
-const MAX_IMAGE_COUNT = 6
-
 // App 端没有可点击的 <input type=file>，统一走 mediaPicker（相册/相机）
 const uploadImage = async () => {
-  if (!isApp) { fileInput.value?.click(); return }
+  if (!isApp) { openFilePicker({ accept: 'image/*', multiple: true }, handleFileChange); return }
   if (uploading.value) return
   const remaining = MAX_IMAGE_COUNT - uploadImages.value.length
   if (remaining <= 0) {
-    toast.error('最多上传6张图片')
+    toast.error(`最多上传${MAX_IMAGE_COUNT}张图片`)
     return
   }
   try {
@@ -153,7 +166,7 @@ const applyFeedbackFiles = async (files) => {
   try {
     for (const file of files) {
       if (uploadImages.value.length >= MAX_IMAGE_COUNT) {
-        toast.error('最多上传6张图片')
+        toast.error(`最多上传${MAX_IMAGE_COUNT}张图片`)
         break
       }
       if (!file.type?.startsWith('image/')) {
@@ -212,7 +225,7 @@ const submitFeedback = async () => {
     })
 
     if (res?.code === 200) {
-      toast.success('感谢您的反馈，我们会尽快处理！')
+      toast.success('感谢你的反馈，我们会尽快处理')
       feedbackContent.value = ''
       contact.value = ''
       uploadImages.value = []
@@ -229,77 +242,51 @@ const submitFeedback = async () => {
 </script>
 
 <style scoped>
-.back-btn,
-.placeholder {
-  width: 40px;
-  font-size: 20px;
-  color: white;
-  cursor: pointer;
-}
-
-.nav-title {
-  flex: 1;
-  text-align: center;
-  font-size: 18px;
-  font-weight: bold;
-  color: white;
-}
-
 .content {
-  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--page-gutter) 0;
 }
 
-.type-card,
-.form-card,
-.history-card {
-  background: white;
-  border-radius: 0px;
-  padding: 20px;
-  margin: 12px 20px 0;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
-}
-
-.section-title {
-  font-size: 15px;
-  font-weight: 500;
-  color: #333;
-  margin-bottom: 16px;
+.form-card {
+  background: var(--card-bg, #fff);
+  border-radius: var(--card-radius);
+  padding: var(--space-md);
+  border: 1px solid var(--border);
 }
 
 .type-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-sm);
 }
 
 .type-item {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 20px;
-  border: 2px solid #f0f0f0;
-  border-radius: 12px;
+  gap: var(--space-xs);
+  padding: var(--space-md);
+  border: 2px solid var(--border);
+  border-radius: var(--radius-md);
   cursor: pointer;
-  transition: all 0.3s;
+  transition: border-color var(--duration-base) var(--ease-standard),
+    background-color var(--duration-base) var(--ease-standard);
 }
 
 .type-item.active {
   border-color: var(--color-primary);
-  background: rgba(102,126,234,0.05);
-}
-
-.type-icon {
-  font-size: 32px;
-  margin-bottom: 8px;
+  background: var(--bg-primary-soft);
 }
 
 .type-text {
-  font-size: 14px;
-  color: #333;
+  font-size: var(--font-base);
+  color: var(--text-primary);
 }
 
 .form-item {
-  margin-bottom: 20px;
+  margin-bottom: var(--space-md);
 }
 
 .form-item:last-child {
@@ -307,9 +294,9 @@ const submitFeedback = async () => {
 }
 
 .form-label {
-  font-size: 14px;
-  color: #333;
-  margin-bottom: 8px;
+  font-size: var(--font-base);
+  color: var(--text-primary);
+  margin-bottom: var(--space-xs);
   font-weight: 500;
   display: flex;
   justify-content: space-between;
@@ -317,20 +304,20 @@ const submitFeedback = async () => {
 }
 
 .count {
-  font-size: 13px;
-  color: #999;
+  font-size: var(--font-sm);
+  color: var(--text-muted);
 }
 
 .form-textarea {
   width: 100%;
   min-height: 120px;
-  padding: 12px 16px;
-  font-size: 15px;
-  border: 1px solid #e5e5e5;
-  border-radius: 8px;
+  padding: var(--space-sm) var(--space-md);
+  font-size: var(--font-lg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
   resize: vertical;
   box-sizing: border-box;
-  transition: border-color 0.3s;
+  transition: border-color var(--duration-base) var(--ease-standard);
 }
 
 .form-textarea:focus {
@@ -340,12 +327,13 @@ const submitFeedback = async () => {
 
 .form-input {
   width: 100%;
-  padding: 14px 16px;
-  font-size: 15px;
-  border: 1px solid #e5e5e5;
-  border-radius: 8px;
+  height: 44px;
+  padding: 0 var(--space-md);
+  font-size: var(--font-lg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
   box-sizing: border-box;
-  transition: border-color 0.3s;
+  transition: border-color var(--duration-base) var(--ease-standard);
 }
 
 .form-input:focus {
@@ -356,7 +344,7 @@ const submitFeedback = async () => {
 .upload-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: var(--space-xs);
 }
 
 .upload-item {
@@ -368,7 +356,7 @@ const submitFeedback = async () => {
 .upload-img {
   width: 100%;
   height: 100%;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   object-fit: cover;
 }
 
@@ -378,108 +366,130 @@ const submitFeedback = async () => {
   right: -6px;
   width: 22px;
   height: 22px;
-  background: #333;
-  color: white;
+  background: var(--text-primary);
+  color: #fff;
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 16px;
+  font-size: var(--font-lg);
   cursor: pointer;
 }
 
 .upload-btn {
   width: 80px;
   height: 80px;
-  border: 2px dashed #ddd;
-  border-radius: 8px;
+  border: 2px dashed var(--border-strong);
+  border-radius: var(--radius-md);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: var(--space-2xs);
+  color: var(--text-hint);
   cursor: pointer;
-  transition: all 0.3s;
+  transition: border-color var(--duration-base) var(--ease-standard);
 }
 
-.upload-btn:hover {
-  border-color: var(--color-primary);
-}
-
-.upload-add {
-  font-size: 28px;
-  color: #999;
-  line-height: 1;
+@media (hover: hover) {
+  .upload-btn:hover {
+    border-color: var(--color-primary);
+  }
 }
 
 .upload-hint {
-  font-size: 12px;
-  color: #999;
+  font-size: var(--font-xs);
+  color: var(--text-muted);
 }
 
 .submit-btn {
   width: 100%;
-  padding: 16px;
+  /* 胶囊按钮统一缩小 20%：宽度保持满宽，只缩高度与字号 */
+  height: calc(48px * var(--ui-scale));
   background: var(--gradient-primary);
-  color: white;
-  font-size: 16px;
+  color: #fff;
+  font-size: calc(var(--font-lg) * var(--ui-scale));
+  font-weight: 600;
   border: none;
-  border-radius: 25px;
+  border-radius: var(--radius-pill);
   cursor: pointer;
-  transition: all 0.3s;
-  margin-bottom: 16px;
+  box-shadow: var(--shadow-primary-btn);
+  transition: transform var(--duration-fast) var(--ease-standard);
 }
 
 .submit-btn:active {
-  transform: scale(0.98);
+  transform: scale(0.97);
+}
+
+.submit-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .history-list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-sm);
 }
 
 .history-item {
-  background: #f9f9f9;
-  border-radius: 8px;
-  padding: 12px;
+  padding: var(--space-sm) var(--space-md);
+  background: var(--surface-sunken, #f7f8fa);
+  border-radius: var(--radius-md);
 }
 
 .history-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 8px;
+  gap: var(--space-xs);
+  margin-bottom: var(--space-xs);
 }
 
 .history-type {
-  font-size: 13px;
+  font-size: var(--font-sm);
   color: var(--color-primary);
-  background: rgba(102,126,234,0.1);
-  padding: 4px 10px;
-  border-radius: 12px;
+  background: var(--bg-primary-soft);
+  padding: var(--space-2xs) var(--space-xs);
+  border-radius: var(--radius-pill);
 }
 
 .history-status {
-  font-size: 13px;
+  flex: none;
+  font-size: var(--font-sm);
 }
 
 .history-status.done {
-  color: #34c759;
+  color: var(--color-success);
 }
 
 .history-status.pending {
-  color: #ff9500;
+  color: var(--color-warning);
 }
 
 .history-content {
-  font-size: 14px;
-  color: #333;
-  margin-bottom: 8px;
+  font-size: var(--font-base);
+  color: var(--text-primary);
+  margin-bottom: var(--space-xs);
+  word-break: break-word;
 }
 
 .history-time {
-  font-size: 12px;
-  color: #999;
+  font-size: var(--font-xs);
+  color: var(--text-muted);
+}
+
+/* 移动端表单标签统一 13px */
+@media (max-width: 767px) {
+  .form-label {
+    font-size: var(--font-sm);
+  }
+}
+
+/* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+@media (min-width: 768px) {
+  .content {
+    padding: var(--space-sm) 0 0;
+  }
 }
 </style>

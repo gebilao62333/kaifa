@@ -25,10 +25,7 @@ CREATE TABLE IF NOT EXISTS `xn_user` (
   `money` DECIMAL(10, 2) DEFAULT 0,
   `gift_money` DECIMAL(10, 2) DEFAULT 0,
   `gift_money_zong` DECIMAL(10, 2) DEFAULT 0,
-  `score` INT DEFAULT 0,
-  `lv` INT DEFAULT 1,
   `vip` TINYINT(1) DEFAULT 0,
-  `vip_lv` INT DEFAULT 0,
   `vip_expire_time` INT(10) DEFAULT 0,
   `sex` TINYINT(1) DEFAULT 0,
   `city` VARCHAR(50),
@@ -51,7 +48,6 @@ CREATE TABLE IF NOT EXISTS `xn_user` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `idx_mobile` (`mobile`),
   KEY `idx_open_id` (`open_id`),
-  KEY `idx_lv` (`lv`),
   KEY `idx_create_time` (`create_time`)
 ) ENGINE=InnoDB AUTO_INCREMENT=11000 DEFAULT CHARSET=utf8mb4 COMMENT='用户表';
 
@@ -178,8 +174,8 @@ CREATE TABLE IF NOT EXISTS `xn_vip_package` (
   `name` VARCHAR(50) NOT NULL,
   `price` DECIMAL(10, 2) NOT NULL,
   `original_price` DECIMAL(10, 2),
+  `description` VARCHAR(255) NOT NULL DEFAULT '' COMMENT '套餐描述/权益说明',
   `duration` INT NOT NULL,
-  `level` INT DEFAULT 1,
   `hot` TINYINT(1) DEFAULT 0,
   `sort` INT DEFAULT 0,
   `status` TINYINT(1) DEFAULT 1,
@@ -197,7 +193,6 @@ CREATE TABLE IF NOT EXISTS `xn_vip_order` (
   `package_id` INT NOT NULL,
   `price` DECIMAL(10, 2) NOT NULL,
   `duration` INT NOT NULL,
-  `level` INT DEFAULT 1,
   `pay_type` TINYINT(1) DEFAULT 1,
   `status` TINYINT(1) DEFAULT 0,
   `pay_no` VARCHAR(64),
@@ -372,7 +367,7 @@ CREATE TABLE IF NOT EXISTS `xn_post` (
   `type` TINYINT(1) DEFAULT 0,
   `status` TINYINT(1) DEFAULT 1,
   `is_private` TINYINT(1) DEFAULT 0,
-  `private_password` VARCHAR(32),
+  `private_password` VARCHAR(255),
   `private_price` INT DEFAULT 0,
   `repost_id` INT DEFAULT 0 COMMENT '转发的原帖ID，0=原创',
   `create_time` INT(10) DEFAULT 0,
@@ -563,9 +558,10 @@ CREATE TABLE IF NOT EXISTS `xn_demand` (
   `game_id` INT DEFAULT 0,
   `game_name` VARCHAR(50) NOT NULL,
   `date` DATE NOT NULL,
+  `end_date` DATE NULL COMMENT '预约结束日期（跨天单）',
   `start_time` TIME NOT NULL,
   `end_time` TIME NOT NULL,
-  `duration` INT DEFAULT 0,
+  `duration` DECIMAL(5, 2) DEFAULT 0,
   `budget` DECIMAL(10, 2) DEFAULT 0,
   `remark` VARCHAR(200),
   `offline_location` VARCHAR(100),
@@ -776,7 +772,7 @@ CREATE TABLE IF NOT EXISTS `xn_system_settings` (
   KEY `idx_group` (`group`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='系统设置表';
 
--- 陪玩师资料表
+-- 搭子资料表
 CREATE TABLE IF NOT EXISTS `xn_companion_profile` (
   `id` INT NOT NULL AUTO_INCREMENT,
   `user_id` BIGINT NOT NULL,
@@ -798,7 +794,7 @@ CREATE TABLE IF NOT EXISTS `xn_companion_profile` (
   UNIQUE KEY `idx_user_id` (`user_id`),
   KEY `idx_game_status` (`game_id`, `status`),
   KEY `idx_price` (`price`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='陪玩师资料表';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='搭子资料表';
 
 -- 用户意见反馈表
 CREATE TABLE IF NOT EXISTS `xn_feedback` (

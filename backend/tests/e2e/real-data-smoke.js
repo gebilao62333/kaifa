@@ -143,7 +143,6 @@ function buildCases(id) {
     ['search/posts', 'GET', '/api/search/posts?keyword=%E7%8E%8B', U],
     ['search/games', 'GET', '/api/search/games?keyword=%E7%8E%8B', U],
     ['reserve/list', 'GET', '/api/reserve/list', U],
-    ['reserve/slots', 'GET', `/api/reserve/slots?companionId=${id.companionId}&date=${today}`, U],
     ['demand/list', 'GET', '/api/demand/list', U],
     ['wallet/overview', 'GET', '/api/wallet/overview', U],
     ['wallet/income-records', 'GET', '/api/wallet/income-records', U],

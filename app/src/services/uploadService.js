@@ -3,6 +3,15 @@ import { goLogin } from '../common/route'
 import { validateParams, request } from '../common/common'
 import { STORAGE_KEYS } from '../common/constants'
 import { isApp } from '../common/platform'
+import { resolveMediaUrl } from '../utils/mediaUrl'
+
+// 后端正返回相对路径（/uploads/xxx）时，App 端需补成绝对域名，否则图片/视频无法加载
+const normalizeUploadResult = (result) => {
+  if (result && result.data && typeof result.data.url === 'string') {
+    result.data.url = resolveMediaUrl(result.data.url)
+  }
+  return result
+}
 
 const DEFAULT_TIMEOUT = 60000
 const API_ORIGIN = import.meta.env.VITE_API_ORIGIN || ''
@@ -73,6 +82,8 @@ const getToken = async (type, ext) => {
   if (!res || (res.code !== 200 && res.code !== 0) || !res.data) {
     throw new Error((res && res.message) || '获取上传凭证失败')
   }
+  // COS 未配置时后端返回 enabled:false（200），此时跳过直传直接回退，不再抛错刷控制台
+  if (res.data.enabled === false) return null
   return res.data
 }
 
@@ -147,7 +158,7 @@ const uploadViaAppBackend = (file, type, onProgress) => {
           try { data = JSON.parse(data) } catch (e) { reject(new Error('解析响应失败')); return }
         }
         if (!data || typeof data !== 'object') { reject(new Error('解析响应失败')); return }
-        if (data.code === 200 || data.code === 0) resolve(data)
+        if (data.code === 200 || data.code === 0) resolve(normalizeUploadResult(data))
         else reject(new Error(data.message || '上传失败'))
       },
       fail: (err) => reject(new Error((err && err.errMsg) || '网络连接失败'))
@@ -188,7 +199,7 @@ const uploadViaBackend = (file, type, onProgress) => {
         try {
           const result = JSON.parse(xhr.responseText)
           if (result.code === 200) {
-            resolve(result)
+            resolve(normalizeUploadResult(result))
           } else {
             reject(new Error(result.message || '上传失败'))
           }
@@ -233,6 +244,10 @@ export const uploadFile = async (file, type = 'image', onProgress = null) => {
   if (!isApp) {
     try {
       const uploadInfo = await getToken(type, getExt(file))
+      if (!uploadInfo) {
+        // COS 未配置，直接回退后端中转，不抛错不刷控制台
+        return await uploadViaBackend(file, type, onProgress)
+      }
       const accessUrl = await directUploadToCos(uploadInfo, file, onProgress)
       await registerUpload(accessUrl, type)
       return {
@@ -241,6 +256,7 @@ export const uploadFile = async (file, type = 'image', onProgress = null) => {
         message: '上传成功'
       }
     } catch (err) {
+      // 仅真实直传失败（网络/CORS）时打印诊断信息；COS 未配置已在前面静默回退
       console.warn('[上传] 直传COS失败，回退后端中转:', err.message)
     }
   }

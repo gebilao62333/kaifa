@@ -2,65 +2,12 @@ const { reserveService } = require('../services');
 const response = require('../utils/response');
 const logger = require('../utils/logger');
 
-const getSlots = async (req, res) => {
-  try {
-    const { companionId, date, gameId, includeDisabled } = req.query;
-    
-    if (!companionId || !date) {
-      return response.badRequest(res, '陪玩师ID和日期不能为空');
-    }
-    
-    const result = await reserveService.getAvailableSlots(
-      parseInt(companionId),
-      date,
-      gameId ? parseInt(gameId) : null,
-      includeDisabled === '1' || includeDisabled === 'true'
-    );
-    response.success(res, result);
-  } catch (error) {
-    logger.error('获取可用时间错误:', error);
-    response.error(res, error.message);
-  }
-};
-
-const batchCreateSlots = async (req, res) => {
-  try {
-    const { gameId, slots } = req.body;
-    
-    if (!slots || slots.length === 0) {
-      return response.badRequest(res, '时间槽不能为空');
-    }
-    
-    await reserveService.batchCreateSlots(req.userId, gameId ? parseInt(gameId) : 0, slots);
-    response.success(res, {}, '设置成功');
-  } catch (error) {
-    logger.error('批量设置时间错误:', error);
-    response.error(res, error.message);
-  }
-};
-
-const toggleSlot = async (req, res) => {
-  try {
-    const { slotId } = req.body;
-    
-    if (!slotId) {
-      return response.badRequest(res, '时间槽ID不能为空');
-    }
-    
-    const result = await reserveService.toggleSlot(req.userId, parseInt(slotId));
-    response.success(res, result);
-  } catch (error) {
-    logger.error('切换时间槽状态错误:', error);
-    response.unprocessableEntity(res, error.message);
-  }
-};
-
 const createReserve = async (req, res) => {
   try {
-    const { companionId, gameId, date, time, duration, price, remark, serviceType } = req.body;
+    const { companionId, gameId, date, time, endTime, duration, price, remark, serviceType, offlineLocation } = req.body;
     
     if (!companionId || !date || !time) {
-      return response.badRequest(res, '陪玩师ID、日期和时间不能为空');
+      return response.badRequest(res, '搭子ID、日期和时间不能为空');
     }
     
     const result = await reserveService.createReserve(
@@ -69,7 +16,7 @@ const createReserve = async (req, res) => {
       gameId ? parseInt(gameId) : 0,
       date,
       time,
-      { duration, price, remark, serviceType }
+      { duration, price, remark, serviceType, endTime, offlineLocation }
     );
     response.created(res, result, '预约成功');
   } catch (error) {
@@ -96,14 +43,14 @@ const confirmReserve = async (req, res) => {
 
 const rejectReserve = async (req, res) => {
   try {
-    const { reserveId } = req.body;
+    const { reserveId, reason } = req.body;
     
     if (!reserveId) {
       return response.badRequest(res, '预约ID不能为空');
     }
     
-    await reserveService.rejectReserve(req.userId, parseInt(reserveId));
-    response.success(res, {}, '已拒绝预约');
+    const result = await reserveService.rejectReserve(req.userId, parseInt(reserveId), reason);
+    response.success(res, result, '已拒绝预约，用户支付金额已全额退回');
   } catch (error) {
     logger.error('拒绝预约错误:', error);
     response.unprocessableEntity(res, error.message);
@@ -183,9 +130,6 @@ const getReserveDetail = async (req, res) => {
 };
 
 module.exports = {
-  getSlots,
-  batchCreateSlots,
-  toggleSlot,
   createReserve,
   confirmReserve,
   rejectReserve,

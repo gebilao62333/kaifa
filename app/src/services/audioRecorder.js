@@ -33,7 +33,7 @@ const errorMessage = (err) => {
   const text = String((err && (err.errMsg || err.message)) || '')
   if (isPermissionError(err)) return '麦克风权限被拒绝，请在系统设置中开启录音权限'
   if (/busy|occupy|in use/i.test(text)) return '麦克风被其他应用占用，请稍后重试'
-  return text ? '录音失败：' + text : '录音失败，请重试'
+  return text ? '录音失败：' + text : '录音失败，请稍后重试'
 }
 
 const settleStart = (error) => {

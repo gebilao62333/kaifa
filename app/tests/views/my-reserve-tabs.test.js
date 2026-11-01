@@ -60,4 +60,23 @@ describe('MyReserve 状态 Tab', () => {
       role: 'companion'
     }))
   })
+
+  it('首载在途时切换「我收到的」，迟到的旧响应不覆盖新视角', async () => {
+    let resolveFirst
+    reserve.getReserveList
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve }))
+      .mockResolvedValue({ data: { list: [{ reserveId: 2, companionName: '新视角', status: 0 }] } })
+
+    const wrapper = mount(MyReserve, mountOptions)
+    // 首载（role=user）请求未返回时就点「我收到的」
+    await wrapper.findAll('.role-btn')[1].trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('新视角')
+
+    // 旧的首载响应迟到，不得覆盖「我收到的」列表
+    resolveFirst({ data: { list: [{ reserveId: 1, companionName: '旧数据', status: 0 }] } })
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('旧数据')
+    expect(wrapper.text()).toContain('新视角')
+  })
 })

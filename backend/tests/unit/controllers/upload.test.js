@@ -72,12 +72,13 @@ describe('Controller - Upload', () => {
     expect(res.status).toHaveBeenCalledWith(200);
   });
 
-  it('getUploadToken rejects when service returns falsy', async () => {
+  it('getUploadToken returns enabled:false when COS not configured', async () => {
     uploadService.getDirectUploadToken.mockResolvedValue(null);
     const res = mockRes();
     await uploadController.getUploadToken(mockReq({ query: {} }), res);
     expect(uploadService.getDirectUploadToken).toHaveBeenCalledWith('file', '');
-    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.json.mock.calls[0][0].data).toEqual({ enabled: false });
   });
 
   it('getUploadToken succeeds', async () => {

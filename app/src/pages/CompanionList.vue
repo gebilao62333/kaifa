@@ -1,11 +1,7 @@
 <template>
   <PageLayout>
     <template #nav>
-      <view class="list-nav">
-        <view class="nav-back" @click="goBack">‹</view>
-        <view class="nav-title">{{ title }}</view>
-        <view class="nav-spacer"></view>
-      </view>
+      <NavBar :title="title" />
     </template>
 
     <HomeRecommend
@@ -25,6 +21,8 @@ import { ref, computed, onMounted } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { useRoute, useRouter } from '@/common/route'
 import PageLayout from '../components/PageLayout.vue'
+import NavBar from '../components/ui/NavBar.vue'
+import AppIcon from '../components/AppIcon.vue'
 import HomeRecommend from '../components/HomeRecommend.vue'
 import homeService from '../services/homeService'
 
@@ -34,9 +32,9 @@ const router = useRouter()
 const type = computed(() => route.query.type === 'offline' ? 'offline' : 'online')
 
 const title = computed(() => {
-  if (type.value === 'offline') return '线下陪玩'
-  if (type.value === 'online') return '线上陪玩'
-  return '陪玩师'
+  if (type.value === 'offline') return '线下搭子'
+  if (type.value === 'online') return '线上搭子'
+  return '搭子'
 })
 
 const companions = ref([])
@@ -44,6 +42,8 @@ const currentPage = ref(1)
 const hasMore = ref(true)
 const loadingMore = ref(false)
 const loadingCompanions = ref(true)
+// 并发守卫：与 UI loading 解耦。silent 刷新不显示 loading，但仍需阻止并发请求
+const requesting = ref(false)
 const loadError = ref(false)
 
 const pageSize = 10
@@ -60,6 +60,8 @@ const genAvatar = (name) => {
 
 // silent：返回本页静默重拉第一页，保留旧列表直到新数据到达，避免整页 loading 闪烁
 const load = async (reset = false, silent = false) => {
+  if (requesting.value) return
+  requesting.value = true
   if (reset) {
     currentPage.value = 1
     hasMore.value = true
@@ -70,7 +72,10 @@ const load = async (reset = false, silent = false) => {
     }
   }
 
-  if (!hasMore.value) return
+  if (!hasMore.value) {
+    requesting.value = false
+    return
+  }
 
   try {
     const result = await homeService.getRecommendCompanions({
@@ -96,7 +101,7 @@ const load = async (reset = false, silent = false) => {
       hasMore.value = false
     }
   } catch (error) {
-    console.error('加载陪玩列表失败:', error)
+    console.error('加载搭子列表失败:', error)
     if (reset && !silent) {
       companions.value = []
       loadError.value = true
@@ -104,6 +109,7 @@ const load = async (reset = false, silent = false) => {
     // 静默刷新失败时保留原分页状态，避免返回后「加载更多」被误关
     if (!silent) hasMore.value = false
   } finally {
+    requesting.value = false
     loadingCompanions.value = false
     loadingMore.value = false
   }
@@ -121,10 +127,7 @@ const goUserProfile = (userId) => {
   if (userId) router.push(`/user/${userId}`)
 }
 
-const goBack = () => {
-  if (window.history.length > 1) router.back()
-  else router.push('/home')
-}
+
 
 // 从用户主页/筛选页返回时刷新第一页推荐数据（接单状态、价格可能已变）
 const refreshOnShow = () => {
@@ -147,34 +150,5 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.list-nav {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-}
-
-.nav-back {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.2);
-  color: #fff;
-  font-size: 22px;
-  line-height: 30px;
-  text-align: center;
-  cursor: pointer;
-  flex-shrink: 0;
-}
-
-.nav-title {
-  color: #fff;
-  font-size: 17px;
-  font-weight: 600;
-}
-
-.nav-spacer {
-  width: 32px;
-  flex-shrink: 0;
-}
+/* 导航结构由 NavBar 提供，本页无需额外导航样式 */
 </style>

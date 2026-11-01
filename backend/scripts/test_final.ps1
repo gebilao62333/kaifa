@@ -94,8 +94,6 @@ $ts = (Get-Date).AddHours(1).ToString("HH:mm:ss")
 $ts2 = (Get-Date).AddHours(4).ToString("HH:mm:ss")
 $rnd = Get-Random -Minimum 1000 -Maximum 9999
 
-# batch slots: API expects {slots:[{date, time}]}
-$sr = t POST "/api/reserve/slots/batch" @{slots=@(@{date=$today;time=$ts})} $t2 @(200,201) "Create Slots"
 # create reserve: API expects {companionId, gameId, date, time}
 t POST "/api/reserve/create" @{companionId=$id2;gameId=0;date=$today;time=$ts} $t1 @(200,201) "Create Reservation"
 t GET "/api/reserve/list?page=1&pageSize=10" $null $t1 200 "Reserve List"

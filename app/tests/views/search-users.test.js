@@ -45,7 +45,7 @@ describe('Search 普通用户搜索（P2-8）', () => {
     vi.useRealTimers()
   })
 
-  it('用户分类改调 /api/search/users，不再复用陪玩师列表', async () => {
+  it('用户分类改调 /api/search/users，不再复用搭子列表', async () => {
     search.searchUsers.mockResolvedValue(ok([
       { userId: 11, nickname: '小美', avatar: 'a.png', level: 5, sex: 2, fansCount: 7 },
       { userId: 12, nickname: '小美美', avatar: 'b.png', level: 3, sex: 1, fansCount: 1 }
@@ -58,7 +58,7 @@ describe('Search 普通用户搜索（P2-8）', () => {
     expect(home.searchCompanions).not.toHaveBeenCalled()
     expect(wrapper.findAll('.user-item')).toHaveLength(2)
     expect(wrapper.find('.user-name').text()).toBe('小美')
-    expect(wrapper.find('.user-level').text()).toBe('Lv.5')
+    expect(wrapper.find('.user-level').exists()).toBe(false)
 
     await wrapper.findAll('.user-item')[0].trigger('click')
     expect(router.push).toHaveBeenCalledWith({ name: 'UserProfile', params: { id: 11 } })

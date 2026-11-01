@@ -1,13 +1,12 @@
 <template>
   <PageLayout>
     <template #nav>
-      <text class="back-btn" @click="goBack">←</text>
-      <text class="nav-title">{{ pageTitle }}</text>
+      <NavBar :title="pageTitle" />
     </template>
 
     <view class="gateway-body">
       <view class="method-banner" :style="{ background: methodBg }">
-        <text class="method-icon">{{ methodIcon }}</text>
+        <text class="method-icon"><AppIcon v-if="methodIconName" :name="methodIconName" :size="22" /><template v-else>{{ methodIcon }}</template></text>
         <view class="method-info">
           <text class="method-name">{{ methodName }}</text>
           <text class="method-desc">{{ payDesc }}</text>
@@ -52,7 +51,7 @@
       </view>
 
       <view class="done-state" v-if="isDone">
-        <view class="done-icon">✅</view>
+        <view class="done-icon"><AppIcon name="check-circle" :size="64" /></view>
         <view class="done-title">支付成功</view>
         <view class="done-amount">{{ isRechargeWithFiat ? '¥' + formatPrice(amount) : formatPrice(amount) + ' 金币' }}</view>
         <view class="done-method">通过 {{ methodName }} 支付</view>
@@ -74,6 +73,8 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import qrcode from 'qrcode-generator'
 import { useRouter, useRoute } from '@/common/route'
 import PageLayout from '../components/PageLayout.vue'
+import NavBar from '../components/ui/NavBar.vue'
+import AppIcon from '@/components/AppIcon.vue'
 import payService from '../services/payService'
 import paymentSdk from '../services/paymentSdk'
 import { useUserStore } from '../store/user-info'
@@ -98,22 +99,23 @@ const waitingPay = ref(false)
 let pollTimer = null
 
 const methodConfig = {
-  coin: { name: '金币支付', icon: '💰', bg: 'linear-gradient(135deg, #fbbf24, #f59e0b)', desc: '暂未开通' },
-  alipay: { name: '支付宝', icon: 'Z', bg: 'linear-gradient(135deg, #1677ff, #4096ff)', desc: '暂未开通' },
+  coin: { name: '金币支付', iconName: 'coins', bg: 'linear-gradient(135deg, #fbbf24, #f59e0b)', desc: '暂未开通' },
+  alipay: { name: '支付宝', icon: 'Z', bg: 'linear-gradient(135deg, #1677ff, #4096ff)', desc: 'SDK 已预留，即将开放' },
   wechat: { name: '微信支付', icon: 'W', bg: 'linear-gradient(135deg, #07c160, #39d97e)', desc: '微信扫码支付，服务端回调入账' },
-  card: { name: '卡密兑换', icon: '💳', bg: 'linear-gradient(135deg, #fa8c16, #ffc53d)', desc: '输入卡号密码兑换金币' },
-  balance: { name: '余额支付', icon: '💰', bg: 'var(--gradient-primary)', desc: '暂未开通' }
+  card: { name: '卡密兑换', iconName: 'credit-card', bg: 'linear-gradient(135deg, #fa8c16, #ffc53d)', desc: '输入卡号密码兑换金币' },
+  balance: { name: '余额支付', iconName: 'coins', bg: 'var(--gradient-primary)', desc: '暂未开通' }
 }
 
 const config = computed(() => methodConfig[methodId.value] || methodConfig.wechat)
 const methodName = computed(() => config.value.name)
-const methodIcon = computed(() => config.value.icon)
+const methodIcon = computed(() => config.value.icon || '')
+const methodIconName = computed(() => config.value.iconName || '')
 const methodBg = computed(() => config.value.bg)
 const payDesc = computed(() => config.value.desc)
 
 const pageTitle = computed(() => (type.value === 'recharge' ? '充值' : type.value === 'order' ? '订单支付' : '提现'))
 const amountLabel = computed(() => (type.value === 'recharge' ? '充值金额' : type.value === 'order' ? '支付金额' : '提现金额'))
-const isRechargeWithFiat = computed(() => type.value === 'recharge' && methodId.value === 'wechat')
+const isRechargeWithFiat = computed(() => type.value === 'recharge' && ['wechat', 'alipay'].includes(methodId.value))
 
 // 真实微信支付二维码：codeUrl 由服务端统一下单（trade_type=NATIVE）返回。
 // 本地生成 data URL，避免把支付串发给境外第三方二维码服务，
@@ -133,13 +135,20 @@ const qrImage = computed(() => {
 
 const canPay = computed(() => {
   if (methodId.value === 'card') return cardNo.value.trim().length > 0 && cardPwd.value.trim().length > 0
-  if (methodId.value === 'wechat') return !!Number(route.query.packageId)
+  if (methodId.value === 'wechat' || methodId.value === 'alipay') {
+    const pkgRaw = route.query.packageId
+    if (pkgRaw === undefined || pkgRaw === null || pkgRaw === '') return false
+    // packageId=0（不指定套餐/其他金额）：必须带有有效的自定义金额（元）
+    if (Number(pkgRaw) === 0) return Number(route.query.amount) > 0
+    return Number(pkgRaw) > 0
+  }
   return false
 })
 
 const payBtnText = computed(() => {
   if (methodId.value === 'card') return '确认兑换'
   if (methodId.value === 'wechat') return '生成支付二维码'
+  if (methodId.value === 'alipay') return '支付宝支付'
   return '暂未开通'
 })
 
@@ -211,11 +220,21 @@ const checkPaidNow = async () => {
 }
 
 const generateWxQr = async () => {
-  const packageId = Number(route.query.packageId)
-  if (!packageId) { toast.error('缺少充值套餐，请返回重试'); return }
+  const pkgRaw = route.query.packageId
+  if (pkgRaw === undefined || pkgRaw === null || pkgRaw === '') { toast.error('缺少充值套餐，请返回重试'); return }
+  const packageId = Number(pkgRaw)
+  if (!Number.isFinite(packageId) || packageId < 0) { toast.error('充值套餐参数无效，请返回重试'); return }
+  // packageId=0 为「不指定套餐」（其他金额）：金额取路由 amount（元），随下单请求传给服务端
+  const customAmount = packageId === 0 ? Number(route.query.amount) : undefined
+  if (packageId === 0 && (!Number.isFinite(customAmount) || customAmount <= 0)) {
+    toast.error('缺少充值金额，请返回重试')
+    return
+  }
   isProcessing.value = true
   try {
-    const res = await payService.createWxOrder(packageId, { tradeType: 'NATIVE' })
+    const orderOptions = { tradeType: 'NATIVE' }
+    if (packageId === 0) orderOptions.amount = customAmount
+    const res = await payService.createWxOrder(packageId, orderOptions)
     const data = res?.data || res || {}
     // 微信内 JSAPI：服务端返回 jsApiParams 时直接调起微信支付 SDK
     if (data.jsApiParams) {
@@ -256,7 +275,7 @@ const startPay = async () => {
       try { await userStore.fetchUserInfo() } catch (e) { /* ignore */ }
     } catch (error) {
       console.error('卡密兑换错误:', error)
-      toast.error(error.message || '网络错误，请重试')
+      toast.error(error.message || '网络错误，请稍后重试')
     } finally {
       isProcessing.value = false
     }
@@ -272,7 +291,11 @@ const startPay = async () => {
     // 支付宝 SDK 预留入口：先请求服务端预留接口；未配置时明确提示
     try {
       const packageId = Number(route.query.packageId)
-      const res = await payService.createAlipayOrder(packageId)
+      // packageId=0（不指定套餐/其他金额）：附带自定义金额（元）
+      const res = await payService.createAlipayOrder(
+        packageId,
+        packageId === 0 ? Number(route.query.amount) : undefined
+      )
       const data = res?.data || res || {}
       if (!data.orderStr) throw new Error('支付宝下单参数为空')
       const sdk = await paymentSdk.invokeAlipay(data.orderStr)
@@ -284,7 +307,7 @@ const startPay = async () => {
         toast.info('支付宝支付未完成或已取消')
       }
     } catch (error) {
-      toast.info(error.status === 503 ? '支付宝 SDK 已预留，待配置商户参数后开放' : (error.message || '支付宝暂未开放'))
+      toast.info(error.status === 503 ? '支付宝暂未开放，请使用微信支付或卡密充值' : (error.message || '支付宝暂未开放'))
     }
     return
   }
@@ -303,80 +326,71 @@ const finish = () => {
 </script>
 
 <style scoped>
-.back-btn {
-  font-size: 24px;
-  cursor: pointer;
-}
-
-.nav-title {
-  flex: 1;
-  text-align: center;
-  font-size: 18px;
-  font-weight: bold;
-  color: white;
-}
-
 .gateway-body {
-  padding: 16px;
+  padding: var(--space-md) var(--page-gutter);
 }
 
 .method-banner {
   display: flex;
   align-items: center;
-  padding: 20px;
-  border-radius: 14px;
-  color: white;
-  margin-bottom: 16px;
+  padding: var(--space-md);
+  border-radius: var(--card-radius, 12px);
+  color: #fff;
+  margin-bottom: var(--space-md);
 }
 
 .method-icon {
   width: 44px;
   height: 44px;
-  background: rgba(255,255,255,0.25);
-  border-radius: 12px;
+  flex: none;
+  background: rgba(255, 255, 255, 0.25);
+  border-radius: var(--radius-md);
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 22px;
-  font-weight: bold;
-  margin-right: 14px;
+  font-weight: 700;
+  margin-right: var(--space-sm);
 }
 
 .method-info {
   flex: 1;
+  min-width: 0;
 }
 
 .method-name {
-  font-size: 17px;
+  font-size: var(--font-lg);
   font-weight: 600;
   display: block;
   margin-bottom: 2px;
 }
 
 .method-desc {
-  font-size: 12px;
+  font-size: var(--font-xs);
   opacity: 0.85;
 }
 
 .amount-card {
-  background: white;
-  border-radius: 14px;
-  padding: 24px;
+  background: var(--card-bg, #fff);
+  border-radius: var(--card-radius);
+  padding: var(--space-lg);
   text-align: center;
-  margin-bottom: 16px;
+  margin-bottom: var(--space-md);
+  border: 1px solid var(--border);
 }
 
 .amount-card .label {
-  font-size: 13px;
-  color: #999;
+  font-size: var(--font-sm);
+  color: var(--text-muted);
   display: block;
-  margin-bottom: 8px;
+  margin-bottom: var(--space-xs);
 }
 
 .amount-value {
-  font-size: 36px;
-  font-weight: bold;
-  color: #333;
+  font-size: 34px;
+  font-weight: 700;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
 }
 
 .pay-qr-section {
@@ -386,7 +400,7 @@ const finish = () => {
 }
 
 .qr-box {
-  background: white;
+  background: var(--surface, #fff);
   border-radius: 14px;
   padding: 24px;
   text-align: center;
@@ -395,12 +409,12 @@ const finish = () => {
 .qr-placeholder {
   width: 200px;
   height: 200px;
-  border: 2px dashed #ddd;
-  border-radius: 12px;
+  border: 2px dashed var(--border-strong);
+  border-radius: var(--radius-md);
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 12px;
+  margin-bottom: var(--space-sm);
   overflow: hidden;
 }
 
@@ -412,15 +426,15 @@ const finish = () => {
 
 .qr-tip {
   font-size: 13px;
-  color: #999;
+  color: var(--text-muted);
 }
 
 .card-form {
-  background: white;
-  border-radius: 0px;
-  padding: 20px;
+  background: var(--card-bg, #fff);
+  border: var(--card-border, 1px solid var(--border));
+  border-radius: 12px;
+  padding: var(--space-md);
   margin: 12px 0 0;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
 }
 
 .card-input-group {
@@ -431,14 +445,10 @@ const finish = () => {
   flex: 1;
 }
 
-.card-row {
-  display: flex;
-  gap: 16px;
-}
 
 .card-input-label {
   font-size: 13px;
-  color: #666;
+  color: var(--text-secondary);
   display: block;
   margin-bottom: 8px;
 }
@@ -446,7 +456,7 @@ const finish = () => {
 .card-input {
   width: 100%;
   padding: 12px 16px;
-  border: 2px solid #e8e8e8;
+  border: 2px solid var(--border-strong);
   border-radius: 10px;
   font-size: 16px;
   outline: none;
@@ -458,76 +468,17 @@ const finish = () => {
   border-color: var(--color-primary);
 }
 
-.coin-section {
-  background: white;
-  border-radius: 0px;
-  padding: 20px;
-  margin: 12px 0 0;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
-}
 
-.coin-check {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
 
-.coin-check-icon {
-  font-size: 36px;
-}
 
-.coin-check-info {
-  flex: 1;
-}
 
-.coin-check-label {
-  font-size: 15px;
-  font-weight: 600;
-  color: #333;
-  display: block;
-  margin-bottom: 4px;
-}
 
-.coin-check-desc {
-  font-size: 12px;
-  color: #999;
-  display: block;
-}
 
-.balance-section {
-  background: white;
-  border-radius: 14px;
-  padding: 20px;
-  margin-bottom: 16px;
-}
 
-.balance-check {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
 
-.balance-check-icon {
-  font-size: 36px;
-}
 
-.balance-check-info {
-  flex: 1;
-}
 
-.balance-check-label {
-  font-size: 15px;
-  font-weight: 600;
-  color: #333;
-  display: block;
-  margin-bottom: 4px;
-}
 
-.balance-check-desc {
-  font-size: 12px;
-  color: #999;
-  display: block;
-}
 
 .processing-state {
   display: flex;
@@ -540,11 +491,11 @@ const finish = () => {
 .spinner {
   width: 48px;
   height: 48px;
-  border: 4px solid #e8e8e8;
+  border: 4px solid var(--surface-sunken, #e8e8e8);
   border-top-color: var(--color-primary);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
-  margin-bottom: 20px;
+  margin-bottom: var(--space-md);
 }
 
 @keyframes spin {
@@ -552,15 +503,15 @@ const finish = () => {
 }
 
 .processing-text {
-  font-size: 17px;
+  font-size: var(--font-xl);
   font-weight: 600;
-  color: #333;
+  color: var(--text-primary);
   margin-bottom: 8px;
 }
 
 .processing-hint {
   font-size: 13px;
-  color: #999;
+  color: var(--text-muted);
 }
 
 .done-state {
@@ -571,44 +522,46 @@ const finish = () => {
 }
 
 .done-icon {
-  font-size: 64px;
-  margin-bottom: 16px;
+  margin-bottom: var(--space-md);
+  color: var(--color-success);
 }
 
 .done-title {
   font-size: 22px;
   font-weight: bold;
-  color: #333;
+  color: var(--text-primary);
   margin-bottom: 8px;
 }
 
 .done-amount {
   font-size: 36px;
   font-weight: bold;
-  color: #10b981;
+  color: var(--color-success);
   margin-bottom: 8px;
 }
 
 .done-method {
   font-size: 13px;
-  color: #999;
+  color: var(--text-muted);
   margin-bottom: 4px;
 }
 
 .done-balance {
   font-size: 14px;
-  color: #666;
+  color: var(--text-secondary);
   margin-bottom: 32px;
 }
 
 .done-btn {
-  width: 280px;
-  padding: 14px;
+  width: 100%;
+  max-width: 280px;
+  /* 胶囊按钮统一缩小 20%：宽度保持满宽，高度（内边距）与字号按 80% */
+  padding: calc(14px * var(--ui-scale));
   background: var(--gradient-primary);
   color: white;
   border: none;
   border-radius: 24px;
-  font-size: 16px;
+  font-size: calc(16px * var(--ui-scale));
   font-weight: 600;
   cursor: pointer;
 }
@@ -619,31 +572,40 @@ const finish = () => {
 
 .pay-now-btn {
   width: 100%;
-  padding: 16px;
+  /* 胶囊按钮统一缩小 20%：宽度保持满宽，高度（内边距）与字号按 80% */
+  padding: calc(16px * var(--ui-scale));
   background: var(--gradient-primary);
   color: white;
   border: none;
   border-radius: 24px;
-  font-size: 16px;
+  font-size: calc(16px * var(--ui-scale));
   font-weight: bold;
   cursor: pointer;
   transition: opacity 0.2s;
 }
 
 .pay-now-btn:disabled {
-  opacity: 0.4;
+  opacity: 0.5;
   cursor: not-allowed;
 }
 
 .qr-check-btn {
+  /* 胶囊统一缩小 20%（视觉与占位同步） */
+  zoom: var(--ui-scale);
   margin-top: 10px;
   padding: 8px 18px;
   border: 1px solid #07c160;
-  background: #fff;
+  background: var(--surface, #fff);
   color: #07c160;
   border-radius: 20px;
   font-size: 14px;
   cursor: pointer;
+}
+/* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+@media (min-width: 768px) {
+  .gateway-body {
+    padding: 16px 0;
+  }
 }
 
 </style>

@@ -14,6 +14,13 @@ export default defineConfig({
     host: '0.0.0.0',
     open: false,
     proxy: {
+      // 开发环境把上传目录也代理到后端：否则 /uploads/xxx 会命中 Vite 的 SPA fallback
+      // 返回 index.html（200 但非图片），图片解码失败只能看到兜底占位；生产由 Nginx 托管 /uploads/
+      '/uploads': {
+        target: 'http://localhost:3000',
+        changeOrigin: true,
+        secure: false
+      },
       '/api': {
         target: 'http://localhost:3000',
         changeOrigin: true,

@@ -6,6 +6,9 @@
   "versionCode": "300",
   "transformPx": false,
   "vueVersion": "3",
+  "uniStatistics": {
+    "enable": false
+  },
   "h5": {
     "router": {
       "mode": "history",
@@ -26,6 +29,8 @@
     "modules": {},
     "distribute": {
       "android": {
+        "minSdkVersion": 26,
+        "targetSdkVersion": 34,
         "permissions": [
           "<uses-permission android:name=\"android.permission.CAMERA\"/>",
           "<uses-permission android:name=\"android.permission.RECORD_AUDIO\"/>",
@@ -40,6 +45,15 @@
           "<uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\"/>",
           "<uses-permission android:name=\"android.permission.WAKE_LOCK\"/>"
         ]
+      },
+      "ios": {
+        "privacyDescription": {
+          "NSCameraUsageDescription": "用于拍摄头像、发布动态图片与实名认证材料",
+          "NSMicrophoneUsageDescription": "用于语音视频通话与录制语音介绍",
+          "NSPhotoLibraryUsageDescription": "用于选择头像、动态配图与资质材料",
+          "NSPhotoLibraryAddUsageDescription": "用于保存图片到相册",
+          "NSLocationWhenInUseUsageDescription": "用于就近推荐线下搭子服务"
+        }
       }
     }
   }

@@ -73,7 +73,7 @@
         </div>
         <div class="detail-footer" v-if="canWrite && detail && isReviewable(detail.status)">
           <button class="btn-reject" :disabled="submitting" @click="review(detail, 'reject')">拒绝</button>
-          <button class="btn-primary" :disabled="submitting" @click="review(detail, 'approve')">通过并发放实名经验</button>
+          <button class="btn-primary" :disabled="submitting" @click="review(detail, 'approve')">通过审核</button>
         </div>
       </div>
     </div>
@@ -85,6 +85,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import adminService from '../../services/adminService'
 import { useAdminApi } from '../../composables/useAdminApi'
 import { useToast } from '../../composables/useToast'
+import { askConfirm } from '../../composables/useConfirm'
 import { hasPermission, readStoredAdmin } from '../../common/adminPermission'
 
 const { page, pageSize, total, totalPages, searchKeyword, filterStatus, formatTime } = useAdminApi()
@@ -145,19 +146,11 @@ const viewDetail = async (item) => {
 const review = async (item, action) => {
   if (submitting.value) return
   const label = action === 'approve' ? '通过' : '拒绝'
-  if (!confirm(`确定要${label}用户 ${item.nickname || item.userId} 的实名认证吗？`)) return
+  if (!(await askConfirm(`确定要${label}用户 ${item.nickname || item.userId} 的实名认证吗？`))) return
   submitting.value = true
   try {
-    const res = await adminService.reviewRealName(item.userId, action)
-    const data = (res && res.data) || {}
-    if (action === 'approve') {
-      const expText = data.expGranted
-        ? `，已发放实名经验 +${data.exp && data.exp.added ? data.exp.added : 100}`
-        : '（经验发放失败，请检查日志）'
-      toast.success('已通过实名认证' + expText)
-    } else {
-      toast.success('已拒绝该实名认证')
-    }
+    await adminService.reviewRealName(item.userId, action)
+    toast.success(action === 'approve' ? '已通过实名认证' : '已拒绝该实名认证')
     showDetail.value = false
     loadList()
   } catch (e) {

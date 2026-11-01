@@ -15,8 +15,7 @@ const makeItem = (id, name, price, extra = {}) => ({
   type: 'frame',
   name,
   price,
-  vipLevel: extra.vipLevel || 0,
-  vipOnly: !!extra.vipLevel,
+  vipOnly: !!extra.vipOnly,
   owned: !!extra.owned,
   using: !!extra.using,
   assets: { style: { border: '3px solid #ddd' } }
@@ -25,11 +24,7 @@ const makeItem = (id, name, price, extra = {}) => ({
 const listPayload = (items, extra = {}) => ({
   data: {
     balance: 5000,
-    lv: 50,
-    vipLevel: 0,
-    needLevel: 45,
-    unlocked: true,
-    types: ['frame', 'badge', 'bubble', 'theme'],
+    types: ['frame', 'bubble', 'theme'],
     items,
     ...extra
   }
@@ -54,13 +49,13 @@ describe('SkinShop（装扮商城服务端化）', () => {
     const wrapper = await mountShop(listPayload([
       makeItem('sf1', '简约白边', 0, { owned: true }),
       makeItem('sf3', '活力橙边', 800),
-      makeItem('sf8', '暗夜流光', 8888, { vipLevel: 4 })
+      makeItem('sf8', '暗夜流光', 8888, { vipOnly: true })
     ]))
     const cards = frameCards(wrapper)
     // 改造前这里有 8 张硬编码卡片；现在服务端给 3 项就只渲染 3 项
     expect(cards.length).toBe(3)
     expect(cards[1].text()).toContain('800')
-    expect(cards[2].text()).toContain('VIP4+')
+    expect(cards[2].text()).toContain('VIP 专属')
     expect(wrapper.find('.balance-value').text()).toBe('5000')
   })
 
@@ -84,7 +79,7 @@ describe('SkinShop（装扮商城服务端化）', () => {
   })
 
   it('购买只提交 skinId，扣款金额与余额都以服务端回传为准', async () => {
-    const wrapper = await mountShop(listPayload([makeItem('sf8', '暗夜流光', 8888, { vipLevel: 4 })]))
+    const wrapper = await mountShop(listPayload([makeItem('sf8', '暗夜流光', 8888, { vipOnly: true })]))
     await skins.purchase.mockResolvedValue({
       data: { skin: { id: 'sf8' }, charged: 8888, alreadyOwned: false, balance: 112 }
     })
@@ -99,18 +94,18 @@ describe('SkinShop（装扮商城服务端化）', () => {
     expect(frameCards(wrapper)[0].classes()).toContain('using')
   })
 
-  it('服务端拒绝（等级不足）时提示服务端原因，卡片状态不变', async () => {
-    const wrapper = await mountShop(listPayload([makeItem('sf3', '活力橙边', 800)]))
-    const error = new Error('等级不足：解锁装扮商城需要 Lv.45（当前 Lv.3）')
+  it('服务端拒绝（VIP 专属）时提示服务端原因，卡片状态不变', async () => {
+    const wrapper = await mountShop(listPayload([makeItem('sf8', '暗夜流光', 8888, { vipOnly: true })]))
+    const error = new Error('需要开通 VIP 才可购买')
     error.status = 422
     await skins.purchase.mockRejectedValue(error)
 
     await frameCards(wrapper)[0].trigger('click')
     await flushPromises()
 
-    expect(wrapper.find('.toast').text()).toContain('Lv.45')
+    expect(wrapper.find('.toast').text()).toContain('需要开通 VIP')
     expect(frameCards(wrapper)[0].classes()).not.toContain('using')
-    expect(frameCards(wrapper)[0].text()).toContain('800')
+    expect(frameCards(wrapper)[0].text()).toContain('VIP 专属')
   })
 
   it('余额不足不再由本地预判拦截，交给服务端判定', async () => {
@@ -126,9 +121,10 @@ describe('SkinShop（装扮商城服务端化）', () => {
     expect(wrapper.find('.toast').text()).toContain('金币不足')
   })
 
-  it('等级未解锁时给出解锁提示', async () => {
-    const wrapper = await mountShop(listPayload([makeItem('sf1', '简约白边', 0)], { unlocked: false, lv: 12 }))
-    expect(wrapper.find('.toast').text()).toContain('装扮商城需 Lv.45 解锁')
+  it('商城不再有等级门槛：不带 unlocked/lv 字段的响应正常渲染全部卡片', async () => {
+    const wrapper = await mountShop(listPayload([makeItem('sf1', '简约白边', 0)]))
+    expect(frameCards(wrapper).length).toBe(1)
+    expect(wrapper.find('.toast').exists()).toBe(false)
   })
 
   it('不再把拥有关系写进 localStorage', async () => {

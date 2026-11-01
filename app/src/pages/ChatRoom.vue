@@ -1,26 +1,39 @@
 <template>
   <view class="chat-room">
     <view class="header">
-      <text class="back-btn" @click="goBack">←</text>
-      <view class="avatar-mini avatar-frame" :style="avatarFrameStyle" @click="goUserProfile">
-        <SafeImage :src="userInfo.avatar" alt="" :fallback="userInfo.nickName" mode="aspectFill" />
+      <view class="back-btn" aria-label="返回" @click="goBack">
+        <AppIcon name="chevron-left" :size="18" />
+        <text>返回</text>
       </view>
-      <text class="nickname">{{ userInfo.nickName }}</text>
-      <text class="badge-tag" v-if="selectedBadge" :style="selectedBadge.style">
-        <text class="badge-icon">{{ selectedBadge.icon }}</text>
-        {{ selectedBadge.label }}
-      </text>
-      <text class="online-status" v-if="userInfo.isOnline">在线</text>
-      <text class="more-btn" @click="showMoreMenu = true">•••</text>
+
+      <view class="header-user" @click="goUserProfile">
+        <view class="avatar-mini avatar-frame" :style="avatarFrameStyle">
+          <SafeImage class="avatar-mini-img" :src="userInfo.avatar" alt="" :fallback="userInfo.nickName" mode="aspectFill" />
+        </view>
+        <view class="header-user-info">
+          <view class="header-name-row">
+            <text class="nickname">{{ userInfo.nickName }}</text>
+          </view>
+          <view class="header-status" :class="{ online: userInfo.isOnline }">
+            <text class="status-dot"></text>
+            <text>{{ userInfo.isOnline ? '在线' : '离线' }}</text>
+          </view>
+        </view>
+      </view>
+
+      <view class="header-icon-btn" role="button" aria-label="更多" @click="showMoreMenu = true">
+        <AppIcon name="more-horizontal" :size="20" />
+      </view>
     </view>
     
     <view class="messages" ref="messagesRef" @scroll="handleScroll">
       <view class="date-divider" v-if="showDateDivider">
         <text>{{ currentDateText }}</text>
+        <text v-if="firstMessageTime" class="divider-time">{{ firstMessageTime }}</text>
       </view>
 
       <view v-if="messages.length === 0 && !loadingMessages" class="empty-chat">
-        <text class="empty-icon">💬</text>
+        <AppIcon class="empty-icon" name="message" :size="48" />
         <view>暂无消息，发送一条消息开始聊天吧</view>
       </view>
       
@@ -29,9 +42,9 @@
           <SafeImage class="avatar" :src="msg.isOwn ? myInfo.avatar : userInfo.avatar" alt="" :fallback="msg.isOwn ? myInfo.nickName : userInfo.nickName" mode="aspectFill" />
         </view>
         <view class="content">
-          <view class="time" v-if="shouldShowTime(index)">{{ formatTime(msg.createTime) }}</view>
-          <view 
-            class="bubble" 
+          <view
+            class="bubble"
+            :class="{ 'bubble-system': msg.type === 'system' }"
             @click="handleMessageClick(msg)"
             @contextmenu.prevent="showMessageMenu(msg, $event)"
           >
@@ -39,32 +52,87 @@
               {{ msg.content }}
             </template>
             <template v-else-if="msg.type === 'image'">
-              <image mode="aspectFill" class="image-msg" :src="msg.content" alt="" @click.stop="previewImage(msg)" />
+              <!-- 阅后即焚已焚毁：双方都只看到占位（发送方据此知道「已查看」） -->
+              <view v-if="msg.burnViewed && msg.burnAfterRead" class="burn-done">
+                <AppIcon name="flame" :size="18" />
+                <text>{{ msg.isOwn ? '已查看 · 内容已焚毁' : '内容已焚毁' }}</text>
+              </view>
+              <!-- 付费未解锁：只展示价格与解锁入口，不渲染原图 -->
+              <view v-else-if="msg.locked" class="media-lock" @click.stop="confirmUnlockPaidMessage(msg)">
+                <AppIcon name="lock" :size="26" />
+                <text class="media-lock-price">支付 {{ msg.payPrice }} 金币解锁</text>
+                <text class="media-lock-tip">点击支付后查看图片</text>
+              </view>
+              <view v-else class="media-wrap">
+                <SafeImage mode="aspectFill" class="image-msg" :src="msg.content" :fallback="'图片'" @click.stop="openMediaMessage(msg)" />
+                <view v-if="msg.burnAfterRead && !msg.isOwn" class="media-burn-flag">
+                  <AppIcon name="flame" :size="12" /><text>阅后即焚</text>
+                </view>
+                <view v-if="msg.isOwn && msg.payPrice > 0" class="media-paid-flag">
+                  <AppIcon name="coins" :size="12" /><text>{{ msg.paidUnlocked ? '已解锁' : '待支付' }} {{ msg.payPrice }}金币</text>
+                </view>
+                <!-- 上传进度：发送中在气泡上盖进度条与百分比 -->
+                <view v-if="msg.isOwn && msg.status === 'sending'" class="media-progress">
+                  <view class="media-progress-bar">
+                    <view class="media-progress-inner" :style="{ width: (Number(msg.progress) || 0) + '%' }"></view>
+                  </view>
+                  <text class="media-progress-text">{{ Number(msg.progress) || 0 }}%</text>
+                </view>
+              </view>
             </template>
             <template v-else-if="msg.type === 'video'">
-              <view class="video-msg" @click.stop="previewVideo(msg)">
-                <!-- App 端没有真实视频缩略图：本地临时路径或视频直链塞进 image 都会裂图，改深色占位 -->
-                <image v-if="!isApp" mode="scaleToFill" class="video-thumbnail" :src="msg.thumbnail || msg.content" alt="" />
-                <view v-else class="video-thumbnail video-thumbnail-placeholder"></view>
-                <text class="video-play-icon">▶️</text>
-                <text class="video-duration">{{ msg.duration }}</text>
+              <view v-if="msg.burnViewed && msg.burnAfterRead" class="burn-done">
+                <AppIcon name="flame" :size="18" />
+                <text>{{ msg.isOwn ? '已查看 · 内容已焚毁' : '内容已焚毁' }}</text>
+              </view>
+              <view v-else-if="msg.locked" class="media-lock" @click.stop="confirmUnlockPaidMessage(msg)">
+                <AppIcon name="lock" :size="26" />
+                <text class="media-lock-price">支付 {{ msg.payPrice }} 金币解锁</text>
+                <text class="media-lock-tip">点击支付后观看视频</text>
+              </view>
+              <view v-else class="media-wrap">
+                <view class="video-msg" @click.stop="openMediaMessage(msg)">
+                  <!-- H5：image 标签无法解析视频流（只会裂图走占位），用 <video preload="metadata">
+                       直接渲染首帧，本地 blob 与远端 mp4 都能出预览；无 controls，点击冒泡到预览。
+                       uni-video 内部绝对定位不撑高度，必须显式给宽高比，否则盒子塌缩看不到画面 -->
+                  <video v-if="!isApp" class="video-thumbnail" :style="{ aspectRatio: msg.videoRatio || '16 / 9' }" :src="msg.thumbnail || msg.content" preload="metadata" muted playsinline disablepictureinpicture></video>
+                  <!-- App 端没有真实视频缩略图：本地临时路径或视频直链塞进 image 都会裂图，改深色占位 -->
+                  <view v-else class="video-thumbnail video-thumbnail-placeholder"></view>
+                  <AppIcon class="video-play-icon" name="play" :size="32" />
+                  <text v-if="formatVideoDuration(msg.duration)" class="video-duration">{{ formatVideoDuration(msg.duration) }}</text>
+                </view>
+                <view v-if="msg.burnAfterRead && !msg.isOwn" class="media-burn-flag">
+                  <AppIcon name="flame" :size="12" /><text>阅后即焚</text>
+                </view>
+                <view v-if="msg.isOwn && msg.payPrice > 0" class="media-paid-flag">
+                  <AppIcon name="coins" :size="12" /><text>{{ msg.paidUnlocked ? '已解锁' : '待支付' }} {{ msg.payPrice }}金币</text>
+                </view>
+                <view v-if="msg.isOwn && msg.status === 'sending'" class="media-progress">
+                  <view class="media-progress-bar">
+                    <view class="media-progress-inner" :style="{ width: (Number(msg.progress) || 0) + '%' }"></view>
+                  </view>
+                  <text class="media-progress-text">{{ Number(msg.progress) || 0 }}%</text>
+                </view>
               </view>
             </template>
             <template v-else-if="msg.type === 'audio'">
               <view class="audio-msg" @click.stop="toggleAudio(msg)">
-                <text class="icon" :class="{ playing: playingAudioId === msg.id }">
-                  {{ playingAudioId === msg.id ? '⏸️' : '🔊' }}
-                </text>
-                <text class="waveform" v-if="playingAudioId === msg.id">
+                <AppIcon
+                  class="icon"
+                  :class="{ playing: playingAudioId === msg.id }"
+                  :name="playingAudioId === msg.id ? 'pause' : 'volume-2'"
+                  :size="18"
+                />
+                <view class="waveform" v-if="playingAudioId === msg.id">
                   <text v-for="i in 5" :key="i" class="bar" :style="{ animationDelay: `${i * 0.1}s` }"></text>
-                </text>
+                </view>
                 <text class="duration">{{ msg.duration }}''</text>
               </view>
             </template>
             <template v-else-if="msg.type === 'location'">
               <view class="location-msg">
                 <view class="location-map">
-                  <text class="location-icon">📍</text>
+                  <AppIcon class="location-icon" name="map-pin" :size="26" />
                 </view>
                 <view class="location-info">
                   <text class="location-title">{{ msg.title }}</text>
@@ -75,7 +143,7 @@
             <template v-else-if="msg.type === 'gift'">
               <view class="gift-msg" :class="{ 'gift-msg-luxury': msg.giftType === 1 }">
                 <text class="gift-msg-badge" v-if="msg.giftType === 1">豪华</text>
-                <image mode="aspectFit" v-if="msg.icon && /^https?:/.test(msg.icon)" class="gift-icon-img" :src="msg.icon" alt="" />
+                <SafeImage mode="aspectFit" v-if="msg.icon && /^https?:/.test(msg.icon)" class="gift-icon-img" :src="msg.icon" :fallback="msg.name || '礼物'" />
                 <text v-else class="gift-icon">{{ msg.icon }}</text>
                 <text class="gift-content">赠送了 {{ msg.count }} 个 {{ msg.name }}</text>
               </view>
@@ -86,14 +154,14 @@
                 :class="{ opened: msg.packetReceived, expired: msg.packetExpired }"
                 @click.stop="openRedPacket(msg)"
               >
-                <view class="redpacket-icon">🧧</view>
+                <view class="redpacket-icon"><AppIcon name="red-packet" :size="32" /></view>
                 <view class="redpacket-content">
                   <text class="redpacket-title">{{ msg.message }}</text>
                   <text class="redpacket-info">
-                    普通红包 · {{ msg.count }}个 · ¥{{ msg.amount }}
+                    普通红包 · {{ msg.count }} 个 · {{ msg.amount }} 金币
                   </text>
                   <text class="redpacket-status" v-if="msg.packetReceived">
-                    已领取 ¥{{ formatAmount(msg.packetAmount) }}
+                    已领取 {{ formatAmount(msg.packetAmount) }} 金币
                   </text>
                   <text class="redpacket-status expired" v-else-if="msg.packetExpired">
                     已过期或已领完
@@ -110,13 +178,17 @@
               <text class="recalled-text">消息已撤回</text>
             </template>
           </view>
-          <view class="status">
-            <text v-if="msg.isOwn" class="send-status">
-              <text v-if="msg.status === 'sending'">发送中...</text>
-              <text v-else-if="msg.status === 'failed'" class="failed" @click="retrySend(msg)">发送失败</text>
-              <text v-else-if="msg.status === 'sent'">✓</text>
-              <text v-else-if="msg.status === 'read'" class="read-icon">已读</text>
-            </text>
+          <!-- 时间与发送状态放在消息内容右下角；首条消息的时间已并到上方日期分隔条 -->
+          <view class="message-meta" v-if="(index > 0 && shouldShowTime(index)) || (msg.isOwn && msg.status)">
+            <text class="time" v-if="index > 0 && shouldShowTime(index)">{{ formatTime(msg.createTime) }}</text>
+            <view class="status">
+              <view v-if="msg.isOwn" class="send-status">
+                <text v-if="msg.status === 'sending'">发送中…</text>
+                <text v-else-if="msg.status === 'failed'" class="failed" @click="retrySend(msg)">发送失败</text>
+                <AppIcon v-else-if="msg.status === 'sent'" name="check" :size="14" />
+                <text v-else-if="msg.status === 'read'" class="read-icon">已读</text>
+              </view>
+            </view>
           </view>
         </view>
       </view>
@@ -127,12 +199,12 @@
           <text></text>
           <text></text>
         </view>
-        <text>{{ userInfo.nickName }}正在输入...</text>
+        <text>{{ userInfo.nickName }}正在输入…</text>
       </view>
     </view>
     
-    <view v-if="showMoreMenu" class="modal" @click.self="showMoreMenu = false">
-      <view class="more-menu">
+    <view v-if="showMoreMenu" class="modal" @click="showMoreMenu = false">
+      <view class="more-menu" @click.stop>
         <view class="menu-item" @click="goUserProfile">查看资料</view>
         <view class="menu-item" @click="blockUser">拉黑</view>
         <view class="menu-item" @click="openReport">举报</view>
@@ -141,18 +213,24 @@
     </view>
 
     <view v-if="showMessageContextMenu" class="modal" @click.self="showMessageContextMenu = false">
-      <view class="context-menu" :style="contextMenuStyle">
+      <view ref="contextMenuRef" class="context-menu" :style="contextMenuStyle">
         <view class="context-item" v-if="selectedMessage?.isOwn" @click="revokeMessage(selectedMessage)">撤回</view>
         <view class="context-item" v-if="selectedMessage && !selectedMessage.isOwn && selectedMessage.type !== 'system'" @click="openReportMessage(selectedMessage)">举报</view>
         <view class="context-item" @click="copyMessage(selectedMessage)">复制</view>
         <view class="context-item" @click="forwardMessage(selectedMessage)">转发</view>
+        <!-- 下载/保存：阅后即焚与未解锁内容在 downloadMedia 内会明确拒绝 -->
+        <view
+          class="context-item"
+          v-if="selectedMessage && (selectedMessage.type === 'image' || selectedMessage.type === 'video')"
+          @click="downloadAndClose(selectedMessage)"
+        >下载</view>
         <view class="context-item cancel" @click="showMessageContextMenu = false">取消</view>
       </view>
     </view>
     
     <view class="bottom-bar">
       <view class="voice-btn" @click="toggleVoice">
-        {{ isVoice ? '⌨️' : '🎤' }}
+        <AppIcon :name="isVoice ? 'keyboard' : 'mic'" :size="22" />
       </view>
       <view class="input-wrapper">
         <input 
@@ -160,7 +238,7 @@
           class="text-input" 
           type="text" 
           v-model="text" 
-          placeholder="请输入..." 
+          placeholder="请输入消息" 
           @keyup.enter="sendText"
           @input="handleInput"
         />
@@ -172,7 +250,7 @@
             @mousedown.prevent="startRecord"
             @mouseup="endRecord"
             @mouseleave="endRecord">
-            <text class="record-icon">{{ isRecording ? '🔴' : '🎤' }}</text>
+            <AppIcon class="record-icon" :name="isRecording ? 'record-dot' : 'mic'" :size="20" />
             <text class="record-text">{{ isRecording ? '松开发送' : '按住录音' }}</text>
             <text class="record-time" v-if="isRecording">{{ recordDuration }}</text>
           </view>
@@ -180,8 +258,8 @@
       </view>
       <!-- 移动端软键盘的回车不一定触发 keyup.enter：有内容时显示发送按钮，避免发不出消息 -->
       <view v-if="!isVoice && text && text.trim()" class="send-btn" @click="sendText">发送</view>
-      <view class="emoji-btn" @click="toggleEmoji">😊</view>
-      <view class="add-btn" @click="toggleAdd">+</view>
+      <view class="emoji-btn" @click="toggleEmoji"><AppIcon name="smile" :size="22" /></view>
+      <view class="add-btn" @click="toggleAdd"><AppIcon name="plus" :size="22" /></view>
     </view>
     
     <view v-if="showEmoji" class="emoji-panel">
@@ -191,7 +269,7 @@
           :key="index" 
           :class="['tab', { active: activeEmojiTab === index }]"
           @click="activeEmojiTab = index"
-        >{{ tab }}</text>
+        ><AppIcon :name="tab" :size="20" /></text>
       </view>
       <view class="emoji-content">
         <view class="emoji-item" v-for="emoji in currentEmojis" :key="emoji" @click="selectEmoji(emoji)">
@@ -200,42 +278,114 @@
       </view>
     </view>
     
-    <view v-if="showAdd" class="add-panel">
-      <view class="add-item" @click="selectImage">📷 图片</view>
-      <view class="add-item" @click="selectVideo">🎬 视频</view>
-      <view class="add-item" @click="makeCall">📞 语音通话<text class="add-price" v-if="callRates.voicePrice">{{ callRates.voicePrice }}金币/分钟</text></view>
-      <view class="add-item" @click="makeVideoCall">📹 视频通话<text class="add-price" v-if="callRates.videoPrice">{{ callRates.videoPrice }}金币/分钟</text></view>
-      <view class="add-item" @click="selectLocation">📍 位置</view>
-      <view class="add-item" @click="selectGift">🎁 礼物</view>
-      <view class="add-item" @click="selectRedPacket">🧧 红包</view>
-    </view>
+    <!-- 「+」功能面板：底部浮层，样式与「发送图片」面板保持一致 -->
+    <transition name="add-sheet">
+      <view
+        v-if="showAdd"
+        class="add-panel-mask"
+        :style="{ bottom: addPanelBottom + 'px' }"
+        @click.self="showAdd = false"
+      >
+        <view class="add-panel" @click.stop>
+          <view class="add-item" @click="selectImage"><AppIcon name="camera" :size="22" /><text>图片</text></view>
+          <view class="add-item" @click="selectVideo"><AppIcon name="video" :size="22" /><text>视频</text></view>
+          <view class="add-item" @click="makeCall"><AppIcon name="phone" :size="22" /><text>语音通话</text><text class="add-price" v-if="callRates.voicePrice">{{ callRates.voicePrice }} 金币/分钟</text></view>
+          <view class="add-item" @click="makeVideoCall"><AppIcon name="video" :size="22" /><text>视频通话</text><text class="add-price" v-if="callRates.videoPrice">{{ callRates.videoPrice }} 金币/分钟</text></view>
+          <view class="add-item" @click="selectLocation"><AppIcon name="map-pin" :size="22" /><text>位置</text></view>
+          <view class="add-item" @click="selectGift"><AppIcon name="gift" :size="22" /><text>礼物</text></view>
+          <view class="add-item" @click="selectRedPacket"><AppIcon name="red-packet" :size="22" /><text>红包</text></view>
+        </view>
+      </view>
+    </transition>
+
+    <!-- 图片/视频发送选项：原图上传 / 阅后即焚 / 付费查看（金额自定义） -->
+    <MediaSendOptions
+      :visible="showMediaOptions"
+      :media-type="pendingMedia ? pendingMedia.type : 'image'"
+      :preview-url="pendingMedia ? pendingMedia.previewUrl : ''"
+      :file-name="pendingMedia ? pendingMedia.fileName : ''"
+      :file-size="pendingMedia ? pendingMedia.fileSize : 0"
+      :width="pendingMedia ? pendingMedia.width : 0"
+      :height="pendingMedia ? pendingMedia.height : 0"
+      :duration="pendingMedia ? pendingMedia.durationSec : 0"
+      @pick="onMediaPick"
+      @cancel="onMediaOptionsCancel"
+      @confirm="onMediaOptionsConfirm"
+    />
+
+    <!-- 语音/视频通话确认：底部弹层，先展示单价与余额再发起 -->
+    <transition name="add-sheet">
+      <view v-if="callConfirm.visible" class="add-panel-mask" @click.self="closeCallConfirm">
+        <view class="call-confirm" @click.stop>
+          <view class="call-confirm-head">
+            <text class="call-confirm-title">{{ callTypeText }}</text>
+            <view class="call-confirm-close" @click="closeCallConfirm"><AppIcon name="x" :size="18" /></view>
+          </view>
+          <view class="call-confirm-info">
+            <view class="call-confirm-row">
+              <text class="call-confirm-label">呼叫对方</text>
+              <text class="call-confirm-value">{{ userInfo.nickName || '对方' }}</text>
+            </view>
+            <view class="call-confirm-row">
+              <text class="call-confirm-label">通话单价</text>
+              <text class="call-confirm-value price">{{ callPrice > 0 ? callPrice + ' 金币/分钟' : '免费' }}</text>
+            </view>
+            <view class="call-confirm-row">
+              <text class="call-confirm-label">金币余额</text>
+              <text class="call-confirm-value">{{ userBalance.toFixed(2) }} 金币</text>
+            </view>
+          </view>
+          <text class="call-confirm-tip" v-if="callPrice > 0">通话按分钟计费，余额不足时自动结束</text>
+          <text class="call-confirm-tip" v-else>本次通话免费</text>
+          <view class="call-confirm-footer">
+            <view class="call-confirm-btn cancel" @click="closeCallConfirm">取消</view>
+            <view class="call-confirm-btn confirm" @click="confirmCall">开始通话</view>
+          </view>
+        </view>
+      </view>
+    </transition>
+
+    <!-- 阅后即焚安全查看器：防截屏提示/拦截 + 看完即焚 -->
+    <BurnMediaViewer
+      :visible="showBurnViewer"
+      :media-type="burnMedia.type"
+      :url="burnMedia.url"
+      :watermark-text="burnWatermark"
+      @viewed="onBurnViewed"
+      @close="onBurnClose"
+      @blocked="onBurnBlocked"
+    />
 
     <view v-if="showImagePreview" class="modal" @click.self="showImagePreview = false">
       <view class="image-preview">
-        <image class="preview-img" mode="aspectFit" style="width:90vw;height:80vh;" :src="previewImageUrl" />
-        <text class="close-btn" @click="showImagePreview = false">✕</text>
+        <SafeImage class="preview-img" mode="aspectFit" :src="previewImageUrl" :fallback="'图片'" style="width:90vw;height:80vh;" />
+        <AppIcon class="close-btn" name="x" :size="24" @click="showImagePreview = false" />
       </view>
     </view>
 
     <view v-if="showVideoPreview" class="modal" @click.self="showVideoPreview = false">
       <view class="video-preview">
         <video :src="previewVideoUrl" controls autoplay></video>
-        <text class="close-btn" @click="showVideoPreview = false">✕</text>
+        <AppIcon class="close-btn" name="x" :size="24" @click="showVideoPreview = false" />
       </view>
     </view>
 
-    <view v-if="showLocationSelector" class="modal" @click.self="showLocationSelector = false">
-      <view class="location-modal">
-        <view class="modal-header">
-          <text class="modal-title">选择位置</text>
-          <text class="modal-close" @click="showLocationSelector = false">✕</text>
-        </view>
+    <CenterModal
+      :model-value="showLocationSelector"
+      title="选择位置"
+      :teleport="false"
+      overlay-class="modal location-overlay"
+      box-class="location-modal"
+      placement="bottom"
+      max-width="100%"
+      @update:model-value="showLocationSelector = $event"
+    >
         <view class="location-body">
           <view class="location-search">
             <input 
               type="text" 
               v-model="locationSearch" 
-              placeholder="搜索地址..." 
+              placeholder="搜索地址" 
               class="search-input"
             />
           </view>
@@ -281,17 +431,17 @@
               <input v-model="selectedStreet" class="location-select" placeholder="请输入街道（可自定义）" />
             </view>
           </view>
-          <view class="current-location" @click="useCurrentLocation">
-            <text class="location-icon">📍</text>
+          <view class="current-location" role="button" @click="useCurrentLocation">
+            <AppIcon class="location-icon" name="map-pin" :size="18" />
             <text>使用当前位置</text>
           </view>
         </view>
-        <view class="modal-footer">
-          <button class="modal-btn cancel" @click="showLocationSelector = false">取消</button>
-          <button class="modal-btn confirm" @click="sendLocation">发送位置</button>
-        </view>
-      </view>
-    </view>
+
+      <template #footer>
+        <button class="modal-btn cancel" @click="showLocationSelector = false">取消</button>
+        <button class="modal-btn confirm" @click="sendLocation">发送位置</button>
+      </template>
+    </CenterModal>
 
     <GiftList 
       :visible="showGiftPanel" 
@@ -308,13 +458,13 @@
           <video v-if="giftEffect.animation && isVideoUrl(giftEffect.animation)" :src="giftEffect.animation" class="effect-video" autoplay loop muted playsinline></video>
           <image v-else-if="giftEffect.animation" class="gift-effect-img" mode="aspectFit" style="width:160px;height:160px;" :src="giftEffect.animation" />
           <image v-else-if="giftEffect.icon" class="gift-effect-img" mode="aspectFit" style="width:160px;height:160px;" :src="giftEffect.icon" />
-          <text v-else>👑</text>
+          <AppIcon v-else name="crown" :size="64" style="color: #ffd700" />
         </view>
         <view class="effect-title">豪华礼物</view>
         <view class="effect-name">{{ giftEffect.name }}</view>
         <view class="effect-count">x{{ giftEffect.count }}</view>
         <view class="effect-particles">
-          <text v-for="i in 16" :key="i" class="particle" :style="{ left: (5 + i * 6) + '%', animationDelay: (i * 0.08) + 's' }">✨</text>
+          <AppIcon v-for="i in 16" :key="i" class="particle" name="sparkles" :size="18" :style="{ left: (5 + i * 6) + '%', animationDelay: (i * 0.08) + 's' }" />
         </view>
       </view>
     </view>
@@ -335,18 +485,21 @@
       @submitted="onReported"
     />
     
-    <view v-if="showForwardPanel" class="modal" @click.self="showForwardPanel = false">
-      <view class="forward-modal">
-        <view class="modal-header">
-          <text class="modal-title">转发给好友</text>
-          <text class="modal-close" @click="showForwardPanel = false">✕</text>
-        </view>
+    <CenterModal
+      :model-value="showForwardPanel"
+      title="转发给好友"
+      :teleport="false"
+      overlay-class="modal"
+      box-class="forward-modal"
+      max-width="400px"
+      @update:model-value="showForwardPanel = $event"
+    >
         <view class="forward-body">
           <view class="forward-search">
             <input 
               type="text" 
               v-model="forwardSearch" 
-              placeholder="搜索好友..." 
+              placeholder="搜索好友" 
               class="search-input"
             />
           </view>
@@ -355,6 +508,7 @@
               v-for="friend in forwardFriends" 
               :key="friend.id" 
               class="forward-item"
+              role="button"
               @click="confirmForward(friend)"
             >
               <SafeImage :src="friend.avatar" class="forward-avatar" :fallback="friend.nickName" mode="aspectFill" />
@@ -366,24 +520,29 @@
             </view>
           </view>
         </view>
-      </view>
-    </view>
+    </CenterModal>
 
-    <view v-if="confirmDialog.show" class="modal" @click.self="confirmDialog.onCancel">
-      <view class="confirm-dialog">
-        <view class="confirm-dialog-body">{{ confirmDialog.message }}</view>
-        <view class="confirm-dialog-actions">
-          <button class="cancel-btn" @click="confirmDialog.onCancel">取消</button>
-          <button class="confirm-btn" @click="confirmDialog.onConfirm">确定</button>
-        </view>
+    <CenterModal
+      :model-value="confirmDialog.show"
+      :teleport="false"
+      :show-header="false"
+      overlay-class="modal"
+      box-class="confirm-dialog"
+      max-width="300px"
+      @update:model-value="!$event && confirmDialog.onCancel()"
+    >
+      <view class="confirm-dialog-body">{{ confirmDialog.message }}</view>
+      <view class="confirm-dialog-actions">
+        <button class="cancel-btn" @click="confirmDialog.onCancel">取消</button>
+        <button class="confirm-btn" @click="confirmDialog.onConfirm">确定</button>
       </view>
-    </view>
+    </CenterModal>
   </view>
 </template>
 
 <script setup>
 import { streetData } from '../data/china-streets'
-import { ref, reactive, nextTick, onMounted, onUnmounted, computed } from 'vue';
+import { ref, reactive, nextTick, onMounted, onUnmounted, computed, watch } from 'vue';
 import { useRouter, useRoute } from '@/common/route';
 import { useUserStore } from '../store/user-info';
 import { useChatStore } from '../store/chat';
@@ -395,23 +554,35 @@ import { isApp } from '../common/platform';
 import giftService from '../services/giftService';
 import { uploadFile } from '../services/uploadService';
 import socketService from '../services/socketService';
-import { formatClock, toMs } from '../common/time';
+import { formatClock } from '../common/time';
 import authService from '../services/authService';
 import GiftList from '../components/gift-list/gift-list.vue';
 import RedPacketPanel from '../components/RedPacketPanel.vue';
-import { upgradeViaP2P } from '../services/p2pFetchService';
+import { upgradeViaP2P, checkPeerOnline } from '../services/p2pFetchService';
 import ReportModal from '../components/report-modal/report-modal.vue';
 import { toast } from '../composables/useToast';
 import { DEFAULT_AVATAR, STORAGE_KEYS } from '../common/constants';
 import { provinceList, cityData as chinaCityData } from '../data/china-regions';
 import { applyRevokedState, isRevokedMessage, isChatMessageExpired } from '../utils/chatMessage';
+import { shouldShowTimeDivider, formatDateDivider } from '../utils/chatTimeline';
+import { clampPopoverPosition } from '../utils/popover';
+import {
+  MAX_RECORD_SECONDS,
+  formatClockDuration,
+  formatVideoDuration,
+  resolveDeadlineDelay
+} from '../utils/mediaTime';
 import SafeImage from '../components/SafeImage.vue'
+import CenterModal from '../components/ui/CenterModal.vue'
+import AppIcon from '../components/AppIcon.vue'
+// 图片/视频发送选项（原图 / 阅后即焚 / 付费查看）与阅后即焚安全查看器
+import MediaSendOptions from '../components/MediaSendOptions.vue'
+import BurnMediaViewer from '../components/BurnMediaViewer.vue'
 
 const router = useRouter();
 const route = useRoute();
 const userStore = useUserStore();
 const chatStore = useChatStore();
-const selectedBadge = ref(null);
 const avatarFrameStyle = ref({});
 
 const confirmDialog = reactive({ show: false, message: '', onConfirm: () => {}, onCancel: () => {} })
@@ -426,10 +597,6 @@ const showConfirm = (message) => {
 
 const loadVipItems = () => {
   try {
-    const savedBadge = localStorage.getItem('selectedBadge');
-    if (savedBadge) {
-      selectedBadge.value = JSON.parse(savedBadge);
-    }
     const savedFrame = localStorage.getItem('selectedAvatarFrame');
     if (savedFrame) {
       const frame = JSON.parse(savedFrame);
@@ -445,9 +612,16 @@ const userInfo = ref({
  isOnline: false
 });
 const myInfo = ref({
- userId: 0,
- nickName: '',
- avatar: DEFAULT_AVATAR,
+  userId: 0,
+  nickName: '',
+  avatar: DEFAULT_AVATAR,
+});
+// 阅后即焚水印：系统级截屏拦不住，靠水印做事后溯源（谁的设备看了谁的内容）
+const burnWatermark = computed(() => {
+  const uid = Number(myInfo.value.userId) || 0;
+  const nick = String(myInfo.value.nickName || '').trim();
+  if (nick && uid) return `${nick} ${uid}`;
+  return uid ? String(uid) : '阅后即焚';
 });
 const loadingMessages = ref(false);
 const messages = ref([]);
@@ -457,12 +631,50 @@ const isRecording = ref(false);
 const recordDuration = ref('');
 const showEmoji = ref(false);
 const showAdd = ref(false);
+// 「+」面板遮罩的下边界：让出底部输入栏，保持「+」按钮可点击收起面板
+const addPanelBottom = ref(0);
+// 「+」面板点击外部关闭的判定：遮罩只覆盖输入栏以上区域，画布外、底部输入栏等
+// 遮罩未覆盖的地方点击时也要收起面板；点「+」按钮本身交给 toggleAdd 处理
+let addPanelOutsideHandler = null
+const bindAddPanelOutside = () => {
+  if (typeof document === 'undefined' || addPanelOutsideHandler) return
+  addPanelOutsideHandler = (e) => {
+    const target = e.target
+    if (target && target.closest && (target.closest('.add-panel') || target.closest('.add-btn'))) return
+    showAdd.value = false
+  }
+  document.addEventListener('click', addPanelOutsideHandler, true)
+}
+const unbindAddPanelOutside = () => {
+  if (typeof document === 'undefined' || !addPanelOutsideHandler) return
+  document.removeEventListener('click', addPanelOutsideHandler, true)
+  addPanelOutsideHandler = null
+}
+// 「+」功能面板打开时锁定页面滚动，关闭时恢复，避免遮罩下滑动背后会话列表
+watch(showAdd, (v) => {
+  if (typeof document === 'undefined') return
+  if (v) {
+    document.body.style.overflow = 'hidden'
+    bindAddPanelOutside()
+    nextTick(() => {
+      const bar = document.querySelector('.bottom-bar')
+      if (bar) addPanelBottom.value = bar.offsetHeight
+    })
+  } else {
+    document.body.style.overflow = ''
+    unbindAddPanelOutside()
+  }
+});
 const callRates = ref({ voicePrice: 0, videoPrice: 0 })
 const loadCallRates = () => {
   const saved = localStorage.getItem('callSettings')
   if (saved) {
     const s = JSON.parse(saved)
-    callRates.value = { voicePrice: s.voicePrice || 0, videoPrice: s.videoPrice || 0 }
+    // 开关（voice/video）控制是否收费：关闭时单价为 0（免费通话），开启时按设置的单价计费
+    callRates.value = {
+      voicePrice: s.voice ? (s.voicePrice || 0) : 0,
+      videoPrice: s.video ? (s.videoPrice || 0) : 0
+    }
   }
 }
 const showMoreMenu = ref(false);
@@ -472,6 +684,31 @@ const showVideoPreview = ref(false);
 const showLocationSelector = ref(false);
 const showGiftPanel = ref(false);
 const showRedPacketPanel = ref(false);
+// 媒体发送选项面板：选中图片/视频后先确认发送方式，再走上传
+const showMediaOptions = ref(false);
+const pendingMedia = ref(null);
+// 语音/视频通话确认弹层：先展示单价与余额，避免误触直接发起计费通话
+const callConfirm = ref({ visible: false, type: 'audio' });
+const callTypeText = computed(() => (callConfirm.value.type === 'video' ? '视频通话' : '语音通话'));
+const callPrice = computed(() => {
+  const price = callConfirm.value.type === 'video' ? callRates.value.videoPrice : callRates.value.voicePrice;
+  return Number(price) || 0;
+});
+const openCallConfirm = (type) => {
+  callConfirm.value = { visible: true, type };
+  showAdd.value = false;
+};
+const closeCallConfirm = () => {
+  callConfirm.value = { visible: false, type: callConfirm.value.type };
+};
+const confirmCall = () => {
+  const type = callConfirm.value.type === 'video' ? 'video' : 'audio';
+  closeCallConfirm();
+  goCall(type);
+};
+// 阅后即焚安全查看器（防截屏/防录屏 + 一次即焚）
+const showBurnViewer = ref(false);
+const burnMedia = ref({ url: '', type: 'image', messageId: 0 });
 const showReport = ref(false);
 // 举报目标：1=用户（会话级入口）、4=聊天消息（气泡右键入口，举报后冻结该消息的自动撤回/销毁）
 const reportTarget = ref({ type: 1, id: 0 });
@@ -480,6 +717,8 @@ const previewImageUrl = ref('');
 const previewVideoUrl = ref('');
 const selectedMessage = ref(null);
 const contextMenuStyle = ref({});
+// 右键菜单 DOM：用于量真实宽高后钳制坐标，避免贴边被裁
+const contextMenuRef = ref(null);
 const forwardSearch = ref('');
 const forwardFriends = ref([]);
 const typing = ref(false);
@@ -502,7 +741,7 @@ const stopAudio = () => {
 };
 const messagesRef = ref(null);
 const activeEmojiTab = ref(0);
-const emojiTabs = ['😊', '🎉', '💯', '❤️'];
+const emojiTabs = ['smile', 'party', 'flame', 'heart-filled'];
 const emojiGroups = [
  ['😀', '😃', '😄', '😁', '😆', '😅', '🤣', '😂', '🙂', '😊', '😇', '🥰', '😍', '🤩', '😘', '😗', '😚', '😋', '😛', '😜', '🤪', '😝', '🤑', '🤗', '🤭', '🤫', '🤔', '🤐', '🤨', '😐', '😑', '😶', '😏', '😣', '😥', '😓', '🤗', '😍', '🥳', '😎', '🤩', '🥳', '😇', '🤠', '🥸', '🤡', '🥶', '🥵', '🤢', '🤮', '🤧', '😷', '🤒', '🤕'],
  ['🎉', '🎊', '✨', '🌟', '💫', '⚡', '🔥', '💯', '💪', '👏', '🙌', '👋', '🤝', '👍', '👎', '👊', '✊', '🤛', '🤜', '🤞', '🤟', '🤘', '👌', '👈', '👉', '👆', '👇', '☝️', '✋', '🤚', '🖐️', '🖖', '👋', '🤙', '💪', '🦾', '🦿', '🦵', '🦶', '👀', '👁️', '👂', '👃', '👄', '👅', '💋', '🤩', '🥰', '😘', '😗'],
@@ -545,8 +784,8 @@ const clearExpireTimers = () => {
 
 const scheduleExpireAt = (message, expireAtSec) => {
   if (!message || !message.id) return;
-  const expireAt = Number(expireAtSec) || 0;
-  if (expireAt <= 0 || message.type === 'system') return;
+  const delay = resolveDeadlineDelay(expireAtSec);
+  if (delay === null || message.type === 'system') return;
   const key = String(message.id);
   if (expireTimers.has(key)) clearTimeout(expireTimers.get(key));
   const apply = () => {
@@ -556,7 +795,6 @@ const scheduleExpireAt = (message, expireAtSec) => {
       messages.value[index] = applyRevokedState(messages.value[index]);
     }
   };
-  const delay = expireAt * 1000 - Date.now();
   if (delay <= 0) { apply(); return; }
   expireTimers.set(key, setTimeout(apply, delay));
 };
@@ -572,8 +810,8 @@ const clearDestroyTimers = () => {
 
 const scheduleDestroyAt = (message, destroyAtSec) => {
   if (!message || !message.id) return;
-  const destroyAt = Number(destroyAtSec) || 0;
-  if (destroyAt <= 0) return;
+  const delay = resolveDeadlineDelay(destroyAtSec);
+  if (delay === null) return;
   const key = String(message.id);
   if (destroyTimers.has(key)) clearTimeout(destroyTimers.get(key));
   const apply = () => {
@@ -581,32 +819,20 @@ const scheduleDestroyAt = (message, destroyAtSec) => {
     const index = messages.value.findIndex((m) => m.id === message.id);
     if (index > -1) messages.value.splice(index, 1);
   };
-  const delay = destroyAt * 1000 - Date.now();
   if (delay <= 0) { apply(); return; }
   destroyTimers.set(key, setTimeout(apply, delay));
 };
 const formatTime = (timestamp) => formatClock(timestamp);
-const shouldShowTime = (index) => {
- if (index === 0)
- return true;
- const current = messages.value[index];
- const prev = messages.value[index - 1];
- // 消息 createTime 为秒级，先归一为毫秒再比较 5 分钟间隔
- return (toMs(current.createTime) - toMs(prev.createTime)) > 300000;
-};
-const currentDateText = computed(() => {
+// 时间分隔与日期标签的判定逻辑在 utils/chatTimeline（含跨零点边界），页面只负责传参
+const shouldShowTime = (index) =>
+  shouldShowTimeDivider(messages.value[index - 1], messages.value[index]);
+const currentDateText = computed(() =>
+  formatDateDivider(messages.value[0] ? messages.value[0].createTime : 0));
+// 首条消息的时间与日期分隔条同行显示，避免下面再单独占一行
+const firstMessageTime = computed(() => {
  if (messages.value.length === 0)
- return '今天';
- const now = new Date();
- const msgDate = new Date(messages.value[0].createTime);
- const diffDays = Math.floor((now - msgDate) / (1000 * 60 * 60 * 24));
- if (diffDays === 0)
- return '今天';
- if (diffDays === 1)
- return '昨天';
- if (diffDays < 7)
- return `${diffDays}天前`;
- return `${msgDate.getMonth() + 1}月${msgDate.getDate()}日`;
+ return '';
+ return formatTime(messages.value[0].createTime);
 });
 const showDateDivider = computed(() => messages.value.length > 0);
 const scrollToBottom = () => {
@@ -736,17 +962,15 @@ const startRecord = async () => {
    return;
   }
   isRecording.value = true;
-  recordDuration.value = '00:00';
+  recordDuration.value = formatClockDuration(0);
   let seconds = 0;
   recordTimer = setInterval(() => {
    seconds++;
-   if (seconds >= 60) { endRecord(); return; }
-   const m = Math.floor(seconds / 60).toString().padStart(2, '0');
-   const s = (seconds % 60).toString().padStart(2, '0');
-   recordDuration.value = `${m}:${s}`;
+   if (seconds >= MAX_RECORD_SECONDS) { endRecord(); return; }
+   recordDuration.value = formatClockDuration(seconds);
   }, 1000);
   return;
- }
+}
  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
  toast.error('当前环境不支持录音');
  return;
@@ -760,14 +984,12 @@ const startRecord = async () => {
  };
  mediaRecorder.start();
  isRecording.value = true;
- recordDuration.value = '00:00';
+ recordDuration.value = formatClockDuration(0);
  let seconds = 0;
  recordTimer = setInterval(() => {
- seconds++;
- if (seconds >= 60) { endRecord(); return; }
- const m = Math.floor(seconds / 60).toString().padStart(2, '0');
- const s = (seconds % 60).toString().padStart(2, '0');
- recordDuration.value = `${m}:${s}`;
+  seconds++;
+  if (seconds >= MAX_RECORD_SECONDS) { endRecord(); return; }
+  recordDuration.value = formatClockDuration(seconds);
  }, 1000);
  } catch (error) {
  console.warn('[ChatRoom] 录音启动失败:', error);
@@ -820,7 +1042,9 @@ const sendAudio = async (duration, file) => {
  showTime: messages.value.length === 0 ||
  (Date.now() - messages.value[messages.value.length - 1].createTime) > 300000,
  status: 'sending',
- createTime: Date.now()
+ createTime: Date.now(),
+ // 保留原文件引用：发送失败后 retrySend 可直接重传
+ file
  };
  messages.value.push(newMessage);
  scrollToBottom();
@@ -895,202 +1119,435 @@ const toggleAudio = (msg) => {
   });
 };
 
-const selectImage = async () => {
+// ==================== 媒体发送：选项面板 / 上传进度 / 阅后即焚 / 付费查看 ====================
+// 关闭「原图」时的压缩上限（长边像素）与 JPEG 质量
+const IMAGE_MAX_EDGE = 1600
+const IMAGE_COMPRESS_QUALITY = 0.8
+
+const getFileExt = (file) => {
+  const name = String((file && (file.name || file.path)) || '')
+  const idx = name.lastIndexOf('.')
+  return idx >= 0 ? name.substring(idx + 1).toLowerCase() : ''
+}
+
+// 读取图片真实宽高：App 端用 uni.getImageInfo（本地临时路径也能读），H5 用离屏 Image
+const readImageMeta = (url) => new Promise((resolve) => {
+  const fallback = () => resolve({ width: 0, height: 0 })
+  if (!url) return fallback()
+  try {
+    if (isApp && typeof uni !== 'undefined' && typeof uni.getImageInfo === 'function') {
+      uni.getImageInfo({
+        src: url,
+        success: (res) => resolve({ width: Number(res.width) || 0, height: Number(res.height) || 0 }),
+        fail: fallback
+      })
+      return
+    }
+    if (typeof Image === 'undefined') return fallback()
+    const img = new Image()
+    img.onload = () => resolve({ width: img.naturalWidth || 0, height: img.naturalHeight || 0 })
+    img.onerror = fallback
+    img.src = url
+  } catch (e) { fallback() }
+})
+
+// 非原图上传时压缩（仅 H5 的 File 可处理；GIF 压缩会丢动画，直接跳过）
+// 任何一步失败都回退原图，绝不因为压缩失败而阻断发送。
+const compressImageFile = (file) => new Promise((resolve) => {
+  const fallback = () => resolve(file)
+  if (isApp || typeof FileReader === 'undefined' || typeof document === 'undefined') return fallback()
+  if (!/^image\//.test(String(file.type || ''))) return fallback()
+  if (getFileExt(file) === 'gif') return fallback()
+  try {
+    const reader = new FileReader()
+    reader.onload = () => {
+      const img = new Image()
+      img.onload = () => {
+        const w = img.naturalWidth || 0
+        const h = img.naturalHeight || 0
+        if (!w || !h) return fallback()
+        const scale = Math.min(1, IMAGE_MAX_EDGE / Math.max(w, h))
+        // 尺寸本来就在上限内且体积不大，压缩没有意义
+        if (scale >= 1 && (Number(file.size) || 0) <= 1024 * 1024) return fallback()
+        const canvas = document.createElement('canvas')
+        canvas.width = Math.round(w * scale)
+        canvas.height = Math.round(h * scale)
+        const ctx = canvas.getContext && canvas.getContext('2d')
+        if (!ctx) return fallback()
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+        canvas.toBlob((blob) => {
+          // 压缩后反而更大就继续用原图
+          if (!blob || blob.size >= (Number(file.size) || 0)) return fallback()
+          const name = String(file.name || 'image').replace(/\.[^.]+$/, '') + '.jpg'
+          resolve(new File([blob], name, { type: 'image/jpeg' }))
+        }, 'image/jpeg', IMAGE_COMPRESS_QUALITY)
+      }
+      img.onerror = fallback
+      img.src = reader.result
+    }
+    reader.onerror = fallback
+    reader.readAsDataURL(file)
+  } catch (e) { fallback() }
+})
+
+// 统一选文件：App 走 mediaPicker（uni.chooseImage/chooseVideo），H5 走 <input type=file>。
+// 用户取消或失败返回 null；不再强制 capture=environment，否则移动端只能拍照、选不了相册原图。
+const pickFile = (kind) => {
   if (isApp) {
-    // App 端动态创建 file input 唤不起系统相册，统一走 mediaPicker（uni.chooseImage）
-    showAdd.value = false;
-    let picked = null;
-    try {
-      picked = await chooseImages(1);
-    } catch (error) {
-      toast.error(error.message || '选择图片失败');
-      return;
-    }
-    const file = picked && picked.files && picked.files[0];
-    if (!file) return; // 用户取消选择
-    const msgId = Date.now();
-    const newMessage = {
-      id: msgId,
-      isOwn: true,
-      type: 'image',
-      // App 端用 uni 临时路径直接本地预览，不依赖 blob URL
-      content: file.path,
-      showTime: messages.value.length === 0 ||
-      (Date.now() - messages.value[messages.value.length - 1].createTime) > 300000,
-      status: 'sending',
-      createTime: Date.now()
-    };
-    messages.value.push(newMessage);
-    scrollToBottom();
-    try {
-      // App 端 uni.uploadFile 取 file.path 上传，成功后消息体换成真实访问 URL
-      const result = await uploadFile(file, 'image');
-      const realUrl = result.data.url;
-      newMessage.content = realUrl;
-      await chatService.sendMessage(userInfo.value.userId, realUrl, 2, realUrl);
-      const index = messages.value.findIndex(m => m.id === msgId);
-      if (index > -1) {
-        messages.value[index].status = 'sent';
-      }
-    } catch (error) {
-      const index = messages.value.findIndex(m => m.id === msgId);
-      if (index > -1) {
-        messages.value[index].status = 'failed';
-      }
-    }
-    return;
-  }
- const input = document.createElement('input');
- input.type = 'file';
- input.accept = 'image/*';
- input.capture = 'environment';
- input.onchange = async (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      // 本地预览用临时对象URL，避免把整图读入内存
-      const imageUrl = URL.createObjectURL(file);
-      objectUrls.add(imageUrl);
-      const msgId = Date.now();
-      const newMessage = {
-        id: msgId,
-        isOwn: true,
-        type: 'image',
-        content: imageUrl,
-        showTime: messages.value.length === 0 ||
-        (Date.now() - messages.value[messages.value.length - 1].createTime) > 300000,
-        status: 'sending',
-        createTime: Date.now()
-      };
-      messages.value.push(newMessage);
-      scrollToBottom();
+    showAdd.value = false
+    return (async () => {
       try {
-        // 前端直传 COS，消息体只存真实访问 URL（不再塞整图字节）
-        const result = await uploadFile(file, 'image');
-        const realUrl = result.data.url;
-        newMessage.content = realUrl;
-        // 上传成功，预览用的本地临时 URL 不再需要
-        revokeObjectUrl(imageUrl);
-        await chatService.sendMessage(userInfo.value.userId, realUrl, 2, realUrl);
-        const index = messages.value.findIndex(m => m.id === msgId);
-        if (index > -1) {
-          messages.value[index].status = 'sent';
+        if (kind === 'image') {
+          const picked = await chooseImages(1)
+          const file = picked && picked.files && picked.files[0]
+          return file ? { file, previewUrl: file.path || '' } : null
         }
+        const picked = await chooseVideo()
+        const file = picked && picked.file
+        return file ? { file, previewUrl: file.path || '' } : null
+      } catch (error) {
+        toast.error(error.message || '选择文件失败')
+        return null
       }
-      catch (error) {
-        const index = messages.value.findIndex(m => m.id === msgId);
-        if (index > -1) {
-          messages.value[index].status = 'failed';
-        }
-        // 上传失败也要释放本地预览 URL，避免泄漏
-        revokeObjectUrl(imageUrl);
-      }
-    }
- };
- input.click();
- showAdd.value = false;
-};
-const selectVideo = async () => {
-  if (isApp) {
-    // App 端同上，走 mediaPicker 的 chooseVideo（album / camera 二选一）
-    showAdd.value = false;
-    let picked = null;
-    try {
-      picked = await chooseVideo();
-    } catch (error) {
-      toast.error(error.message || '选择视频失败');
-      return;
-    }
-    const file = picked && picked.file;
-    if (!file) return; // 用户取消选择
-    // 时长按 chooseVideo 回传的秒数格式化；H5 拿不到时长，保留原逻辑的 '00:15'
-    const total = Math.max(1, Math.round(Number(file.duration) || 0));
-    const mm = Math.floor(total / 60).toString().padStart(2, '0');
-    const ss = (total % 60).toString().padStart(2, '0');
-    const msgId = Date.now();
-    const newMessage = {
-      id: msgId,
-      isOwn: true,
-      type: 'video',
-      // App 端用 uni 临时路径直接本地预览，不依赖 blob URL
-      content: file.path,
-      thumbnail: file.path,
-      duration: `${mm}:${ss}`,
-      showTime: messages.value.length === 0 ||
-      (Date.now() - messages.value[messages.value.length - 1].createTime) > 300000,
-      status: 'sending',
-      createTime: Date.now()
-    };
-    messages.value.push(newMessage);
-    scrollToBottom();
-    try {
-      const result = await uploadFile(file, 'video');
-      const realUrl = result.data.url;
-      newMessage.content = realUrl;
-      newMessage.thumbnail = realUrl;
-      await chatService.sendMessage(userInfo.value.userId, realUrl, 3, realUrl);
-      const index = messages.value.findIndex(m => m.id === msgId);
-      if (index > -1) {
-        messages.value[index].status = 'sent';
-      }
-    } catch (error) {
-      const index = messages.value.findIndex(m => m.id === msgId);
-      if (index > -1) {
-        messages.value[index].status = 'failed';
-      }
-    }
-    return;
+    })()
   }
-  const input = document.createElement('input');
-  input.type = 'file';
-  input.accept = 'video/*';
-  input.capture = 'environment';
-  input.onchange = async (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      const videoUrl = URL.createObjectURL(file);
-      objectUrls.add(videoUrl);
-      const msgId = Date.now();
-      const newMessage = {
-        id: msgId,
-        isOwn: true,
-        type: 'video',
-        content: videoUrl,
-        thumbnail: videoUrl,
-        duration: '00:15',
-        showTime: messages.value.length === 0 ||
-          (Date.now() - messages.value[messages.value.length - 1].createTime) > 300000,
-        status: 'sending',
-        createTime: Date.now()
-      };
-      messages.value.push(newMessage);
-      scrollToBottom();
-      try {
-        // 前端直传 COS，消息体只存真实访问 URL
-        const result = await uploadFile(file, 'video');
-        const realUrl = result.data.url;
-        newMessage.content = realUrl;
-        newMessage.thumbnail = realUrl;
-        // 上传成功，预览用的本地临时 URL 不再需要
-        revokeObjectUrl(videoUrl);
-        await chatService.sendMessage(userInfo.value.userId, realUrl, 3, realUrl);
-        const index = messages.value.findIndex(m => m.id === msgId);
-        if (index > -1) {
-          messages.value[index].status = 'sent';
-        }
-      }
-      catch (error) {
-        const index = messages.value.findIndex(m => m.id === msgId);
-        if (index > -1) {
-          messages.value[index].status = 'failed';
-        }
-        // 上传失败也要释放本地预览 URL，避免泄漏
-        revokeObjectUrl(videoUrl);
-      }
+  return new Promise((resolve) => {
+    const input = document.createElement('input')
+    input.type = 'file'
+    input.accept = kind === 'image' ? 'image/*' : 'video/*'
+    input.onchange = (e) => {
+      const file = e.target.files && e.target.files[0]
+      if (!file) { resolve(null); return }
+      const url = URL.createObjectURL(file)
+      objectUrls.add(url)
+      resolve({ file, previewUrl: url })
     }
-  };
-  input.click();
-  showAdd.value = false;
-};
+    input.click()
+    showAdd.value = false
+  })
+}
+
+// 「图片 / 视频」入口也先弹选项面板（面板里再选文件）：
+// 若直接弹系统文件选择器，用户不选文件就看不到「阅后即焚 / 付费查看」，等于没有入口。
+const openMediaPicker = (type) => {
+  showAdd.value = false
+  pendingMedia.value = {
+    type,
+    file: null,
+    previewUrl: '',
+    fileName: '',
+    fileSize: 0,
+    width: 0,
+    height: 0,
+    durationSec: 0,
+    ratio: null
+  }
+  showMediaOptions.value = true
+}
+
+const selectImage = () => openMediaPicker('image')
+
+// 面板内触发选文件
+const onMediaPick = async (type) => {
+  const picked = await pickFile(type)
+  if (!picked) return
+  const current = pendingMedia.value
+  // 重新选择时旧的本地预览要释放，避免 blob URL 堆积
+  if (current && current.previewUrl && !isApp) revokeObjectUrl(current.previewUrl)
+
+  let durationSec = Math.round(Number(picked.file.duration) || 0)
+  let ratio = null
+  let width = 0
+  let height = 0
+  if (type === 'image') {
+    const meta = await readImageMeta(picked.previewUrl)
+    width = meta.width
+    height = meta.height
+  } else if (!isApp) {
+    const meta = await readVideoMeta(picked.file)
+    if (meta.duration) durationSec = meta.duration
+    ratio = meta.ratio
+  }
+  pendingMedia.value = {
+    type,
+    file: picked.file,
+    previewUrl: picked.previewUrl,
+    fileName: picked.file.name || (type === 'image' ? '图片' : '视频'),
+    fileSize: Number(picked.file.size) || 0,
+    width,
+    height,
+    durationSec,
+    ratio
+  }
+}
+
+const onMediaOptionsCancel = () => {
+  showMediaOptions.value = false
+  const pending = pendingMedia.value
+  pendingMedia.value = null
+  // 放弃发送：H5 的 blob 预览 URL 要释放，App 的临时路径由系统回收
+  if (pending && !isApp) revokeObjectUrl(pending.previewUrl)
+}
+
+const onMediaOptionsConfirm = async (options) => {
+  const pending = pendingMedia.value
+  // 可能还没选文件（组件内已提示，这里再兜一次，避免发出空消息）
+  if (!pending || !pending.file) {
+    toast.error('请先选择图片或视频')
+    return
+  }
+  showMediaOptions.value = false
+  pendingMedia.value = null
+  await sendMediaMessage(pending, options)
+}
+
+/**
+ * 统一图片/视频发送：本地预览 → 上传（进度条）→ 发消息（带阅后即焚/付费查看扩展参数）。
+ * 失败时保留本地预览与 msg.file：气泡显示「发送失败」，点它可原文件重传。
+ */
+const sendMediaMessage = async (pending, options) => {
+  const kind = pending.type
+  const msgId = Date.now()
+  const durationSec = Math.max(0, Math.round(Number(pending.durationSec) || 0))
+  const indexOfMsg = () => messages.value.findIndex(m => m.id === msgId)
+  const patchMsg = (patch) => {
+    const idx = indexOfMsg()
+    if (idx > -1) messages.value[idx] = Object.assign({}, messages.value[idx], patch)
+  }
+
+  messages.value.push({
+    id: msgId,
+    isOwn: true,
+    type: kind,
+    // 先用本地预览占位（App 是临时路径，H5 是 blob URL）
+    content: pending.previewUrl,
+    thumbnail: kind === 'video' ? pending.previewUrl : '',
+    duration: kind === 'video' ? formatVideoDuration(durationSec) : '',
+    videoRatio: kind === 'video' ? (pending.ratio || undefined) : undefined,
+    showTime: messages.value.length === 0 ||
+      (Date.now() - messages.value[messages.value.length - 1].createTime) > 300000,
+    status: 'sending',
+    progress: 0,
+    createTime: Date.now(),
+    burnAfterRead: !!options.burnAfterRead,
+    payPrice: Number(options.payPrice) || 0,
+    locked: false,
+    fileSize: Number(pending.fileSize) || 0,
+    // 保留原文件引用：发送失败后 retrySend 可直接重传
+    file: pending.file
+  })
+  scrollToBottom()
+
+  try {
+    let target = pending.file
+    // 只有显式关掉「原图」才压缩；视频无法客户端压缩，始终传原视频
+    if (kind === 'image' && options.original === false) {
+      target = await compressImageFile(pending.file)
+    }
+    const result = await uploadFile(target, kind, (p) => patchMsg({ progress: p }))
+    const realUrl = result && result.data ? result.data.url : ''
+    if (!realUrl) throw new Error('上传失败，未返回文件地址')
+    patchMsg({ progress: 100, content: realUrl, thumbnail: kind === 'video' ? realUrl : '' })
+    // 上传成功，本地预览 URL 不再需要
+    if (!isApp) revokeObjectUrl(pending.previewUrl)
+
+    const sent = await chatService.sendMessage(
+      userInfo.value.userId,
+      realUrl,
+      kind === 'image' ? 2 : 3,
+      realUrl,
+      kind === 'video' ? (durationSec || undefined) : undefined,
+      {
+        burnAfterRead: options.burnAfterRead,
+        payPrice: options.payPrice,
+        fileSize: Number(target.size) || Number(pending.fileSize) || 0,
+        mediaMeta: {
+          w: pending.width || 0,
+          h: pending.height || 0,
+          ext: getFileExt(target),
+          original: options.original === false ? 0 : 1
+        }
+      }
+    )
+    patchMsg({ status: 'sent', progress: 100 })
+    // 回填服务端真实消息 ID：本地 Date.now() 假 ID 无法用于撤回/付费解锁
+    const idx = indexOfMsg()
+    if (idx > -1 && sent && sent.data && sent.data.messageId) {
+      messages.value[idx].id = sent.data.messageId
+    }
+    if (Number(options.payPrice) > 0) toast.success(`已发送，对方支付 ${options.payPrice} 金币后可查看`)
+    else if (options.burnAfterRead) toast.success('已发送，对方仅可查看 1 次')
+  } catch (error) {
+    patchMsg({ status: 'failed', progress: 0 })
+    toast.error((error && error.message) || '发送失败')
+  }
+}
+// H5 读取视频真实时长与宽高比：离屏原生 video 读 metadata，超时/失败返回 0/null
+const readVideoMeta = (file) => new Promise((resolve) => {
+  try {
+    const v = document.createElement('video');
+    v.preload = 'metadata';
+    const url = URL.createObjectURL(file);
+    let settled = false;
+    const done = (meta) => {
+      if (settled) return;
+      settled = true;
+      URL.revokeObjectURL(url);
+      resolve(meta);
+    };
+    v.onloadedmetadata = () => done({
+      duration: Math.max(0, Math.round(Number(v.duration) || 0)),
+      ratio: v.videoWidth > 0 && v.videoHeight > 0
+        ? Math.round((v.videoWidth / v.videoHeight) * 10000) / 10000
+        : null
+    });
+    v.onerror = () => done({ duration: 0, ratio: null });
+    setTimeout(() => done({ duration: 0, ratio: null }), 5000);
+    v.src = url;
+  } catch (e) { resolve({ duration: 0, ratio: null }); }
+});
+// 视频时长格式化见 utils/mediaTime（兼容 'mm:ss' 字符串与秒数，0/空不展示）
+const selectVideo = () => openMediaPicker('video')
+
+// ==================== 阅后即焚 / 付费查看的查看入口 ====================
+// 打开一条媒体消息：未付费先引导支付，阅后即焚走安全查看器，其余走普通预览。
+const openMediaMessage = (msg) => {
+  if (!msg) return
+  if (msg.locked) {
+    confirmUnlockPaidMessage(msg)
+    return
+  }
+  // 阅后即焚：接收方只能在安全查看器里看一次，看完即焚
+  if (msg.burnAfterRead && !msg.isOwn) {
+    openBurnMedia(msg)
+    return
+  }
+  if (msg.type === 'video') {
+    previewVideoUrl.value = msg.content
+    showVideoPreview.value = true
+    return
+  }
+  previewImage(msg)
+}
+
+const openBurnMedia = (msg) => {
+  burnMedia.value = {
+    url: msg.content || msg.mediaUrl || '',
+    type: msg.type === 'video' ? 'video' : 'image',
+    messageId: msg.id
+  }
+  showBurnViewer.value = true
+}
+
+// 内容真正渲染出来才算「看过一次」：此时才上报服务端销毁
+const onBurnViewed = async () => {
+  const messageId = Number(burnMedia.value.messageId)
+  if (!messageId) return
+  try {
+    const res = await chatService.markBurnViewed(messageId)
+    const viewedAt = Number(res && res.data && res.data.viewedAt) || Math.floor(Date.now() / 1000)
+    const idx = messages.value.findIndex(m => m.id === messageId)
+    if (idx > -1) {
+      messages.value[idx] = Object.assign({}, messages.value[idx], { burnViewed: true, burnViewedAt: viewedAt })
+    }
+  } catch (error) {
+    // 上报失败也要在本地销毁：服务端读接口已按「只可查看 1 次」过滤，不销毁等于本地还能再看
+    toast.error((error && error.message) || '销毁失败')
+  }
+}
+
+// 关闭查看器：已查看过的焚毁内容直接从会话里移除（服务端同样已销毁）
+const onBurnClose = () => {
+  showBurnViewer.value = false
+  const messageId = Number(burnMedia.value.messageId)
+  const idx = messages.value.findIndex(m => m.id === messageId)
+  if (idx > -1 && messages.value[idx].burnViewed) {
+    messages.value.splice(idx, 1)
+  }
+  burnMedia.value = { url: '', type: 'image', messageId: 0 }
+}
+
+const onBurnBlocked = (message) => {
+  toast.error(message || '该内容禁止截屏')
+}
+
+// 付费查看：确认金额后扣款解锁（走钱包余额，与礼物/私密帖同一支付体系）
+const confirmUnlockPaidMessage = async (msg) => {
+  const price = Number(msg.payPrice) || 0
+  if (price <= 0) return
+  const label = msg.type === 'video' ? '视频' : '图片'
+  const balance = Number(userStore.balance) || 0
+  if (balance < price) {
+    toast.error(`余额不足，还需 ${(price - balance).toFixed(2)} 金币`)
+    return
+  }
+  const ok = await showConfirm(`确定支付 ${price} 金币解锁该${label}吗？解锁后不可退款。`)
+  if (!ok) return
+  try {
+    const res = await chatService.unlockPaidMessage(msg.id)
+    const data = res && res.data
+    const idx = messages.value.findIndex(m => m.id === msg.id)
+    if (idx > -1) {
+      const url = (data && data.mediaUrl) || (data && data.content) || ''
+      messages.value[idx] = Object.assign({}, messages.value[idx], {
+        locked: false,
+        paidUnlocked: true,
+        // 未解锁时本地拿不到媒体地址，解锁成功后由服务端回传，气泡立即渲染
+        content: url || messages.value[idx].content,
+        mediaUrl: url || messages.value[idx].mediaUrl,
+        thumbnail: msg.type === 'video' ? (url || messages.value[idx].thumbnail) : messages.value[idx].thumbnail,
+        duration: (data && data.duration) || messages.value[idx].duration
+      })
+    }
+    // 本地余额同步扣减，避免回到钱包页才看到变化
+    userStore.updateBalance(-price)
+    toast.success('解锁成功')
+  } catch (error) {
+    toast.error((error && error.message) || '解锁失败')
+  }
+}
+
+// 下载/保存媒体到本机：App 用 uni API 存相册，H5 用 <a download> 触发浏览器下载
+const downloadMedia = async (msg) => {
+  const url = msg.content || msg.mediaUrl || ''
+  if (!url) { toast.error('内容不存在'); return }
+  if (msg.burnAfterRead) { toast.error('阅后即焚内容不支持保存'); return }
+  if (msg.locked) { toast.error('请先付费解锁'); return }
+  try {
+    if (isApp && typeof uni !== 'undefined') {
+      uni.showLoading({ title: '保存中' })
+      const res = await new Promise((resolve, reject) => {
+        uni.downloadFile({ url, success: resolve, fail: reject })
+      })
+      const tempPath = res.tempFilePath
+      if (!tempPath) throw new Error('下载失败')
+      await new Promise((resolve, reject) => {
+        const fail = (e) => reject(e || new Error('保存失败'))
+        if (msg.type === 'video') {
+          uni.saveVideoToPhotosAlbum({ filePath: tempPath, success: resolve, fail })
+        } else {
+          uni.saveImageToPhotosAlbum({ filePath: tempPath, success: resolve, fail })
+        }
+      })
+      uni.hideLoading()
+      toast.success('已保存到相册')
+      return
+    }
+    const a = document.createElement('a')
+    a.href = url
+    a.download = ''
+    a.rel = 'noopener'
+    a.target = '_blank'
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    toast.success('已开始下载')
+  } catch (error) {
+    try { if (typeof uni !== 'undefined' && uni.hideLoading) uni.hideLoading() } catch (e) { /* 忽略 */ }
+    toast.error((error && (error.errMsg || error.message)) || '保存失败')
+  }
+}
+
 const previewVideo = (msg) => {
   previewVideoUrl.value = msg.content;
   showVideoPreview.value = true;
@@ -1352,7 +1809,7 @@ const useCurrentLocation = async () => {
       toast.error('当前环境不支持定位');
       return;
     }
-    toast.info('正在获取当前位置...');
+    toast.info('正在获取当前位置…');
     uni.getLocation({
       type: 'gcj02',
       success: (res) => {
@@ -1368,10 +1825,10 @@ const useCurrentLocation = async () => {
     return;
   }
   if (!navigator.geolocation) {
-    toast.error('您的浏览器不支持定位');
+    toast.error('当前浏览器不支持定位，请手动选择位置');
     return;
   }
-  toast.info('正在获取当前位置...');
+  toast.info('正在获取当前位置…');
   navigator.geolocation.getCurrentPosition(
     (position) => { applyPosition(position); },
     (error) => {
@@ -1381,10 +1838,10 @@ const useCurrentLocation = async () => {
           msg = '定位权限被拒绝，请在浏览器地址栏/系统设置中开启定位权限';
           break;
         case error.POSITION_UNAVAILABLE:
-          msg = '暂时无法获取您的位置，请手动选择';
+          msg = '暂时无法获取你的位置，请手动选择';
           break;
         case error.TIMEOUT:
-          msg = '定位超时，请重试或手动选择';
+          msg = '定位超时，请稍后重试或手动选择';
           break;
       }
       toast.error(msg);
@@ -1456,7 +1913,7 @@ const openRedPacket = async (msg) => {
     return;
   }
   if (msg.packetReceived) {
-    toast.success(`已领取 ¥${formatAmount(msg.packetAmount)}`);
+    toast.success(`已领取 ${formatAmount(msg.packetAmount)} 金币`);
     return;
   }
   if (msg.packetExpired) {
@@ -1558,7 +2015,7 @@ const handleSendGift = async (data) => {
     toast.error(error.message || '礼物发送失败');
   }
 };
-// U-22：从聊天发起通话时识别「陪玩订单通话」，把 companion/orderId 传给通话页，
+// U-22：从聊天发起通话时识别「搭子订单通话」，把 companion/orderId 传给通话页，
 // 后端 endCall 才会在 is_companion_call=1 时生成计费单并扣款/分账。
 const resolveCallContext = async () => {
   const peerId = Number(userInfo.value.userId);
@@ -1567,7 +2024,7 @@ const resolveCallContext = async () => {
   try {
     await gamesService.getCompanionDetail(peerId);
     ctx.companion = true;
-  } catch (e) { /* 非陪玩师 */ }
+  } catch (e) { /* 非搭子 */ }
   if (ctx.companion) {
     try {
       const res = await gamesService.getOrders({ role: 'user', pageSize: 20 });
@@ -1594,30 +2051,19 @@ const goCall = (type) => {
 };
 
 const makeCall = () => {
-  const saved = localStorage.getItem('callSettings');
-  const callSettings = saved ? JSON.parse(saved) : { voice: false, voicePrice: 0 };
-  if (!callSettings.voice) {
-    toast.info('对方已关闭语音通话功能');
-    showAdd.value = false;
-    return;
-  }
-  goCall('audio');
-  showAdd.value = false;
+  openCallConfirm('audio');
 };
 const makeVideoCall = () => {
-  const saved = localStorage.getItem('callSettings');
-  const callSettings = saved ? JSON.parse(saved) : { video: false, videoPrice: 0 };
-  if (!callSettings.video) {
-    toast.info('对方已关闭视频通话功能');
-    showAdd.value = false;
-    return;
-  }
-  goCall('video');
-  showAdd.value = false;
+  openCallConfirm('video');
 };
 const previewImage = (msg) => {
  previewImageUrl.value = msg.content;
  showImagePreview.value = true;
+};
+// 右键菜单里的下载：先关菜单再执行，避免遮罩挡住 uni 的保存授权弹窗
+const downloadAndClose = async (msg) => {
+ showMessageContextMenu.value = false;
+ await downloadMedia(msg);
 };
 const MESSAGE_TYPE_MAP = { 0: 'text', 1: 'audio', 2: 'image', 3: 'video', 4: 'location', 5: 'audio', 6: 'gift', 7: 'redpacket' }
 const getMessageTypeName = (type) => MESSAGE_TYPE_MAP[type] || 'text'
@@ -1638,11 +2084,36 @@ const handleMessageClick = (msg) => {
 };
 const showMessageMenu = (msg, event) => {
  selectedMessage.value = msg;
- contextMenuStyle.value = {
- left: `${event.clientX}px`,
- top: `${event.clientY}px`
- };
+ // 先在视口外渲染一帧量出菜单真实宽高，再把 left/top 钳制进视口：
+ // 原来直接用 clientX/clientY，右键消息靠近右边缘/底部时菜单会被裁掉一截
+ contextMenuStyle.value = { left: '-9999px', top: '-9999px' };
  showMessageContextMenu.value = true;
+ nextTick(() => {
+  const el = contextMenuRef.value && contextMenuRef.value.$el
+   ? contextMenuRef.value.$el
+   : contextMenuRef.value;
+  let viewW = 0;
+  let viewH = 0;
+  try {
+   const info = uni.getSystemInfoSync();
+   viewW = info.windowWidth || 0;
+   viewH = info.windowHeight || 0;
+  } catch (e) { /* 非 uni 环境走 window */ }
+  if (!viewW && typeof window !== 'undefined') viewW = window.innerWidth;
+  if (!viewH && typeof window !== 'undefined') viewH = window.innerHeight;
+  const pos = clampPopoverPosition({
+   x: event.clientX,
+   y: event.clientY,
+   width: (el && el.offsetWidth) || 160,
+   height: (el && el.offsetHeight) || 240,
+   viewportWidth: viewW,
+   viewportHeight: viewH
+  });
+  contextMenuStyle.value = {
+   left: `${pos.left}px`,
+   top: `${pos.top}px`
+  };
+ });
 };
 const revokeMessage = async (msg) => {
  showMessageContextMenu.value = false;
@@ -1747,23 +2218,72 @@ const getMessageTypeCode = (type) => {
  };
  return typeMap[type] || 0;
 };
-const retrySend = (msg) => {
- const index = messages.value.findIndex(m => m.id === msg.id);
- if (index > -1) {
- messages.value[index].status = 'sending';
+// 重发失败消息：文本/位置直接重发；媒体消息若上次已上传成功（content 已是真实 URL）
+// 只重发消息，否则用发送时保留在 msg.file 上的原文件重新上传后再发。
+const retrySend = async (msg) => {
+ const setStatus = (status) => {
+ const idx = messages.value.findIndex(m => m.id === msg.id);
+ if (idx > -1) {
+ messages.value[idx].status = status;
  }
+ };
+ setStatus('sending');
+ try {
  if (msg.type === 'text') {
- chatService.sendMessage(userInfo.value.userId, msg.content, 0).then(() => {
- const idx = messages.value.findIndex(m => m.id === msg.id);
- if (idx > -1) {
- messages.value[idx].status = 'sent';
+ await chatService.sendMessage(userInfo.value.userId, msg.content, 0);
+ } else if (msg.type === 'location') {
+ await chatService.sendMessage(userInfo.value.userId, msg.content, 4, '', 0);
+ } else if (msg.type === 'image' || msg.type === 'video') {
+   let url = /^https?:\/\//.test(msg.content || '') ? msg.content : '';
+   if (!url) {
+     if (!msg.file) {
+       toast.error('原文件已不可用，请重新选择发送');
+       setStatus('failed');
+       return;
+     }
+     const idx = messages.value.findIndex(m => m.id === msg.id);
+     const result = await uploadFile(msg.file, msg.type, (p) => {
+       if (idx > -1) messages.value[idx] = Object.assign({}, messages.value[idx], { progress: p });
+     });
+     url = result.data.url;
+     msg.content = url;
+     if (msg.type === 'video') msg.thumbnail = url;
+   }
+   // 重发必须带上原发送方式，否则阅后即焚/付费查看会在重发后退化成普通消息
+   await chatService.sendMessage(
+     userInfo.value.userId,
+     url,
+     msg.type === 'image' ? 2 : 3,
+     url,
+     msg.type === 'video' ? (Number(msg.duration) || undefined) : undefined,
+     {
+       burnAfterRead: !!msg.burnAfterRead,
+       payPrice: Number(msg.payPrice) || 0,
+       fileSize: Number(msg.fileSize) || 0,
+       mediaMeta: msg.mediaMeta || undefined
+     }
+   );
+ } else if (msg.type === 'audio') {
+ let mediaUrl = /^https?:\/\//.test(msg.content || '') ? msg.content : '';
+ if (!mediaUrl) {
+ if (!msg.file) {
+ toast.error('原录音已不可用，请重新录制');
+ setStatus('failed');
+ return;
  }
- }).catch(() => {
- const idx = messages.value.findIndex(m => m.id === msg.id);
- if (idx > -1) {
- messages.value[idx].status = 'failed';
+ const result = await uploadFile(msg.file, 'audio');
+ mediaUrl = result.data.url;
+ msg.content = mediaUrl;
  }
- });
+ // 后端 sendMessage 要求 content 非空，语音用占位文本承载，音频地址放 mediaUrl
+ await chatService.sendMessage(userInfo.value.userId, '[语音]', 1, mediaUrl, msg.duration);
+ } else {
+ setStatus('failed');
+ return;
+ }
+ setStatus('sent');
+ } catch (error) {
+ setStatus('failed');
  }
 };
 const mapHistoryMessage = (item) => {
@@ -1781,7 +2301,16 @@ const mapHistoryMessage = (item) => {
     createTime: item.sendTime ? item.sendTime * 1000 : Date.now(),
     expireAt: Number(item.expireAt) || 0,
     readAt: Number(item.readAt) || 0,
-    destroyAt: Number(item.destroyAt) || 0
+    destroyAt: Number(item.destroyAt) || 0,
+    // 媒体发送扩展：原图元数据 + 阅后即焚 + 付费查看
+    fileSize: Number(item.fileSize) || 0,
+    mediaMeta: item.mediaMeta || null,
+    burnAfterRead: !!item.burnAfterRead,
+    burnViewed: !!item.burnViewed,
+    burnViewedAt: Number(item.burnViewedAt) || 0,
+    payPrice: Number(item.payPrice) || 0,
+    locked: !!item.locked,
+    paidUnlocked: !!item.paidUnlocked
   };
   // 已撤回消息优先按撤回态渲染：历史接口是刷新后唯一的真相来源，不能把原文显示回来
   if (isRevokedMessage(item) || isChatMessageExpired(item.expireAt)) return applyRevokedState(base);
@@ -1899,7 +2428,9 @@ const socketHandlers = {
  private_message: null,
  typing: null,
  message_revoked: null,
- 'message:read': null
+ 'message:read': null,
+ 'media_burn_viewed': null,
+ 'media_unlocked': null
 };
 // 记录组件生命周期内创建的 blob URL，卸载时统一回收，防止内存泄漏
 const objectUrls = new Set();
@@ -1911,6 +2442,13 @@ const revokeObjectUrl = (url) => {
  objectUrls.delete(url);
 };
 const setupSocketListeners = () => {
+ // 订阅对端在线状态：服务端只允许有会话关系的对端订阅，并按其隐私开关换算在线/离线
+ socketHandlers['presence:update'] = (data) => {
+   if (!data || Number(data.userId) !== Number(userInfo.value.userId)) return;
+   userInfo.value.isOnline = data.online === true;
+ };
+ // 断线重连后服务端房间已丢失，需要重新订阅
+ socketHandlers.connect = () => watchPeerPresence();
  socketHandlers.private_message = (data) => {
  if (data.fromId === userInfo.value.userId) {
  const newMessage = {
@@ -1929,7 +2467,14 @@ const setupSocketListeners = () => {
  packetNo: data.packetNo || '',
  showTime: messages.value.length === 0 ||
  (Date.now() - messages.value[messages.value.length - 1].createTime) > 300000,
- createTime: data.sendTime ? data.sendTime * 1000 : Date.now()
+ createTime: data.sendTime ? data.sendTime * 1000 : Date.now(),
+ // 媒体发送扩展：付费内容服务端不下发原文（content 为空），这里只渲染遮罩
+ fileSize: Number(data.fileSize) || 0,
+ burnAfterRead: !!data.burnAfterRead,
+ burnViewed: false,
+ payPrice: Number(data.payPrice) || 0,
+ locked: Number(data.payPrice) > 0,
+ paidUnlocked: false
  };
  messages.value.push(newMessage);
  scrollToBottom();
@@ -1970,14 +2515,49 @@ const setupSocketListeners = () => {
       .forEach((m) => scheduleDestroyAt(m, destroyAt));
   }
   };
+  // 对方查看了我发出的阅后即焚内容：气泡切成「已查看」占位（服务端已销毁原文）
+  socketHandlers['media_burn_viewed'] = (data) => {
+    if (!data || !data.messageId) return;
+    const index = messages.value.findIndex(m => m.id === data.messageId);
+    if (index > -1) {
+      messages.value[index] = Object.assign({}, messages.value[index], {
+        burnViewed: true,
+        burnViewedAt: Number(data.viewedAt) || 0,
+        content: ''
+      });
+    }
+  };
+  // 对方付费解锁了我发出的付费内容：标记已解锁并提示收益入账
+  socketHandlers['media_unlocked'] = (data) => {
+    if (!data || !data.messageId) return;
+    const index = messages.value.findIndex(m => m.id === data.messageId);
+    if (index > -1) {
+      messages.value[index] = Object.assign({}, messages.value[index], { paidUnlocked: true });
+    }
+    toast.success(`对方已支付 ${Number(data.price) || 0} 金币解锁，收益 ${Number(data.income) || 0} 金币已入账`);
+  };
   socketService.on('private_message', socketHandlers.private_message);
   socketService.on('typing', socketHandlers.typing);
   socketService.on('message_revoked', socketHandlers.message_revoked);
   socketService.on('message:read', socketHandlers['message:read']);
+  socketService.on('media_burn_viewed', socketHandlers['media_burn_viewed']);
+  socketService.on('media_unlocked', socketHandlers['media_unlocked']);
+  socketService.on('presence:update', socketHandlers['presence:update']);
+  socketService.on('connect', socketHandlers.connect);
+  watchPeerPresence();
+};
+
+// 向服务端订阅对端在线状态（socket 未连接时会由 connect 事件重新触发）
+const watchPeerPresence = () => {
+  const peerId = Number(userInfo.value.userId);
+  if (!peerId) return;
+  socketService.emit('presence:watch', { peerId });
 };
 
 // 与 setupSocketListeners 中的 on 一一对应，卸载时移除
 const teardownSocketListeners = () => {
+  const peerId = Number(userInfo.value.userId);
+  if (peerId) socketService.emit('presence:unwatch', { peerId });
   Object.keys(socketHandlers).forEach((event) => {
     const handler = socketHandlers[event];
     if (handler) {
@@ -2035,6 +2615,11 @@ onMounted(async () => {
      userInfo.value.isOnline = peer.online === true;
    }
  } catch (e) { /* 静默：会话仍可正常收发 */ }
+
+ // /api/user/get 不返回 online，单独探测一次对端在线状态；无会话关系时接口 403，按离线处理
+ checkPeerOnline(peerId).then((online) => {
+   userInfo.value.isOnline = online;
+ });
  
  await loadMessages();
  scrollToBottom();
@@ -2043,6 +2628,8 @@ onMounted(async () => {
  upgradePeerAvatarViaP2P();
 });
 onUnmounted(() => {
+ // 面板打开时离开页面需解绑外部点击判定，避免 listener 残留
+ unbindAddPanelOutside()
  // 只清自己：切换会话时新页面可能已先 setCurrentChat，避免把新会话标记清掉
  if (chatStore.currentChatUser?.userId === userInfo.value.userId) chatStore.clearCurrentChat();
  teardownSocketListeners();
@@ -2063,13 +2650,15 @@ onUnmounted(() => {
  if (typingTimer) {
  clearTimeout(typingTimer);
  }
+ // 「+」面板锁定过 body 滚动，离开页面时兜底恢复
+ if (typeof document !== 'undefined') document.body.style.overflow = '';
 });
 </script>
 
 <style scoped>
 .chat-room {
   height: 100dvh;
-  background: #f5f5f5;
+  background: var(--surface-sunken, #f2f3f7);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -2079,29 +2668,89 @@ onUnmounted(() => {
 .header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 60px 20px 16px;
-  background: white;
-  border-bottom: 1px solid #eee;
+  gap: 6px;
+  /* 固定内容区高 90px（content-box，不含 padding），配合加大后的头像 */
+  height: 90px;
+  /* 顶部安全区 + 13px：H5 下 --status-bar-height 为 0，App 下自动让出状态栏
+     上下各 13px，较原 8px 共加高 10px */
+  padding: calc(var(--status-bar-height, 0px) + 13px) 12px 13px;
+  background: rgba(255, 255, 255, 0.94);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border);
   position: sticky;
   top: 0;
   z-index: 10;
+  flex-shrink: 0;
 }
 
-.back-btn, .more-btn {
-  font-size: 24px;
+/* 本页返回按钮圆角收窄为 8px（全局渐变胶囊是 12px），仅本页生效；
+   全局 .back-btn 为 height:auto（约30px），本页加高到 40px，需 !important 覆盖 */
+.back-btn {
+  border-radius: 8px !important;
+  /* 热区 ≥44px（覆盖全局 44px 默认值的页面级收敛） */
+  width: 44px !important;
+  height: 44px !important;
+  box-sizing: border-box;
+}
+
+.header-icon-btn {
+  /* 头部通话/更多等图标按钮热区 44px */
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: flex;
+  touch-action: manipulation;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-primary);
+  /* 跟随表面层令牌：写死 #f5f5f7 在深色模式下会是亮灰色圆底 */
+  background: var(--surface-sunken, #f2f3f7);
+  flex-shrink: 0;
   cursor: pointer;
-  width: 40px;
-  text-align: center;
+  transition: background-color 0.15s ease, transform 0.15s ease;
+}
+
+.header-icon-btn:active {
+  background: var(--surface-sunken, #ebebef);
+  transform: scale(0.97);
+}
+
+.header-user {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 8px;
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.header-user:active {
+  background: var(--surface-sunken, #f7f7fa);
 }
 
 .avatar-mini {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
+  /* 38px 太小看不清头像，加大到 80px；圆角按比例 11/38 同步放大 */
+  width: 80px;
+  height: 80px;
+  border-radius: 23px;
   overflow: hidden;
-  margin-right: 10px;
+  flex-shrink: 0;
+  padding: 2px;
+  box-sizing: border-box;
   cursor: pointer;
+}
+
+/* 手机端头像从 80px 收到 56px：80px 会挤占昵称可用宽度，
+   320 宽机型上「测试用户099」会被截成省略号；56px 仍清晰且能让昵称单行完整展示 */
+@media (max-width: 767px) {
+  .avatar-mini {
+    width: 56px;
+    height: 56px;
+    border-radius: 16px;
+  }
 }
 
 .avatar-mini.avatar-frame {
@@ -2110,26 +2759,11 @@ onUnmounted(() => {
   justify-content: center;
 }
 
-.avatar-mini.avatar-frame img {
-  width: 30px;
-  height: 30px;
-  border-radius: 6px;
-}
-
-.badge-tag {
-  font-size: 10px;
-  font-weight: 600;
-  padding: 2px 8px;
+.avatar-mini-img {
+  width: 100%;
+  height: 100%;
   border-radius: 8px;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  margin-right: 8px;
-  line-height: 1.4;
-}
-
-.badge-icon {
-  font-size: 11px;
+  display: block;
 }
 
 .avatar-wrap-frame {
@@ -2148,24 +2782,55 @@ onUnmounted(() => {
   border-radius: 8px;
 }
 
-.avatar-mini img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+.header-user-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.header-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
 
 .nickname {
-  font-size: 18px;
-  font-weight: bold;
-  color: #333;
-  flex: 1;
-  text-align: left;
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary, #222222);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.online-status {
+.header-status {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   font-size: 12px;
-  color: #4cd964;
-  margin-right: 10px;
+  /* 离线：黑灰色 */
+  color: #6b7280;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.header-status.online {
+  color: #22c55e;
+}
+
+.status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #6b7280;
+}
+
+.header-status.online .status-dot {
+  background: #22c55e;
 }
 
 .messages {
@@ -2193,26 +2858,35 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   gap: 12px;
-  color: #999;
+  color: var(--text-muted);
   font-size: 14px;
 }
 
 .empty-chat .empty-icon {
-  font-size: 48px;
   opacity: 0.5;
 }
 
 .date-divider {
-  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   margin: 8px 0;
 }
 
 .date-divider text {
   background: #ddd;
-  color: #666;
+  color: var(--text-secondary);
   padding: 4px 12px;
   border-radius: 4px;
   font-size: 12px;
+}
+
+/* 首条消息时间：与日期同一行，弱化为无底色的灰色小字 */
+.date-divider .divider-time {
+  background: transparent;
+  padding: 4px 0;
+  color: var(--text-muted);
 }
 
 .message {
@@ -2244,9 +2918,17 @@ onUnmounted(() => {
 }
 
 .time {
-  font-size: 11px;
+  font-size: 12px;
   color: #aaa;
-  margin-bottom: 4px;
+}
+
+/* 时间 + 发送状态：贴在消息内容的右下角（与气泡右边缘对齐） */
+.message-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  align-self: flex-end;
 }
 
 .bubble {
@@ -2258,8 +2940,8 @@ onUnmounted(() => {
 }
 
 .message.other .bubble {
-  background: white;
-  color: #333;
+  background: var(--surface, #fff);
+  color: var(--text-primary);
   border-top-left-radius: 4px;
 }
 
@@ -2269,15 +2951,23 @@ onUnmounted(() => {
   border-top-right-radius: 4px;
 }
 
+/* 系统提示气泡（如「【消息已撤回】」）圆角收窄为 10px；
+   只改三个角，保留 own 的右上小角 / other 的左上小角指向样式 */
+.bubble.bubble-system {
+  border-top-left-radius: 10px;
+  border-bottom-left-radius: 10px;
+  border-bottom-right-radius: 10px;
+}
+
 .system-text {
   font-size: 12px;
-  color: #999;
+  color: var(--text-muted);
   text-align: center;
 }
 
 .recalled-text {
   font-size: 12px;
-  color: #999;
+  color: var(--text-muted);
   font-style: italic;
 }
 
@@ -2293,10 +2983,6 @@ onUnmounted(() => {
   align-items: center;
   gap: 8px;
   min-width: 80px;
-}
-
-.audio-msg .icon {
-  font-size: 18px;
 }
 
 .audio-msg .waveform {
@@ -2323,16 +3009,18 @@ onUnmounted(() => {
 }
 
 .status {
-  margin-top: 4px;
+  margin-top: 0;
+  display: flex;
+  align-items: center;
 }
 
 .send-status {
-  font-size: 11px;
-  color: #999;
+  font-size: 12px;
+  color: var(--text-muted);
 }
 
 .send-status.failed {
-  color: #ff4d4f;
+  color: var(--color-danger);
   cursor: pointer;
 }
 
@@ -2345,7 +3033,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 8px;
   font-size: 13px;
-  color: #999;
+  color: var(--text-muted);
   padding: 8px 0;
 }
 
@@ -2374,41 +3062,66 @@ onUnmounted(() => {
 .bottom-bar {
   display: flex;
   align-items: center;
-  padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0));
-  background: white;
-  border-top: 1px solid #eee;
-  gap: 10px;
-  position: sticky;
-  bottom: 0;
+  /* 固定总高 64px（border-box 含 padding）：
+     手机端内边距收至 10px，让 44px 图标热区刚好完整容纳，底部安全区保留 */
+  height: 64px;
+  box-sizing: border-box;
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0));
+  background: var(--surface, #fff);
+  border-top: 1px solid var(--divider);
+  gap: 6px;
+  flex-shrink: 0;
   z-index: 20;
 }
 
 .voice-btn, .emoji-btn, .add-btn {
-  font-size: 28px;
   cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* 底部输入栏图标按钮统一 44×44 热区，视觉图标保持 22px */
+  width: 44px;
+  height: 44px;
+  flex: none;
+  touch-action: manipulation;
+}
+
+.add-btn {
+  /* 与麦克风/表情按钮同热区，保证三者水平对齐 */
+  width: 44px;
+  height: 44px;
 }
 
 .send-btn {
+  /* 胶囊统一缩小 20%（视觉与占位同步） */
+  zoom: var(--ui-scale);
   flex-shrink: 0;
-  padding: 8px 14px;
-  border-radius: 18px;
+  height: 44px;
+  padding: 0 16px;
+  border-radius: 22px;
   background: var(--gradient-primary, linear-gradient(135deg, #667eea, #764ba2));
   color: #fff;
-  font-size: 14px;
+  font-size: var(--font-base);
   cursor: pointer;
+  display: flex;
+  align-items: center;
+  touch-action: manipulation;
 }
 
 .input-wrapper {
   flex: 1;
+  min-width: 0;
 }
 
 .text-input {
   width: 100%;
+  /* 输入热区 44px */
+  height: 44px;
   border: none;
-  background: #f5f5f5;
-  padding: 10px 14px;
-  border-radius: 20px;
-  font-size: 15px;
+  background: var(--surface-sunken, #f2f3f7);
+  padding: 0 14px;
+  border-radius: 22px;
+  font-size: var(--font-base);
   outline: none;
 }
 
@@ -2416,7 +3129,7 @@ onUnmounted(() => {
   width: 100%;
   padding: 10px;
   text-align: center;
-  background: #f5f5f5;
+  background: var(--surface-sunken, #f2f3f7);
   border-radius: 20px;
 }
 
@@ -2428,15 +3141,11 @@ onUnmounted(() => {
 }
 
 .record-indicator.recording {
-  color: #ff4d4f;
-}
-
-.record-icon {
-  font-size: 20px;
+  color: var(--color-danger);
 }
 
 .record-text {
-  font-size: 15px;
+  font-size: var(--font-base);
 }
 
 .record-time {
@@ -2444,23 +3153,24 @@ onUnmounted(() => {
   font-weight: bold;
 }
 
-.emoji-panel, .add-panel {
-  background: white;
-  border-top: 1px solid #eee;
+.emoji-panel {
+  background: var(--surface, #fff);
+  border-top: 1px solid var(--divider);
   max-height: 280px;
   overflow-y: auto;
 }
 
 .emoji-tabs {
   display: flex;
-  border-bottom: 1px solid #eee;
+  border-bottom: 1px solid var(--divider);
 }
 
 .emoji-tabs .tab {
   flex: 1;
   padding: 12px 0;
-  text-align: center;
-  font-size: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
 }
 
@@ -2482,11 +3192,161 @@ onUnmounted(() => {
   cursor: pointer;
 }
 
+.add-panel-mask {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  /* bottom 由内联样式按输入栏实际高度设置（让出输入栏，保持「+」可点）；App 端回退为 0 */
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+  z-index: 1100;
+}
+
+/* 与「发送图片」面板保持一致的底部弹层样式：整宽、贴底、顶部圆角、安全区留白 */
 .add-panel {
+  width: 100%;
+  height: 400px;
+  max-height: 100%;
+  background: var(--surface, #fff);
+  border-radius: 16px 16px 0 0;
+  padding: 16px;
+  padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  box-sizing: border-box;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
+  align-content: center;
   gap: 20px;
-  padding: 20px;
+  overflow-y: auto;
+}
+
+/* 语音/视频通话确认弹层：底部抽屉，风格与「+」面板一致 */
+.call-confirm {
+  width: 100%;
+  background: var(--surface, #fff);
+  border-radius: 16px 16px 0 0;
+  padding: 16px;
+  padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  box-sizing: border-box;
+}
+
+.call-confirm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 8px;
+}
+
+.call-confirm-title {
+  font-size: var(--font-lg);
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.call-confirm-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* 关闭按钮热区 44×44 */
+  width: 44px;
+  height: 44px;
+  margin: -12px -10px -12px 0;
+  color: var(--text-muted);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.call-confirm-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--divider, #f0f0f0);
+}
+
+.call-confirm-label {
+  font-size: var(--font-sm);
+  color: var(--text-secondary);
+}
+
+.call-confirm-value {
+  font-size: var(--font-md);
+  color: var(--text-primary);
+}
+
+.call-confirm-value.price {
+  color: var(--primary, #ff5b5b);
+  font-weight: 600;
+}
+
+.call-confirm-tip {
+  display: block;
+  padding: 12px 0 16px;
+  font-size: var(--font-xs);
+  color: var(--text-muted);
+}
+
+.call-confirm-footer {
+  display: flex;
+  gap: 10px;
+}
+
+.call-confirm-btn {
+  flex: 1;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-md);
+  font-size: var(--font-lg);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.call-confirm-btn.cancel {
+  color: var(--text-secondary);
+  background: var(--surface-sunken, #f2f3f7);
+}
+
+.call-confirm-btn.confirm {
+  color: #fff;
+  background: var(--gradient-primary);
+  box-shadow: var(--shadow-primary-btn);
+}
+
+.call-confirm-btn:active {
+  opacity: 0.7;
+}
+
+/* 从底部滑入 / 滑出，遮罩淡入淡出 */
+.add-sheet-enter-active,
+.add-sheet-leave-active {
+  transition: opacity 0.2s ease;
+}
+
+.add-sheet-enter-active .add-panel,
+.add-sheet-leave-active .add-panel,
+.add-sheet-enter-active .call-confirm,
+.add-sheet-leave-active .call-confirm {
+  transition: transform 0.24s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+.add-sheet-enter-from,
+.add-sheet-leave-to {
+  opacity: 0;
+}
+
+.add-sheet-enter-from .add-panel,
+.add-sheet-leave-to .add-panel,
+.add-sheet-enter-from .call-confirm,
+.add-sheet-leave-to .call-confirm {
+  transform: translateY(100%);
 }
 
 .add-item {
@@ -2495,50 +3355,173 @@ onUnmounted(() => {
   align-items: center;
   gap: 4px;
   font-size: 14px;
-  color: #333;
+  color: var(--text-primary);
   cursor: pointer;
 }
 
 .add-price {
-  font-size: 11px;
+  font-size: 12px;
   color: #e6a23c;
   font-weight: 500;
 }
 
-.more-menu {
+/* ===== 媒体气泡：上传进度 / 阅后即焚标记 / 付费遮罩 ===== */
+.media-wrap {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+}
+
+/* 阅后即焚：接收方气泡右上角的标记（仅提示，不挡住内容） */
+.media-burn-flag {
   position: absolute;
-  bottom: 100%;
-  left: 50%;
-  transform: translateX(-50%);
-  background: white;
-  border-radius: 12px;
-  box-shadow: 0 -4px 20px rgba(0,0,0,0.1);
-  padding: 10px 0;
-  min-width: 200px;
-  margin-bottom: 10px;
+  right: 6px;
+  top: 6px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 6px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.5);
+  color: #ffb1b1;
+  font-size: 12px;
+}
+
+/* 付费查看：发送方气泡上的「待支付 / 已解锁」状态 */
+.media-paid-flag {
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 6px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.5);
+  color: #ffd58a;
+  font-size: 12px;
+}
+
+.media-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 6px 8px;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0));
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.media-progress-bar {
+  flex: 1;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.35);
+  overflow: hidden;
+}
+
+.media-progress-inner {
+  height: 100%;
+  background: var(--surface, #fff);
+  transition: width 0.15s linear;
+}
+
+.media-progress-text {
+  font-size: 12px;
+  color: #fff;
+  min-width: 32px;
+  text-align: right;
+}
+
+/* 阅后即焚已焚毁占位：发送方看到「已查看」，接收方看到「已焚毁」 */
+.burn-done {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: rgba(255, 107, 107, 0.08);
+  color: var(--color-price);
+  font-size: 13px;
+}
+
+/* 付费未解锁遮罩：只露价格与解锁入口 */
+.media-lock {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 150px;
+  padding: 20px 18px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #2b2b34, #43434f);
+  color: #ffd58a;
+}
+
+.media-lock-price {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.media-lock-tip {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.more-menu {
+  /* 底部动作面板：父级 .modal 是全屏 fixed 遮罩，这里不能再相对遮罩 absolute 定位，
+     否则 bottom:100% 会把整块菜单推到视口上方（点击「更多」只看到遮罩） */
+  width: 100%;
+  background: var(--surface, #fff);
+  border-radius: 16px 16px 0 0;
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.08);
+  padding: 8px 0 calc(8px + env(safe-area-inset-bottom, 0px));
+  animation: more-menu-in 0.18s ease-out;
+}
+
+@keyframes more-menu-in {
+  from {
+    transform: translateY(12px);
+    opacity: 0.6;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
 }
 
 .more-menu .menu-item {
-  padding: 14px 30px;
+  padding: 15px 24px;
   text-align: center;
-  font-size: 15px;
-  color: #333;
+  font-size: 16px;
+  color: var(--text-primary);
   cursor: pointer;
   transition: background-color 0.2s;
+  /* 覆盖 global.css 桌面端 .menu-item 的圆角与 12px 间距，动作面板要保持整块连通 */
+  margin-bottom: 0 !important;
+  border-radius: 0 !important;
+}
+
+.more-menu .menu-item + .menu-item {
+  border-top: 1px solid var(--divider);
 }
 
 .more-menu .menu-item:hover {
-  background-color: #f5f5f5;
+  background-color: var(--surface-sunken, #f7f7fa);
 }
 
 .more-menu .menu-item.cancel {
-  color: #999;
-  border-top: 1px solid #f0f0f0;
+  margin-top: 8px;
+  color: var(--text-muted);
+  border-top: 1px solid var(--divider);
 }
 
 .context-menu {
   position: fixed;
-  background: white;
+  background: var(--surface, #fff);
   border-radius: 8px;
   box-shadow: 0 4px 20px rgba(0,0,0,0.15);
   padding: 8px 0;
@@ -2549,18 +3532,18 @@ onUnmounted(() => {
 .context-item {
   padding: 10px 20px;
   font-size: 14px;
-  color: #333;
+  color: var(--text-primary);
   cursor: pointer;
   transition: background-color 0.2s;
 }
 
 .context-item:hover {
-  background-color: #f5f5f5;
+  background-color: var(--surface-sunken, #f2f3f7);
 }
 
 .context-item.cancel {
-  color: #999;
-  border-top: 1px solid #f0f0f0;
+  color: var(--text-muted);
+  border-top: 1px solid var(--divider);
   margin-top: 8px;
 }
 
@@ -2588,7 +3571,6 @@ onUnmounted(() => {
   top: 20px;
   right: 20px;
   color: white;
-  font-size: 28px;
   cursor: pointer;
 }
 
@@ -2601,8 +3583,22 @@ onUnmounted(() => {
 
 .video-thumbnail {
   width: 100%;
-  height: auto;
   display: block;
+  background: #000;
+}
+
+/* H5 下 <video> 被编译成 uni-video 组件：其遮罩层/控制条/全屏按钮会盖住首帧，
+   缩略图场景全部隐藏并禁用指针事件，让点击冒泡到 .video-msg 的预览逻辑 */
+.video-msg :deep(.uni-video-cover),
+.video-msg :deep(.uni-video-bar),
+.video-msg :deep(.uni-video-fullscreen),
+.video-msg :deep(.uni-video-danmu-button),
+.video-msg :deep(.uni-video-toast) {
+  display: none !important;
+}
+
+.video-msg :deep(.uni-video) {
+  pointer-events: none;
 }
 
 /* App 端没有真实缩略图：用固定尺寸深色占位保持气泡大小，播放图标与时长仍叠在上面 */
@@ -2617,7 +3613,7 @@ onUnmounted(() => {
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  font-size: 32px;
+  color: #fff;
   background: rgba(0,0,0,0.5);
   border-radius: 50%;
   padding: 8px;
@@ -2629,7 +3625,7 @@ onUnmounted(() => {
   right: 4px;
   background: rgba(0,0,0,0.7);
   color: white;
-  font-size: 11px;
+  font-size: 12px;
   padding: 2px 6px;
   border-radius: 4px;
 }
@@ -2657,7 +3653,6 @@ onUnmounted(() => {
   top: 20px;
   right: 20px;
   color: white;
-  font-size: 28px;
   cursor: pointer;
 }
 
@@ -2677,7 +3672,6 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 26px;
   flex-shrink: 0;
 }
 
@@ -2693,7 +3687,7 @@ onUnmounted(() => {
 }
 
 .location-title {
-  font-size: 15px;
+  font-size: var(--font-lg);
   font-weight: 600;
   line-height: 1.3;
 }
@@ -2706,6 +3700,7 @@ onUnmounted(() => {
   text-overflow: ellipsis;
   display: -webkit-box;
   -webkit-line-clamp: 2;
+  line-clamp: 2;
   -webkit-box-orient: vertical;
   word-break: break-all;
 }
@@ -2727,7 +3722,7 @@ onUnmounted(() => {
 }
 
 .gift-msg-badge {
-  font-size: 10px;
+  font-size: 12px;
   color: #fff;
   background: linear-gradient(135deg, #ffd700, #ff9d00);
   padding: 1px 6px;
@@ -2853,7 +3848,6 @@ onUnmounted(() => {
 .particle {
   position: absolute;
   bottom: 30%;
-  font-size: 18px;
   animation: particleUp 2.4s ease-in infinite;
   opacity: 0;
 }
@@ -2908,7 +3902,7 @@ onUnmounted(() => {
 .redpacket-status {
   display: block;
   margin-top: 4px;
-  font-size: 11px;
+  font-size: 12px;
   color: rgba(255, 255, 255, 0.92);
 }
 
@@ -2917,7 +3911,6 @@ onUnmounted(() => {
 }
 
 .redpacket-icon {
-  font-size: 32px;
   animation: bounce 1s infinite;
 }
 
@@ -2933,7 +3926,7 @@ onUnmounted(() => {
 }
 
 .redpacket-title {
-  font-size: 15px;
+  font-size: var(--font-lg);
   font-weight: 600;
   color: #fff;
 }
@@ -2944,35 +3937,26 @@ onUnmounted(() => {
 }
 
 .location-modal {
-  width: 85%;
-  max-width: 400px;
-  background: white;
-  border-radius: 16px;
+  width: 100%;
+  max-width: 100%;
+  background: var(--surface, #fff);
+  border-radius: 16px 16px 0 0;
   overflow: hidden;
 }
 
-.modal-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 16px 20px;
-  border-bottom: 1px solid #f0f0f0;
-}
 
-.modal-title {
-  font-size: 16px;
-  font-weight: bold;
-  color: #333;
-}
 
-.modal-close {
-  font-size: 20px;
-  color: #999;
-  cursor: pointer;
-}
 
 .location-body {
   padding: 20px;
+}
+
+/* 按需求隐藏：位置弹窗只保留省/市/区/镇/街道级联选择。
+   搜索框另被转发弹窗 .forward-search 复用，故隐藏其父容器 .location-search 而非 .search-input；
+   .current-location 需两级选择器提权，否则被后方同级的 display:flex 覆盖 */
+.location-search,
+.location-body .current-location {
+  display: none;
 }
 
 .location-search {
@@ -2982,7 +3966,7 @@ onUnmounted(() => {
 .search-input {
   width: 100%;
   padding: 12px;
-  border: 1px solid #e5e5e5;
+  border: 1px solid var(--border-strong);
   border-radius: 8px;
   font-size: 14px;
   box-sizing: border-box;
@@ -3001,10 +3985,10 @@ onUnmounted(() => {
 .location-select {
   flex: 1;
   padding: 12px;
-  border: 1px solid #e5e5e5;
+  border: 1px solid var(--border-strong);
   border-radius: 8px;
   font-size: 14px;
-  background: white;
+  background: var(--surface, #fff);
 }
 
 /* App 端 uni picker 在 flex 行里需要显式占满宽度，否则触发区按文字宽度收缩 */
@@ -3016,12 +4000,12 @@ onUnmounted(() => {
 .app-picker-value {
   display: flex;
   align-items: center;
-  color: #333;
+  color: var(--text-primary);
   box-sizing: border-box;
 }
 
 .app-picker-value.placeholder {
-  color: #999;
+  color: var(--text-muted);
 }
 
 .current-location {
@@ -3037,28 +4021,30 @@ onUnmounted(() => {
   cursor: pointer;
 }
 
-.modal-footer {
-  display: flex;
-  border-top: 1px solid #f0f0f0;
-}
-
+/* 底部操作条由 CenterModal 的 #footer 插槽排版，这里只留按钮本身 */
 .modal-btn {
   flex: 1;
-  padding: 16px;
-  font-size: 16px;
+  height: 44px;
+  font-size: var(--font-lg);
+  font-weight: 600;
   border: none;
-  background: none;
+  border-radius: var(--radius-md);
   cursor: pointer;
 }
 
 .modal-btn.cancel {
-  color: #999;
-  border-right: 1px solid #f0f0f0;
+  color: var(--text-secondary);
+  background: var(--surface-sunken, #f2f3f7);
 }
 
 .modal-btn.confirm {
-  color: var(--color-primary);
-  font-weight: 500;
+  color: #fff;
+  background: var(--gradient-primary);
+  box-shadow: var(--shadow-primary-btn);
+}
+
+.modal-btn:active {
+  opacity: 0.7;
 }
 
 .modal {
@@ -3074,35 +4060,19 @@ onUnmounted(() => {
   z-index: 1000;
 }
 
-.modal.location-modal-wrap {
-  align-items: center;
-}
-
-.forward-modal {
-  width: 85%;
-  max-width: 400px;
-  background: white;
-  border-radius: 20px;
-  overflow: hidden;
-  max-height: 70vh;
-  display: flex;
-  flex-direction: column;
-}
-
-.forward-body {
-  flex: 1;
-  overflow-y: auto;
+/* 「选择位置」抽屉不压暗背景，仅保留一层透明遮罩用于点击空白关闭 */
+.modal-overlay.location-overlay {
+  background: transparent;
 }
 
 .forward-search {
-  padding: 16px;
-  border-bottom: 1px solid #f0f0f0;
+  margin-bottom: var(--space-sm);
 }
 
 .forward-search .search-input {
   width: 100%;
   padding: 12px 16px;
-  border: 1px solid #e0e0e0;
+  border: 1px solid var(--border);
   border-radius: 25px;
   font-size: 14px;
   box-sizing: border-box;
@@ -3122,7 +4092,7 @@ onUnmounted(() => {
 }
 
 .forward-item:hover {
-  background: #f5f5f5;
+  background: var(--surface-sunken, #f2f3f7);
 }
 
 .forward-avatar {
@@ -3139,35 +4109,28 @@ onUnmounted(() => {
 
 .forward-name {
   display: block;
-  font-size: 15px;
-  color: #333;
+  font-size: var(--font-base);
+  color: var(--text-primary);
   font-weight: 500;
   margin-bottom: 4px;
 }
 
 .forward-status {
   font-size: 12px;
-  color: #52c41a;
+  color: var(--color-online);
 }
 
 .forward-status.offline {
-  color: #999;
+  color: var(--text-muted);
 }
 
-.confirm-dialog {
-  background: #fff;
-  border-radius: 12px;
-  padding: 24px 20px 16px;
-  width: 280px;
-  text-align: center;
-  box-shadow: 0 4px 20px rgba(0,0,0,0.15);
-}
-
+/* 容器由 CenterModal 提供（show-header=false 时只剩内容区） */
 .confirm-dialog-body {
-  font-size: 16px;
-  color: #333;
-  margin-bottom: 20px;
-  line-height: 1.5;
+  font-size: var(--font-lg);
+  color: var(--text-primary);
+  margin-bottom: var(--space-md);
+  line-height: 1.6;
+  text-align: center;
 }
 
 .confirm-dialog-actions {
@@ -3192,8 +4155,8 @@ onUnmounted(() => {
 }
 
 .confirm-dialog-actions .cancel-btn {
-  background: #f5f5f5;
-  color: #666;
+  background: var(--surface-sunken, #f2f3f7);
+  color: var(--text-secondary);
 }
 
 .confirm-dialog-actions .confirm-btn {
@@ -3204,20 +4167,15 @@ onUnmounted(() => {
 /* PC 端与 /preferred 等 PageLayout 页面尺寸完全对齐：同宽居中、导航栏等高 */
 @media (min-width: 768px) {
   .chat-room {
-    max-width: var(--layout-max-width-pc, 650px);
-    margin: 0 auto;
-    box-shadow: 0 0 40px rgba(0, 0, 0, 0.06);
+    /* 桌面端 uni-app 壳固定 1200px，height:100dvh 只会等于浏览器视口高度（≈860px），
+       导致聊天内容区底部出现空洞、输入栏悬空在中间。用 100% 填满父壳。 */
+    height: 100%;
   }
 
   .header {
-    height: 50px;
+    /* 聊天抬头包含头像与在线状态；桌面统一为 90px */
+    height: 90px;
     padding: 0 20px;
-  }
-}
-
-@media (min-width: 1024px) {
-  .chat-room {
-    max-width: var(--layout-max-width-pc-lg, 720px);
   }
 }
 </style>

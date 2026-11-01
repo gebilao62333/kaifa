@@ -23,7 +23,7 @@ describe('导出契约 - services 桶', () => {
 
   it('控制器从桶里解构的服务名都能取到', () => {
     const referenced = [
-      'authService', 'smsService', 'levelService', 'skinService', 'chatService',
+      'authService', 'smsService', 'skinService', 'chatService',
       'walletService', 'vipService', 'uploadService', 'mediaAssetService',
       'trtcService', 'callBillingService', 'reserveService', 'demandService',
       'reportService', 'circleService', 'cosSignedUrlService', 'payService',

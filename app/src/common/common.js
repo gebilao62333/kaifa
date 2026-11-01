@@ -1,22 +1,7 @@
 import { STORAGE_KEYS } from './constants'
 import { goLogin } from './route'
 import storage from './storage'
-
-export const getLevelName = (level) => {
-  const levelMap = {
-    1: '新手',
-    2: '普通',
-    3: '进阶',
-    4: '资深',
-    5: '精英',
-    6: '大师',
-    7: '专家',
-    8: '宗师',
-    9: '传奇',
-    10: '王者'
-  }
-  return levelMap[level] || '新手'
-}
+import { normalizeMediaUrls } from '../utils/mediaUrl'
 
 export const formatTime = (timestamp, format = 'YYYY-MM-DD HH:mm:ss') => {
   if (!timestamp) return ''
@@ -47,11 +32,6 @@ export const formatDuration = (seconds) => {
 export const formatBalance = (balance) => {
   if (balance === null || balance === undefined) return '0.00'
   return Number(balance).toFixed(2)
-}
-
-export const getVipName = (level) => {
-  if (!level || level < 1 || level > 5) return ''
-  return `VIP${level}`
 }
 
 export const formatNumber = (num) => {
@@ -445,7 +425,9 @@ const doRequest = async (url, method = 'GET', data = {}, headers = {}, timeout =
     if (!isSuccessCode) {
       throw new RequestError(result.message || '请求失败', result.code, status)
     }
-    return result.code === 201 ? { ...result, code: 200, httpStatus: status } : result
+    // App 端把后端返回的相对媒体路径补成绝对地址（H5 与 COS 地址不受影响）
+    const normalized = normalizeMediaUrls(result)
+    return normalized.code === 201 ? { ...normalized, code: 200, httpStatus: status } : normalized
   } catch (error) {
     if (error instanceof RequestError) throw error
     const msg = (error && (error.errMsg || error.message)) || ''

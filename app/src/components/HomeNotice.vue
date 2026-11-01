@@ -1,7 +1,7 @@
 <template>
   <view v-if="notices.length" class="notice-section">
     <view class="notice-bar" @click="openDetail">
-      <text class="notice-bar-icon">{{ iconOf(notices[0]) }}</text>
+      <AppIcon class="notice-bar-icon" :name="iconOf(notices[0])" :size="16" />
       <text class="notice-bar-title">{{ notices[0].title }}</text>
       <text v-if="unread > 0" class="notice-bar-badge">{{ unread > 99 ? '99+' : unread }}</text>
       <text class="notice-bar-arrow">›</text>
@@ -16,7 +16,7 @@
         <view class="notice-modal-body">
           <view v-for="item in notices" :key="item.id" class="notice-item">
             <view class="notice-item-head">
-              <text class="notice-item-icon">{{ iconOf(item) }}</text>
+              <AppIcon class="notice-item-icon" :name="iconOf(item)" :size="15" />
               <text class="notice-item-title">{{ item.title }}</text>
               <text v-if="item.pinned" class="notice-item-pin">置顶</text>
             </view>
@@ -33,6 +33,7 @@
 <script setup>
 import { onMounted, onUnmounted, ref } from 'vue'
 import noticeService from '../services/noticeService'
+import AppIcon from '@/components/AppIcon.vue'
 
 const notices = ref([])
 const unread = ref(0)
@@ -40,12 +41,12 @@ const showDetail = ref(false)
 let unsubscribe = null
 
 const TYPE_ICONS = {
-  notice: '📢',
-  activity: '🎉',
-  system: '🔔'
+  notice: 'megaphone',
+  activity: 'party',
+  system: 'bell'
 }
 
-const iconOf = (item) => TYPE_ICONS[(item && item.type) || 'notice'] || '📢'
+const iconOf = (item) => TYPE_ICONS[(item && item.type) || 'notice'] || 'megaphone'
 
 const pad = (n) => String(n).padStart(2, '0')
 
@@ -77,33 +78,50 @@ onUnmounted(() => {
 
 <style scoped>
 .notice-section {
-  margin: 10px 0 0;
+  margin: 0;
 }
 
 .notice-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: #fff7e6;
-  border: 1px solid #ffe0a3;
+  gap: var(--space-xs);
+  padding: var(--space-sm);
+  border-radius: var(--radius-md);
+  background: var(--color-warning-soft);
+  border: 1px solid rgba(250, 140, 22, 0.22);
   cursor: pointer;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+
+.notice-bar:active {
+  opacity: 0.7;
 }
 
 .notice-bar-icon {
-  font-size: 16px;
-  line-height: 1;
+  display: flex;
+  align-items: center;
+  color: var(--color-warning);
+  flex: none;
 }
 
 .notice-bar-title {
   flex: 1;
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--font-sm);
   color: #8a5a00;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* 深色模式：暖色浅底在深背景上会糊成一片，改为低透明度警示底色 + 亮字 */
+html.dark .notice-bar {
+  background: rgba(250, 140, 22, 0.14);
+  border-color: rgba(250, 140, 22, 0.3);
+}
+
+html.dark .notice-bar-title {
+  color: #ffc069;
 }
 
 .notice-bar-badge {
@@ -114,21 +132,21 @@ onUnmounted(() => {
   border-radius: 8px;
   background: #ff4d4f;
   color: #fff;
-  font-size: 10px;
+  font-size: 12px;
   line-height: 16px;
   text-align: center;
 }
 
 .notice-bar-arrow {
   flex: none;
-  color: #c99b3f;
-  font-size: 16px;
+  color: var(--color-warning);
+  font-size: var(--font-lg);
 }
 
 .notice-overlay {
   position: fixed;
   inset: 0;
-  z-index: 1000;
+  z-index: var(--z-overlay, 1000);
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -137,12 +155,12 @@ onUnmounted(() => {
 
 .notice-modal {
   width: 100%;
-  max-width: 650px;
+  max-width: var(--layout-max-width-pc, 650px);
   max-height: 70vh;
   display: flex;
   flex-direction: column;
-  background: #fff;
-  border-radius: 16px 16px 0 0;
+  background: var(--surface-elevated, #fff);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   overflow: hidden;
 }
 
@@ -151,14 +169,14 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 16px;
-  border-bottom: 1px solid #f0f0f0;
+  padding: var(--space-sm) var(--space-md);
+  border-bottom: 1px solid var(--divider);
 }
 
 .notice-modal-title {
-  font-size: 15px;
+  font-size: var(--font-lg);
   font-weight: 600;
-  color: #222;
+  color: var(--text-primary);
 }
 
 .notice-modal-close {
@@ -166,7 +184,7 @@ onUnmounted(() => {
   background: none;
   font-size: 22px;
   line-height: 1;
-  color: #999;
+  color: var(--text-muted);
   cursor: pointer;
 }
 
@@ -177,8 +195,8 @@ onUnmounted(() => {
 }
 
 .notice-item {
-  padding: 14px 0;
-  border-bottom: 1px solid #f5f5f5;
+  padding: var(--space-sm) 0;
+  border-bottom: 1px solid var(--divider);
 }
 
 .notice-item:last-child {
@@ -188,42 +206,44 @@ onUnmounted(() => {
 .notice-item-head {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2xs);
 }
 
 .notice-item-icon {
-  font-size: 15px;
+  display: flex;
+  align-items: center;
+  color: var(--color-warning);
 }
 
 .notice-item-title {
   flex: 1;
   min-width: 0;
-  font-size: 14px;
+  font-size: var(--font-base);
   font-weight: 600;
-  color: #222;
+  color: var(--text-primary);
 }
 
 .notice-item-pin {
   flex: none;
-  padding: 0 6px;
-  border-radius: 4px;
-  background: #fff1f0;
-  color: #ff4d4f;
-  font-size: 10px;
+  padding: 0 var(--space-2xs);
+  border-radius: var(--radius-sm);
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+  font-size: var(--font-xs);
   line-height: 16px;
 }
 
 .notice-item-time {
-  margin-top: 4px;
-  font-size: 11px;
-  color: #999;
+  margin-top: var(--space-2xs);
+  font-size: var(--font-xs);
+  color: var(--text-muted);
 }
 
 .notice-item-content {
-  margin-top: 8px;
-  font-size: 13px;
+  margin-top: var(--space-xs);
+  font-size: var(--font-sm);
   line-height: 1.6;
-  color: #444;
+  color: var(--text-secondary);
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -232,6 +252,6 @@ onUnmounted(() => {
   padding: 32px 0;
   text-align: center;
   font-size: 13px;
-  color: #999;
+  color: var(--text-muted);
 }
 </style>

@@ -47,6 +47,10 @@ const Reserve = sequelize.define('xn_reserve', {
     type: DataTypes.STRING(16),
     allowNull: true
   },
+  offline_location: {
+    type: DataTypes.STRING(255),
+    allowNull: true
+  },
   create_time: {
     type: DataTypes.INTEGER(10),
     defaultValue: 0

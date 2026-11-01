@@ -16,17 +16,13 @@ const createReserveSchema = {
     gameId: { type: 'integer', min: 0, max: LIMITS.ID_MAX },
     date: { type: 'string', maxLength: 20 },
     time: { type: 'string', maxLength: 20 },
+    // 结束时刻 'HH:00'（与 time 拼成区间，服务端以 duration 为准）
+    endTime: { type: 'string', maxLength: 8 },
+    // 线下服务详细地址（serviceType=offline 时携带）
+    offlineLocation: { type: 'string', maxLength: 200 },
     remark: { type: 'string', maxLength: 500 },
     serviceType: { type: 'string', maxLength: 32 }
   }
-};
-const toggleSlotSchema = {
-  required: ['slotId'],
-  fields: { slotId: { type: 'integer', min: 1, max: LIMITS.ID_MAX } }
-};
-const batchSlotsSchema = {
-  required: ['slots'],
-  fields: {}
 };
 const rejectReserveSchema = {
   required: ['reserveId'],
@@ -36,9 +32,6 @@ const rejectReserveSchema = {
   }
 };
 
-router.get('/slots', authMiddleware, reserveController.getSlots);
-router.post('/slots/batch', authMiddleware, validate(batchSlotsSchema), reserveController.batchCreateSlots);
-router.post('/slots/toggle', authMiddleware, validate(toggleSlotSchema), reserveController.toggleSlot);
 router.post('/create', authMiddleware, validate(createReserveSchema), reserveController.createReserve);
 router.post('/confirm', authMiddleware, validate(reserveIdSchema), reserveController.confirmReserve);
 router.post('/reject', authMiddleware, validate(rejectReserveSchema), reserveController.rejectReserve);

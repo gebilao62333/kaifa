@@ -63,3 +63,44 @@ export const formatClock = (value) => {
   const date = new Date(ms)
   return pad2(date.getHours()) + ':' + pad2(date.getMinutes())
 }
+
+// 需求有效期窗口：从「当前时刻」到所选日期中最后一天的 23:59:59.999。
+// dates 为 ['YYYY-MM-DD', ...]，与顺序、重复无关；非法日期会被忽略。
+// 统一返回毫秒差值：空/非法/已过期一律返回 0，不出现负数。
+const LOCAL_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/
+
+// 解析本地日期并定位到当天最后一毫秒；非法日期（含 2 月 30 日这类不存在日期）返回 0
+const parseDayEndMs = (value) => {
+  const matched = LOCAL_DATE_RE.exec(String(value ?? '').trim())
+  if (!matched) return 0
+  const year = Number(matched[1])
+  const month = Number(matched[2])
+  const day = Number(matched[3])
+  const date = new Date(year, month - 1, day, 23, 59, 59, 999)
+  // Date 会自动进位（如 2 月 30 日 → 3 月 2 日），回读校验拦截非法日期
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return 0
+  const ms = date.getTime()
+  return Number.isFinite(ms) && ms > 0 ? ms : 0
+}
+
+// 所选日期窗口的结束时刻（最后一天 23:59:59.999 的毫秒时间戳），空/非法返回 0
+export const getDemandWindowEndMs = (dates) => {
+  if (!Array.isArray(dates) || dates.length === 0) return 0
+  let endMs = 0
+  dates.forEach((item) => {
+    const ms = parseDayEndMs(item)
+    if (ms > endMs) endMs = ms
+  })
+  return endMs
+}
+
+// 剩余有效时长（毫秒）：单天 = 现在到当天 23:59:59.999；多天 = 现在到最后一个所选日期的 23:59:59.999
+export const getDemandRemainingMs = (dates, nowMs = Date.now()) => {
+  const endMs = getDemandWindowEndMs(dates)
+  if (!endMs) return 0
+  const now = Number.isFinite(nowMs) && nowMs > 0 ? nowMs : Date.now()
+  const diff = endMs - now
+  // 已过期或异常时间范围统一收敛为 0，避免返回负数
+  return diff > 0 ? diff : 0
+}
+

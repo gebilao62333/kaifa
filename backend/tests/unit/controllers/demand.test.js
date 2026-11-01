@@ -32,16 +32,31 @@ describe('Controller - Demand', () => {
   it('createDemand creates successfully', async () => {
     demandService.createDemand.mockResolvedValue({ id: 1 });
     const body = {
-      serviceType: 1, game: '王者', date: '2026-01-01', startTime: '10:00',
-      endTime: '11:00', duration: 1, budget: 50, remark: 'r', offlineLocation: 'loc'
+      serviceType: 1, game: '王者', date: '2026-01-01', endDate: '2026-01-02',
+      startTime: '10:00', endTime: '11:00', duration: 1, budget: 50, remark: 'r', offlineLocation: 'loc'
     };
     const res = mockRes();
 
     await demandController.createDemand(mockReq({ body }), res);
 
+    // duration 由服务端按起止时间精确计算；endDate 原样透传（跨天单）
     expect(demandService.createDemand).toHaveBeenCalledWith(
-      100001, 1, '王者', '2026-01-01', '10:00', '11:00', 1, 50, 'r', 'loc'
+      100001, 1, '王者', '2026-01-01', '2026-01-02', '10:00', '11:00', 50, 'r', 'loc'
     );
+    expect(res.status).toHaveBeenCalledWith(201);
+  });
+
+  it('createDemand 不再要求客户端传 duration', async () => {
+    demandService.createDemand.mockResolvedValue({ id: 2 });
+    const body = {
+      serviceType: 'online', game: '王者', date: '2026-11-02',
+      startTime: '09:30', endTime: '11:00', budget: 75
+    };
+    const res = mockRes();
+
+    await demandController.createDemand(mockReq({ body }), res);
+
+    expect(demandService.createDemand).toHaveBeenCalledTimes(1);
     expect(res.status).toHaveBeenCalledWith(201);
   });
 
@@ -83,6 +98,14 @@ describe('Controller - Demand', () => {
     // 审计 B-14：控制器把请求者 userId 传给服务层（用于隐藏他人线下地址）
     expect(demandService.getDemandDetail).toHaveBeenCalledWith(7, 100001);
     expect(res.status).toHaveBeenCalledWith(200);
+  });
+
+  // BUG-07：需求不存在映射为 404，不再兜底 500
+  it('getDemandDetail maps a missing demand to 404', async () => {
+    demandService.getDemandDetail.mockRejectedValue(new Error('需求不存在'));
+    const res = mockRes();
+    await demandController.getDemandDetail(mockReq({ query: { demandId: '99999999' } }), res);
+    expect(res.status).toHaveBeenCalledWith(404);
   });
 
   it('cancelDemand rejects missing id', async () => {

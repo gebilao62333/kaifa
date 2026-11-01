@@ -1,80 +1,41 @@
 <template>
   <PageLayout>
     <template #nav>
-      <text class="back-btn" @click="goBack">← 返回</text>
-      <text class="nav-title">卡密充值</text>
+      <NavBar title="卡密充值" />
     </template>
 
-    <view class="card-form">
-      <view class="form-icon">🎫</view>
+    <view class="content">
+    <section class="card-form">
+      <view class="form-icon"><AppIcon name="ticket" :size="48" /></view>
 
-      <!-- P2-10：保留原 25 位密钥流程，新增「卡号+密码」模式 -->
-      <view class="mode-switch">
-        <view
-          class="mode-item"
-          :class="{ active: mode === 'key' }"
-          @click="switchMode('key')"
-        >25位密钥</view>
-        <view
-          class="mode-item"
-          :class="{ active: mode === 'card' }"
-          @click="switchMode('card')"
-        >卡号+密码</view>
-      </view>
-      <view class="form-desc">{{ mode === 'key' ? '输入25位充值密钥即可充值' : '输入卡号与卡密密码即可充值' }}</view>
+      <view class="form-desc">输入25位充值密钥即可充值</view>
 
-      <template v-if="mode === 'key'">
-        <view class="key-input-wrapper">
-          <input
-            v-model="displayKey"
-            type="text"
-            inputmode="numeric"
-            placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX"
-            class="key-input"
-            maxlength="29"
-            :disabled="loading"
-            @input="onKeyInput"
-          />
-          <view class="key-blocks">
+      <view class="key-input-wrapper">
+        <input
+          v-model="displayKey"
+          type="text"
+          inputmode="text"
+          autocapitalize="characters"
+          placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX"
+          class="key-input"
+          maxlength="29"
+          :disabled="loading"
+          @input="onKeyInput"
+        />
+        <view class="key-blocks">
+          <text
+            v-for="(group, gi) in keyGroups"
+            :key="gi"
+            class="key-block"
+            :class="{ filled: group.length === 5 }"
+          >
             <text
-              v-for="(group, gi) in keyGroups"
-              :key="gi"
-              class="key-block"
-              :class="{ filled: group.length === 5 }"
-            >
-              <text
-                v-for="(ch, ci) in group.padEnd(5, ' ')"
-                :key="ci"
-                class="key-char"
-                :class="{ placeholder: ch === ' ' }"
-              >{{ ch }}</text>
-            </text>
-          </view>
-        </view>
-      </template>
-
-      <view class="card-credential-form" v-else>
-        <view class="credential-field">
-          <text class="credential-label">卡号</text>
-          <input
-            v-model="cardNo"
-            type="text"
-            class="credential-input"
-            placeholder="请输入卡号（管理端发放，如 DK 开头）"
-            maxlength="50"
-            :disabled="loading"
-          />
-        </view>
-        <view class="credential-field">
-          <text class="credential-label">密码</text>
-          <input
-            v-model="cardPassword"
-            type="password"
-            class="credential-input"
-            placeholder="请输入卡密密码"
-            maxlength="50"
-            :disabled="loading"
-          />
+              v-for="(ch, ci) in group.padEnd(5, ' ')"
+              :key="ci"
+              class="key-char"
+              :class="{ placeholder: ch === ' ' }"
+            >{{ ch }}</text>
+          </text>
         </view>
       </view>
 
@@ -84,35 +45,40 @@
         @click="submitRecharge"
       >
         <text v-if="loading" class="btn-loading"></text>
-        {{ retryCooldown > 0 ? retryCooldown + 's 后可重试' : (loading ? (mode === 'key' ? '验证中...' : '充值中...') : '立即充值') }}
+        {{ retryCooldown > 0 ? retryCooldown + 's 后可重试' : (loading ? '验证中…' : '立即充值') }}
       </button>
 
+    </section>
+
+    <SectionPanel title="使用说明">
       <view class="tips">
-        <h4>使用说明</h4>
-        <ul v-if="mode === 'key'">
-          <li>输入平台发放的25位充值密钥</li>
-          <li>每张密钥仅可使用一次</li>
-          <li>充值成功后余额将立即到账</li>
-          <li>无需区分卡号密码，一键充值</li>
-        </ul>
-        <ul v-else>
-          <li>输入管理端发放的卡号与卡密密码</li>
-          <li>卡号与密码需同时正确，任一错误无法充值</li>
-          <li>每张卡密仅可使用一次</li>
-          <li>充值成功后余额将立即到账</li>
-        </ul>
+        <view class="tip-item" v-for="tip in tips" :key="tip">
+          <text class="tip-dot">·</text>
+          <text class="tip-text">{{ tip }}</text>
+        </view>
       </view>
+    </SectionPanel>
     </view>
 
-    <view class="result-modal" v-if="showResult" @click.self="closeResult">
-      <view class="result-content">
-        <view class="result-icon">{{ resultSuccess ? '✅' : '❌' }}</view>
-        <h3>{{ resultSuccess ? '充值成功' : '充值失败' }}</h3>
-        <view v-if="resultSuccess">已到账 <strong>{{ resultAmount }}</strong> 金币</view>
-        <view v-else>{{ resultMsg }}</view>
-        <button class="result-btn" @click="closeResult">确定</button>
+    <CenterModal
+      :model-value="showResult"
+      :title="resultSuccess ? '充值成功' : '充值失败'"
+      :teleport="false"
+      box-class="result-content"
+      @update:model-value="!$event && closeResult()"
+    >
+      <view class="result-icon" :class="{ success: resultSuccess }">
+        <AppIcon :name="resultSuccess ? 'check-circle' : 'x-circle'" :size="48" />
       </view>
-    </view>
+      <view class="result-desc">
+        <text v-if="resultSuccess">已到账 <strong>{{ resultAmount }}</strong> 金币</text>
+        <text v-else>{{ resultMsg }}</text>
+      </view>
+
+      <template #footer>
+        <button class="modal-btn confirm" @click="closeResult">确定</button>
+      </template>
+    </CenterModal>
   </PageLayout>
 </template>
 
@@ -122,13 +88,20 @@ import { useRouter } from '@/common/route'
 import payService from '../services/payService'
 import { useUserStore } from '../store/user-info'
 import PageLayout from '../components/PageLayout.vue'
+import NavBar from '../components/ui/NavBar.vue'
+import SectionPanel from '../components/ui/SectionPanel.vue'
+import CenterModal from '../components/ui/CenterModal.vue'
+import AppIcon from '@/components/AppIcon.vue'
+
+// 改用 view/text 渲染说明列表：ul/li 在小程序端不被支持
+const tips = [
+  '输入平台发放的25位充值密钥',
+  '每张密钥仅可使用一次',
+  '充值成功后余额将立即到账'
+]
 
 const router = useRouter()
 const userStore = useUserStore()
-// P2-10：key=25位密钥（原流程），card=卡号+密码
-const mode = ref('key')
-const cardNo = ref('')
-const cardPassword = ref('')
 const displayKey = ref('')
 const rawKey = ref('')
 const loading = ref(false)
@@ -155,8 +128,10 @@ const startRetryCooldown = (seconds) => {
   }, 1000)
 }
 
+const normalizeKey = (value) => String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+
 const keyGroups = computed(() => {
-  const clean = rawKey.value.replace(/\D/g, '')
+  const clean = normalizeKey(rawKey.value)
   const groups = []
   for (let i = 0; i < 5; i++) {
     groups.push(clean.substring(i * 5, (i + 1) * 5))
@@ -164,27 +139,20 @@ const keyGroups = computed(() => {
   return groups
 })
 
-const keyValid = computed(() => rawKey.value.replace(/\D/g, '').length === 25)
-const cardValid = computed(() => cardNo.value.trim().length > 0 && cardPassword.value.trim().length > 0)
-const canSubmit = computed(() => mode.value === 'key' ? keyValid.value : cardValid.value)
-
-const switchMode = (value) => {
-  if (mode.value === value || loading.value) return
-  mode.value = value
-}
+const canSubmit = computed(() => normalizeKey(rawKey.value).length === 25)
 
 const onKeyInput = () => {
   // 只保留数字
-  const digits = displayKey.value.replace(/\D/g, '').slice(0, 25)
+  const chars = normalizeKey(displayKey.value).slice(0, 25)
 
   // 自动加分隔符
   let formatted = ''
-  for (let i = 0; i < digits.length; i++) {
+  for (let i = 0; i < chars.length; i++) {
     if (i > 0 && i % 5 === 0) formatted += '-'
-    formatted += digits[i]
+    formatted += chars[i]
   }
 
-  rawKey.value = digits
+  rawKey.value = chars
   displayKey.value = formatted
 }
 
@@ -202,11 +170,10 @@ const refreshBalance = async () => {
 const submitKeyRecharge = async () => {
   loading.value = true
   try {
-    const key = rawKey.value.replace(/\D/g, '')
+    const key = normalizeKey(rawKey.value)
     const amount = await payService.redeemCardByKey(key)
     resultAmount.value = amount
     showResultModal(true, '')
-    // 两种模式成功后都刷新余额，避免密钥模式与卡号模式表现不一致
     await refreshBalance()
   } catch (err) {
     console.error('密钥充值失败:', err)
@@ -217,42 +184,9 @@ const submitKeyRecharge = async () => {
   }
 }
 
-// 先校验再核销：校验失败/已使用都直接透出服务端 message
-const submitCardRecharge = async () => {
-  const cardNoValue = cardNo.value.trim()
-  const cardPwdValue = cardPassword.value.trim()
-  if (!cardNoValue || !cardPwdValue) return
-
-  loading.value = true
-  try {
-    const validateRes = await payService.validateCard(cardNoValue, cardPwdValue)
-    if (validateRes && validateRes.code !== 200 && validateRes.code !== 0) {
-      throw new Error(validateRes.message || '卡密验证失败')
-    }
-    const validateData = (validateRes && validateRes.data) || {}
-    const useRes = await payService.useCard(cardNoValue, cardPwdValue)
-    if (useRes && useRes.code !== 200 && useRes.code !== 0) {
-      throw new Error(useRes.message || '卡密充值失败')
-    }
-    const useData = (useRes && useRes.data) || {}
-    resultAmount.value = useData.amount ?? useData.coinAmount ?? validateData.coinAmount ?? 0
-    showResultModal(true, '')
-    cardNo.value = ''
-    cardPassword.value = ''
-    await refreshBalance()
-  } catch (err) {
-    console.error('卡号密码充值失败:', err)
-    showResultModal(false, err.message || '网络错误，请稍后重试')
-    if (err.retryAfterSec) startRetryCooldown(err.retryAfterSec)
-  } finally {
-    loading.value = false
-  }
-}
-
 const submitRecharge = async () => {
   if (!canSubmit.value || loading.value || retryCooldown.value > 0) return
-  if (mode.value === 'key') return submitKeyRecharge()
-  return submitCardRecharge()
+  return submitKeyRecharge()
 }
 
 const showResultModal = (success, msg) => {
@@ -271,105 +205,36 @@ const closeResult = () => {
 </script>
 
 <style scoped>
-.back-btn {
-  font-size: 15px;
-  color: #fff;
-  cursor: pointer;
-}
-
-.nav-title {
-  flex: 1;
-  text-align: center;
-  font-size: 18px;
-  font-weight: 600;
-  color: #fff;
+.content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--page-gutter) 0;
 }
 
 .card-form {
-  margin: 12px 0 0;
-  background: #fff;
-  border-radius: 0px;
-  padding: 32px 20px 20px;
-  box-shadow: 0 2px 12px rgba(0,0,0,0.04);
+  background: var(--card-bg, #fff);
+  border-radius: var(--card-radius);
+  padding: var(--space-lg) var(--space-md) var(--space-md);
+  border: 1px solid var(--border);
 }
 
 .form-icon {
-  font-size: 48px;
   text-align: center;
-  margin-bottom: 8px;
+  margin-bottom: var(--space-xs);
+  color: var(--color-primary);
 }
 
 .form-desc {
   text-align: center;
-  color: #999;
-  font-size: 14px;
-  margin-bottom: 28px;
-}
-
-/* P2-10：密钥 / 卡号+密码 模式切换 */
-.mode-switch {
-  display: flex;
-  gap: 8px;
-  padding: 4px;
-  margin-bottom: 14px;
-  background: #f5f6ff;
-  border-radius: 12px;
-}
-
-.mode-item {
-  flex: 1;
-  padding: 8px 0;
-  text-align: center;
-  font-size: 14px;
-  color: #666;
-  border-radius: 10px;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.mode-item.active {
-  background: var(--gradient-primary);
-  color: #fff;
-  font-weight: 600;
-}
-
-.card-credential-form {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  margin-bottom: 20px;
-}
-
-.credential-field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.credential-label {
-  font-size: 13px;
-  color: #666;
-}
-
-.credential-input {
-  width: 100%;
-  padding: 12px 14px;
-  box-sizing: border-box;
-  border: 1px solid #e0e0e0;
-  border-radius: 10px;
-  font-size: 15px;
-  background: #fafafa;
-}
-
-.credential-input:focus {
-  border-color: #667eea;
-  background: #fff;
-  outline: none;
+  color: var(--text-muted);
+  font-size: var(--font-base);
+  margin-bottom: var(--space-lg);
 }
 
 .key-input-wrapper {
   position: relative;
-  margin-bottom: 20px;
+  margin-bottom: var(--space-md);
 }
 
 .key-input {
@@ -386,23 +251,24 @@ const closeResult = () => {
 
 .key-blocks {
   display: flex;
-  gap: 8px;
+  gap: var(--space-xs);
   justify-content: center;
 }
 
 .key-block {
   display: flex;
   gap: 2px;
-  padding: 14px 8px;
-  background: #f5f5f5;
-  border-radius: 8px;
-  border: 2px solid #e0e0e0;
-  transition: border-color 0.2s, background 0.2s;
+  padding: var(--space-sm) var(--space-xs);
+  background: var(--surface-sunken, #f2f3f7);
+  border-radius: var(--radius-md);
+  border: 2px solid var(--border-strong);
+  transition: border-color var(--duration-base) var(--ease-standard),
+    background-color var(--duration-base) var(--ease-standard);
 }
 
 .key-block.filled {
-  border-color: #667eea;
-  background: #f0f0ff;
+  border-color: var(--color-primary);
+  background: var(--bg-primary-soft);
 }
 
 .key-char {
@@ -411,43 +277,46 @@ const closeResult = () => {
   justify-content: center;
   width: 20px;
   height: 28px;
-  font-size: 20px;
+  font-size: var(--font-xl);
   font-weight: 700;
-  color: #333;
-  font-family: 'Courier New', monospace;
+  color: var(--text-primary);
+  font-family: var(--font-family-base, inherit);
   letter-spacing: 2px;
 }
 
 .key-char.placeholder {
-  color: #ccc;
+  color: var(--text-hint);
 }
 
 .submit-btn {
   width: 100%;
-  padding: 16px;
-  margin-top: 8px;
+  /* 胶囊按钮统一缩小 20%：宽度保持满宽，只缩高度与字号 */
+  height: calc(48px * var(--ui-scale));
+  margin-top: var(--space-xs);
   background: var(--gradient-primary);
   color: #fff;
   border: none;
-  border-radius: 12px;
-  font-size: 16px;
+  border-radius: var(--radius-pill);
+  font-size: calc(var(--font-lg) * var(--ui-scale));
   font-weight: 600;
   cursor: pointer;
-  transition: opacity 0.2s;
+  box-shadow: var(--shadow-primary-btn);
+  transition: opacity var(--duration-base) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-standard);
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: var(--space-xs);
 }
 
 .submit-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+  box-shadow: none;
 }
 
 .submit-btn:active:not(:disabled) {
-  opacity: 0.9;
-  transform: scale(0.98);
+  transform: scale(0.97);
 }
 
 .btn-loading {
@@ -464,86 +333,88 @@ const closeResult = () => {
 }
 
 .tips {
-  margin-top: 24px;
-  padding: 16px;
-  background: #f8f9ff;
-  border-radius: 12px;
-}
-
-.tips h4 {
-  font-size: 14px;
-  color: var(--color-primary);
-  margin-bottom: 8px;
-}
-
-.tips ul {
-  list-style: none;
-  padding: 0;
-}
-
-.tips li {
-  font-size: 13px;
-  color: #999;
-  padding: 4px 0;
-  padding-left: 16px;
-  position: relative;
-}
-
-.tips li::before {
-  content: '•';
-  position: absolute;
-  left: 0;
-  color: var(--color-primary);
-}
-
-.result-modal {
-  position: fixed;
-  inset: 0;
-  background: rgba(0,0,0,0.5);
   display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 200;
+  flex-direction: column;
+  gap: var(--space-2xs);
 }
 
-.result-content {
-  background: #fff;
-  border-radius: 0px;
-  padding: 40px 30px;
-  text-align: center;
-  width: 300px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+.tip-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-xs);
 }
 
-.result-icon {
-  font-size: 48px;
-  margin-bottom: 16px;
-}
-
-.result-content h3 {
-  font-size: 20px;
-  color: #333;
-  margin-bottom: 8px;
-}
-
-.result-content view:not(.result-icon) {
-  font-size: 14px;
-  color: #666;
-  margin-bottom: 20px;
-}
-
-.result-content view:not(.result-icon) strong {
+.tip-dot {
+  flex: none;
+  font-size: var(--font-base);
   color: var(--color-primary);
-  font-size: 18px;
+  line-height: 1.6;
 }
 
-.result-btn {
-  padding: 12px 40px;
-  background: var(--gradient-primary);
-  color: #fff;
+.tip-text {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--font-sm);
+  color: var(--text-muted);
+  line-height: 1.6;
+}
+
+/* 结果弹层容器由 CenterModal 提供，这里只留内容样式 */
+.result-icon {
+  text-align: center;
+  margin-bottom: var(--space-xs);
+  color: var(--color-danger);
+}
+
+.result-icon.success {
+  color: var(--color-success);
+}
+
+.result-desc {
+  font-size: var(--font-base);
+  color: var(--text-secondary);
+  text-align: center;
+  line-height: 1.6;
+}
+
+.result-desc strong {
+  color: var(--color-primary);
+  font-size: var(--font-xl);
+  font-weight: 700;
+}
+
+/* 弹层底部按钮：确认操作统一主色实心 */
+.modal-btn {
+  flex: 1;
+  height: 44px;
+  font-size: var(--font-lg);
   border: none;
-  border-radius: 24px;
-  font-size: 15px;
+  border-radius: var(--radius-md);
+  background: none;
   cursor: pointer;
+}
+
+.modal-btn.confirm {
+  color: #fff;
+  font-weight: 600;
+  background: var(--gradient-primary);
+  box-shadow: var(--shadow-primary-btn);
+}
+
+.modal-btn.confirm:active {
+  transform: scale(0.97);
+}
+/* 移动端表单说明统一 13px */
+@media (max-width: 767px) {
+  .form-desc {
+    font-size: var(--font-sm);
+  }
+}
+
+/* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+@media (min-width: 768px) {
+  .content {
+    padding: var(--space-sm) 0 0;
+  }
 }
 </style>

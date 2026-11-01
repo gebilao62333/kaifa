@@ -29,7 +29,7 @@ const listRow = {
   reserveId: 1001,
   userId: 7,
   companionId: 9,
-  companionName: '列表陪玩师',
+  companionName: '列表搭子',
   companionAvatar: 'avatar-a.png',
   gameId: 3,
   gameName: '列表游戏',
@@ -58,7 +58,7 @@ describe('MyReserve 详情弹层', () => {
       data: {
         reserveId: 1001,
         user: { userId: 7, nickname: '下单用户', avatar: 'u.png' },
-        companion: { userId: 9, nickname: '详情陪玩师', avatar: 'c.png' },
+        companion: { userId: 9, nickname: '详情搭子', avatar: 'c.png' },
         gameId: 5,
         gameName: '详情游戏',
         date: '2026-10-23',
@@ -76,7 +76,7 @@ describe('MyReserve 详情弹层', () => {
 
     expect(reserve.getReserveDetail).toHaveBeenCalledWith(1001)
     const modal = wrapper.find('.detail-modal')
-    expect(modal.find('.detail-name').text()).toBe('详情陪玩师')
+    expect(modal.find('.detail-name').text()).toBe('详情搭子')
     expect(modal.text()).toContain('已确认')
     expect(modal.text()).toContain('详情游戏')
     expect(modal.text()).toContain('2026-10-23 21:00')
@@ -91,7 +91,7 @@ describe('MyReserve 详情弹层', () => {
     await flushPromises()
 
     const modal = wrapper.find('.detail-modal')
-    expect(modal.text()).toContain('列表陪玩师')
+    expect(modal.text()).toContain('列表搭子')
     expect(modal.text()).toContain('待确认')
     expect(modal.text()).toContain('列表游戏')
     expect(modal.text()).toContain('2026-10-22 20:00')

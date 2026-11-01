@@ -1,9 +1,7 @@
 <template>
   <PageLayout>
     <template #nav>
-      <text class="back-btn" @click="goBack">←</text>
-      <text class="nav-title">专属头像框</text>
-      <text class="placeholder"></text>
+      <NavBar title="专属头像框" />
     </template>
 
     <view class="content">
@@ -34,7 +32,7 @@
             </view>
             <view class="frame-name">{{ frame.name }}</view>
             <view class="frame-condition" v-if="frame.locked">{{ frame.condition }}</view>
-            <view class="frame-check" v-if="!frame.locked && selectedId === frame.id">✓</view>
+            <view class="frame-check" v-if="!frame.locked && selectedId === frame.id"><AppIcon name="check" :size="13" /></view>
           </view>
         </view>
       </view>
@@ -46,6 +44,8 @@
 import { ref, reactive, onMounted } from 'vue'
 import { useRouter } from '@/common/route'
 import PageLayout from '../components/PageLayout.vue'
+import NavBar from '../components/ui/NavBar.vue'
+import AppIcon from '@/components/AppIcon.vue'
 import { toast } from '../composables/useToast'
 import { DEFAULT_AVATAR } from '@/common/constants'
 import userPrefService from '../services/userPrefService'
@@ -71,20 +71,21 @@ const frameGroups = ref([
     list: [
       { id: 'frame1', name: '经典金边', style: { border: '3px solid #ffd700', borderRadius: '50%', boxShadow: '0 0 12px rgba(255, 215, 0, 0.5), 0 0 0 4px #fff' }, locked: false },
       { id: 'frame2', name: '玫瑰金边', style: { border: '3px solid #e84393', borderRadius: '50%', boxShadow: '0 0 12px rgba(232, 67, 147, 0.5), 0 0 0 4px #fff' }, locked: false },
-      { id: 'frame3', name: '冰雪蓝边', style: { border: '3px solid #74b9ff', borderRadius: '50%', boxShadow: '0 0 12px rgba(116, 185, 255, 0.5), 0 0 0 4px #fff' }, locked: true, condition: 'VIP2及以上' },
-      { id: 'frame4', name: '暗夜紫边', style: { border: '3px solid #6c5ce7', borderRadius: '50%', boxShadow: '0 0 12px rgba(108, 92, 231, 0.5), 0 0 0 4px #fff' }, locked: true, condition: 'VIP3及以上' },
-      { id: 'frame5', name: '烈焰红边', style: { border: '3px solid #e74c3c', borderRadius: '50%', boxShadow: '0 0 16px rgba(231, 76, 60, 0.6), 0 0 0 4px #fff' }, locked: true, condition: 'VIP4' },
-      { id: 'frame6', name: '流光幻彩', style: { border: '3px solid transparent', borderRadius: '50%', boxShadow: '0 0 16px rgba(102, 126, 234, 0.6), 0 0 0 4px #fff', background: 'linear-gradient(135deg, #667eea, #764ba2, #ffd700, #ff6b6b) padding-box, linear-gradient(135deg, #667eea, #764ba2, #ffd700, #ff6b6b) border-box' }, locked: true, condition: 'VIP4' }
+      { id: 'frame3', name: '冰雪蓝边', style: { border: '3px solid #74b9ff', borderRadius: '50%', boxShadow: '0 0 12px rgba(116, 185, 255, 0.5), 0 0 0 4px #fff' }, locked: true, condition: '开通 VIP 解锁' },
+      { id: 'frame4', name: '暗夜紫边', style: { border: '3px solid #6c5ce7', borderRadius: '50%', boxShadow: '0 0 12px rgba(108, 92, 231, 0.5), 0 0 0 4px #fff' }, locked: true, condition: '开通 VIP 解锁' },
+      { id: 'frame5', name: '烈焰红边', style: { border: '3px solid #e74c3c', borderRadius: '50%', boxShadow: '0 0 16px rgba(231, 76, 60, 0.6), 0 0 0 4px #fff' }, locked: true, condition: '开通 VIP 解锁' },
+      { id: 'frame6', name: '流光幻彩', style: { border: '3px solid transparent', borderRadius: '50%', boxShadow: '0 0 16px rgba(102, 126, 234, 0.6), 0 0 0 4px #fff', background: 'linear-gradient(135deg, #667eea, #764ba2, #ffd700, #ff6b6b) padding-box, linear-gradient(135deg, #667eea, #764ba2, #ffd700, #ff6b6b) border-box' }, locked: true, condition: '开通 VIP 解锁' }
     ]
   },
   {
-    name: '等级边框',
+    // 用户体系二元化后成长等级已移除，原「等级边框」组改为免费开放的经典边框
+    name: '经典边框',
     list: [
       { id: 'frame7', name: '青铜边框', style: { border: '3px solid #cd7f32', borderRadius: '50%', boxShadow: '0 0 8px rgba(205, 127, 50, 0.4)' }, locked: false },
-      { id: 'frame8', name: '白银边框', style: { border: '3px solid #c0c0c0', borderRadius: '50%', boxShadow: '0 0 8px rgba(192, 192, 192, 0.4)' }, locked: true, condition: '等级达到15级' },
-      { id: 'frame9', name: '黄金边框', style: { border: '4px solid #ffd700', borderRadius: '50%', boxShadow: '0 0 12px rgba(255, 215, 0, 0.5)' }, locked: true, condition: '等级达到25级' },
-      { id: 'frame10', name: '钻石边框', style: { border: '4px solid #b9f2ff', borderRadius: '50%', boxShadow: '0 0 14px rgba(185, 242, 255, 0.5), inset 0 0 10px rgba(185, 242, 255, 0.2)' }, locked: true, condition: '等级达到35级' },
-      { id: 'frame11', name: '王者边框', style: { border: '5px solid #e74c3c', borderRadius: '50%', boxShadow: '0 0 20px rgba(231, 76, 60, 0.5), 0 0 40px rgba(231, 76, 60, 0.2)' }, locked: true, condition: '等级达到50级' }
+      { id: 'frame8', name: '白银边框', style: { border: '3px solid #c0c0c0', borderRadius: '50%', boxShadow: '0 0 8px rgba(192, 192, 192, 0.4)' }, locked: false },
+      { id: 'frame9', name: '黄金边框', style: { border: '4px solid #ffd700', borderRadius: '50%', boxShadow: '0 0 12px rgba(255, 215, 0, 0.5)' }, locked: false },
+      { id: 'frame10', name: '钻石边框', style: { border: '4px solid #b9f2ff', borderRadius: '50%', boxShadow: '0 0 14px rgba(185, 242, 255, 0.5), inset 0 0 10px rgba(185, 242, 255, 0.2)' }, locked: false },
+      { id: 'frame11', name: '王者边框', style: { border: '5px solid #e74c3c', borderRadius: '50%', boxShadow: '0 0 20px rgba(231, 76, 60, 0.5), 0 0 40px rgba(231, 76, 60, 0.2)' }, locked: false }
     ]
   },
   {
@@ -92,15 +93,11 @@ const frameGroups = ref([
     list: [
       { id: 'frame12', name: '人气边框', style: { border: '3px solid #fd79a8', borderRadius: '50%', boxShadow: '0 0 10px rgba(253, 121, 168, 0.4)' }, locked: false },
       { id: 'frame13', name: '神壕边框', style: { border: '4px solid #ffd700', borderRadius: '50%', boxShadow: '0 0 20px rgba(255, 215, 0, 0.6), 0 0 0 3px #fff' }, locked: true, condition: '累计充值满10000' },
-      { id: 'frame14', name: '大神边框', style: { border: '4px solid #00cec9', borderRadius: '50%', boxShadow: '0 0 14px rgba(0, 206, 201, 0.5), 0 0 0 3px #f0f0f0' }, locked: true, condition: '完成100单陪玩' },
+      { id: 'frame14', name: '大神边框', style: { border: '4px solid #00cec9', borderRadius: '50%', boxShadow: '0 0 14px rgba(0, 206, 201, 0.5), 0 0 0 3px #f0f0f0' }, locked: true, condition: '完成100单搭子' },
       { id: 'frame15', name: '元老边框', style: { border: '4px solid #636e72', borderRadius: '50%', boxShadow: '0 0 10px rgba(99, 110, 114, 0.4), 0 0 0 3px #ffd700' }, locked: true, condition: '注册满365天' }
     ]
   }
 ])
-
-const goBack = () => {
-  router.back()
-}
 
 const selectFrame = (frame) => {
   if (frame.locked) {
@@ -134,38 +131,23 @@ onMounted(loadPref)
 </script>
 
 <style scoped>
-.back-btn,
-.placeholder {
-  width: 40px;
-  font-size: 20px;
-  color: white;
-  cursor: pointer;
-}
-
-.nav-title {
-  flex: 1;
-  text-align: center;
-  font-size: 18px;
-  font-weight: bold;
-  color: white;
-}
-
+/* 板块间距由各卡片的 margin 提供，这里只统一外边距 */
 .content {
-  padding: 16px;
+  padding: var(--space-sm) var(--page-gutter) 0;
 }
 
 .preview-card {
-  background: white;
-  border-radius: 0px;
-  padding: 20px;
+  background: var(--card-bg, #fff);
+  border: var(--card-border, 1px solid var(--border));
+  border-radius: 12px;
+  padding: var(--space-md);
   margin: 12px 0 0;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
 }
 
 .preview-label {
   font-size: 14px;
   font-weight: 600;
-  color: #333;
+  color: var(--text-primary);
   margin-bottom: 16px;
 }
 
@@ -173,7 +155,7 @@ onMounted(loadPref)
   display: flex;
   justify-content: center;
   align-items: center;
-  background: linear-gradient(135deg, #667eea08, #764ba208);
+  background: var(--gradient-primary-soft);
   border-radius: 12px;
   padding: 30px;
 }
@@ -212,13 +194,13 @@ onMounted(loadPref)
 .frame-name-preview {
   font-size: 14px;
   font-weight: 500;
-  color: #666;
+  color: var(--text-secondary);
 }
 
 .section-title {
-  font-size: 15px;
+  font-size: var(--font-lg);
   font-weight: 600;
-  color: #333;
+  color: var(--text-primary);
   margin-bottom: 12px;
 }
 
@@ -233,15 +215,14 @@ onMounted(loadPref)
 }
 
 .frame-item {
-  background: white;
-  border-radius: 0px;
+  background: var(--card-bg, #fff);
+  border-radius: 12px;
   padding: 16px 12px;
   text-align: center;
-  border: 2px solid transparent;
+  border: 2px solid var(--border);
   cursor: pointer;
   position: relative;
   transition: all 0.2s;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
 }
 
 .frame-item.active {
@@ -272,13 +253,13 @@ onMounted(loadPref)
 
 .frame-name {
   font-size: 13px;
-  color: #333;
+  color: var(--text-primary);
   font-weight: 500;
 }
 
 .frame-condition {
-  font-size: 11px;
-  color: #999;
+  font-size: 12px;
+  color: var(--text-muted);
   margin-top: 4px;
 }
 
@@ -294,7 +275,49 @@ onMounted(loadPref)
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 13px;
-  font-weight: bold;
+}
+/* 窄屏（≤389）：三列等分后每格只有 ~93px，原 72px 底座 + 24px 内边距会撑破 320 视口，
+   同步缩小底座与内边距 */
+@media (max-width: 389px) {
+  .frame-grid {
+    gap: 8px;
+  }
+
+  .frame-item {
+    padding: 12px 8px;
+  }
+
+  .frame-item .frame-preview {
+    width: 64px;
+    height: 64px;
+  }
+
+  .frame-item .frame-avatar {
+    width: 58px;
+    height: 58px;
+  }
+}
+
+/* 移动端：区块标题 14px、装扮名称 12px */
+@media (max-width: 767px) {
+  .section-title {
+    font-size: var(--font-base);
+  }
+
+  .frame-name,
+  .frame-name-preview {
+    font-size: var(--font-xs);
+  }
+
+  .preview-label {
+    font-size: var(--font-sm);
+  }
+}
+
+/* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+@media (min-width: 768px) {
+  .content {
+    padding: 12px 0;
+  }
 }
 </style>

@@ -27,7 +27,7 @@ describe('userPrefService（P2-7 profileExtra）', () => {
   describe('normalizeProfileExtra 边界夹取', () => {
     it('空/非对象输入返回全部字段的默认值', () => {
       const expected = {
-        birthday: '', height: null, profession: '', hobbies: [], games: [], price: null,
+        birthday: '', height: null, weight: null, age: null, profession: '', hobbies: [], games: [], slogans: [], price: null,
         bgImage: '', tags: [], wechat: '', email: ''
       };
       expect(service.normalizeProfileExtra(null)).toEqual(expected);
@@ -35,18 +35,26 @@ describe('userPrefService（P2-7 profileExtra）', () => {
       expect(service.normalizeProfileExtra([])).toEqual(expected);
     });
 
-    it('生日只接受合法 YYYY-MM-DD，身高/价格越界一律置空', () => {
+    it('生日只接受合法 YYYY-MM-DD，身高/体重/年龄/价格越界一律置空', () => {
       const extra = service.normalizeProfileExtra({
         birthday: '1999/01/02',
         height: 999,
+        weight: 999,
+        age: 999,
         price: 12.345
       });
       expect(extra.birthday).toBe('');
       expect(extra.height).toBeNull();
+      expect(extra.weight).toBeNull();
+      expect(extra.age).toBeNull();
       expect(extra.price).toBe(12.35);
       expect(service.normalizeProfileExtra({ birthday: '1999-01-02' }).birthday).toBe('1999-01-02');
       expect(service.normalizeProfileExtra({ height: 172 }).height).toBe(172);
       expect(service.normalizeProfileExtra({ height: 'abc' }).height).toBeNull();
+      expect(service.normalizeProfileExtra({ weight: 60 }).weight).toBe(60);
+      expect(service.normalizeProfileExtra({ weight: 'abc' }).weight).toBeNull();
+      expect(service.normalizeProfileExtra({ age: 30 }).age).toBe(30);
+      expect(service.normalizeProfileExtra({ age: 'abc' }).age).toBeNull();
     });
 
     it('数组字段去重/去空/截断，标签只保留正整数', () => {
@@ -58,6 +66,11 @@ describe('userPrefService（P2-7 profileExtra）', () => {
       expect(extra.hobbies).toEqual(['游戏', '音乐']);
       expect(extra.games).toEqual([]);
       expect(extra.tags).toEqual([1, 2]);
+    });
+
+    it('标签不再受数组数量上限约束，超过 20 个也全部保留', () => {
+      const tags = Array.from({ length: 30 }, (_, i) => i + 1);
+      expect(service.normalizeProfileExtra({ tags }).tags).toEqual(tags);
     });
 
     it('字符串字段去空格并截断到上限，同时丢弃未知字段', () => {

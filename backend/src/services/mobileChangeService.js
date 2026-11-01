@@ -122,7 +122,7 @@ const sendChangeCode = async (userId, { oldPhone, newPhone } = {}) => {
     maskedNewPhone: maskMobile(phone)
   };
   // 测试/演示环境把两个验证码一起回传，前端自动回填；生产环境绝不回传。
-  // sendSMS 本身只在 testMode / 显式 returnCodeInDev 下带 code，这里再按 nodeEnv 兜一道。
+  // sendSMS 可能在 testMode / 显式 returnCodeInDev / 生产未配短信通道时带 code，这里按 nodeEnv 兜一道。
   if (config.nodeEnv !== 'production') {
     const devCodes = {};
     if (oldResult && oldResult.code) devCodes.oldCode = oldResult.code;

@@ -6,9 +6,9 @@
       <span class="hint">生成后可复制25位密钥供用户充值</span>
     </div>
     <div class="stats-section">
-      <div class="stats-title">密卡管理员<span class="hint">（仅显示有密卡的管理员，点击名称可展开密卡类型详情）</span><button class="btn-sm" @click="exportAll" style="float: right;">导出全部CSV</button></div>
+      <div class="stats-title">密卡管理员<span class="hint">（点击名称可展开密卡类型详情）</span><button class="btn-sm" @click="exportAll" style="float: right;">导出全部TXT</button></div>
       <div v-if="statsLoading" class="loading-wrap"><div class="spinner"></div><span>加载中...</span></div>
-      <div v-else-if="!statsList.length" class="empty-cell">暂无有密卡的管理员</div>
+      <div v-else-if="!statsList.length" class="empty-cell">暂无管理员</div>
       <div v-else class="stats-list">
         <div v-for="a in statsList" :key="a.adminId" class="stats-item">
           <div class="stats-head" @click="a.expanded = !a.expanded">
@@ -24,7 +24,7 @@
           <div v-if="a.expanded" class="stats-detail">
             <div class="stats-detail-head">
               <span>{{ a.username || a.adminName || ('管理员#' + a.adminId) }} 密卡类型明细</span>
-              <button class="btn-sm" @click="exportAdmin(a)">导出CSV</button>
+              <button class="btn-sm" @click="exportAdmin(a)">导出TXT</button>
             </div>
             <table class="data-table">
               <thead><tr><th>面值</th><th>金币数</th><th>总数</th><th>未使用</th><th>已使用</th><th>已过期</th></tr></thead>
@@ -313,12 +313,19 @@ const doClearExec = async () => {
   finally { clearLoading.value = false }
 }
 
-const toCSV = (headers, rows) => {
-  const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`
-  return '\uFEFF' + [headers.map(esc).join(','), ...rows.map(r => r.map(esc).join(','))].join('\r\n')
+const toTxtTable = (headers, rows) => [headers.join('\t'), ...rows.map(r => r.map(v => String(v ?? '')).join('\t'))].join('\r\n')
+// 明细区按显示宽度补空格对齐（中文按 2 个字符宽），便于记事本里直接阅读
+const displayWidth = (value) => Array.from(String(value ?? '')).reduce((w, ch) => w + (/[\u1100-\uFFFD]/.test(ch) ? 2 : 1), 0)
+const toAlignedText = (headers, rows) => {
+  const widths = headers.map((h, i) => Math.max(displayWidth(h), ...rows.map(r => displayWidth(r[i]))))
+  const line = (cells) => cells
+    .map((c, i) => String(c ?? '') + ' '.repeat(Math.max(0, widths[i] - displayWidth(c))))
+    .join(' ')
+    .replace(/\s+$/, '')
+  return [line(headers), ...rows.map(line)].join('\r\n')
 }
-const downloadCSV = (filename, content) => {
-  const blob = new Blob([content], { type: 'text/csv;charset=utf-8' })
+const downloadTxt = (filename, content) => {
+  const blob = new Blob(['\uFEFF' + content], { type: 'text/plain;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
@@ -328,18 +335,82 @@ const downloadCSV = (filename, content) => {
   document.body.removeChild(a)
   URL.revokeObjectURL(url)
 }
+const nowText = () => new Date().toLocaleString()
+const cardTimeText = (sec) => (sec ? new Date(Number(sec) * 1000).toLocaleString() : '-')
 const adminLabel = (a) => a.username ? (a.username + (a.nickname ? '（' + a.nickname + '）' : '')) : (a.adminName || ('管理员#' + a.adminId))
-const exportRows = (a) => (a.types || []).map(t => [adminLabel(a), a.adminId, t.faceValue, t.coinAmount, t.total, t.unused, t.used, t.expired])
-const exportAdmin = (a) => {
-  if (!a.types.length) return toast.info('该管理员暂无类型明细')
-  downloadCSV(`密卡明细_${adminLabel(a)}.csv`, toCSV(['管理员', '管理员ID', '面值', '金币数', '总数', '未使用', '已使用', '已过期'], exportRows(a)))
-  toast.success('导出成功')
+const adminLabelById = (id) => {
+  const a = statsList.value.find(x => String(x.adminId) === String(id))
+  return a ? adminLabel(a) : ('管理员#' + id)
 }
-const exportAll = () => {
+const exportRows = (a) => (a.types || []).map(t => [adminLabel(a), a.adminId, t.faceValue, t.coinAmount, t.total, t.unused, t.used, t.expired])
+
+// 导出时拉取逐张卡密明细（卡号/密钥等），未选管理员则导出全部
+const fetchExportCards = async (adminId) => {
+  const res = await fetch(`${getHost()}/api/admin/card-admin-stats?withCards=1`, { headers: getHeaders() })
+  const result = await res.json()
+  if (result.code !== 200 && result.code !== 0) throw new Error(result.message || '获取卡密明细失败')
+  const cards = (result.data && result.data.cards) || []
+  return adminId ? cards.filter(c => String(c.adminId) === String(adminId)) : cards
+}
+const cardDetailRows = (cards, withAdmin) => cards.map(c => [
+  ...(withAdmin ? [adminLabelById(c.adminId)] : []),
+  c.cardKey,
+  c.faceValue,
+  c.coinAmount,
+  cardStatusText(c.status),
+  cardTimeText(c.createTime),
+  c.useTime ? cardTimeText(c.useTime) : '-'
+])
+
+const exportAdmin = async (a) => {
+  if (!a.types.length) return toast.info('该管理员暂无类型明细')
+  try {
+    const cards = await fetchExportCards(a.adminId)
+    if (!cards.length) return toast.info('该管理员暂无卡密明细')
+    const label = adminLabel(a)
+    const content = [
+      `密卡明细：${label}`,
+      `管理员ID：${a.adminId}`,
+      `导出时间：${nowText()}`,
+      '',
+      '【按类型汇总】',
+      toTxtTable(
+        ['面值', '金币数', '总数', '未使用', '已使用', '已过期'],
+        a.types.map(t => ['¥' + t.faceValue, t.coinAmount, t.total, t.unused, t.used, t.expired])
+      ),
+      '',
+      `【逐张卡密明细】共 ${cards.length} 张`,
+      toAlignedText(
+        ['密钥', '面值', '金币数', '状态', '创建时间', '使用时间'],
+        cardDetailRows(cards, false)
+      )
+    ].join('\r\n')
+    downloadTxt(`密卡明细_${label}.txt`, content)
+    toast.success('导出成功')
+  } catch (e) { toast.error('导出失败: ' + (e.message || '网络错误')) }
+}
+const exportAll = async () => {
   const rows = statsList.value.flatMap(exportRows)
   if (!rows.length) return toast.info('暂无可导出的数据')
-  downloadCSV(`密卡管理员统计_${new Date().toLocaleDateString().replace(/\//g, '-')}.csv`, toCSV(['管理员', '管理员ID', '面值', '金币数', '总数', '未使用', '已使用', '已过期'], rows))
-  toast.success('导出成功')
+  try {
+    const cards = await fetchExportCards()
+    if (!cards.length) return toast.info('暂无可导出的卡密明细')
+    const content = [
+      '密卡管理员统计',
+      `导出时间：${nowText()}`,
+      '',
+      '【按管理员/类型汇总】',
+      toTxtTable(['管理员', '管理员ID', '面值', '金币数', '总数', '未使用', '已使用', '已过期'], rows),
+      '',
+      `【逐张卡密明细】共 ${cards.length} 张`,
+      toAlignedText(
+        ['管理员', '密钥', '面值', '金币数', '状态', '创建时间', '使用时间'],
+        cardDetailRows(cards, true)
+      )
+    ].join('\r\n')
+    downloadTxt(`密卡管理员统计_${new Date().toLocaleDateString().replace(/\//g, '-')}.txt`, content)
+    toast.success('导出成功')
+  } catch (e) { toast.error('导出失败: ' + (e.message || '网络错误')) }
 }
 
 onMounted(() => { loadList(); fetchStats() })

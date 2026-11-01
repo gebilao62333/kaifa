@@ -4,9 +4,11 @@ const logger = require('../utils/logger');
 
 const createDemand = async (req, res) => {
   try {
-    const { serviceType, game, date, startTime, endTime, duration, budget, remark, offlineLocation } = req.body;
+    // duration 不再由客户端传入，服务端按 date + 起止时间按分钟精确计算
+    // endDate 可选：多选日期生成跨天单时传最后一天，不传视为与 date 同一天
+    const { serviceType, game, date, endDate, startTime, endTime, budget, remark, offlineLocation } = req.body;
 
-    if (!serviceType || !game || !date || !startTime || !endTime || !duration || !budget) {
+    if (!serviceType || !game || !date || !startTime || !endTime || !budget) {
       return response.badRequest(res, '必填字段不能为空');
     }
 
@@ -15,9 +17,9 @@ const createDemand = async (req, res) => {
       serviceType,
       game,
       date,
+      endDate,
       startTime,
       endTime,
-      duration,
       budget,
       remark,
       offlineLocation
@@ -53,6 +55,10 @@ const getDemandDetail = async (req, res) => {
     response.success(res, result);
   } catch (error) {
     logger.error('获取需求详情错误:', error);
+    // BUG-07：业务错误「需求不存在」此前落在 500，按语义映射为 404
+    if (error.message === '需求不存在') {
+      return response.notFound(res, error.message);
+    }
     if (String(error.message).startsWith('无权')) {
       return response.forbidden(res, error.message);
     }

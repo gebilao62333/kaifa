@@ -1,7 +1,6 @@
-const { circleService, cosSignedUrlService, levelService } = require('../services');
+const { circleService, cosSignedUrlService } = require('../services');
 const response = require('../utils/response');
 const logger = require('../utils/logger');
-const { isLevelGateError, handleLevelGate } = require('../utils/levelGate');
 
 // 审计 B-15：分享奖励原先无上限、无去重，可对同一帖子反复"分享"刷钱。
 // 这里做「每用户每日次数上限」（默认 10，SHARE_REWARD_DAILY_LIMIT 可调）：
@@ -58,17 +57,13 @@ const deletePost = async (req, res) => {
 
 const createPost = async (req, res) => {
   try {
-    const { content, images, videos, tagIds, location, visibility, password, price } = req.body;
+    const { content, images, videos, tagIds, topicNames, location, visibility, password, price } = req.body;
     
     if (!content && (!images || images.length === 0) && !videos) {
       return response.badRequest(res, '内容不能为空');
     }
 
-    // Lv.15 解锁动态发布图片
-    if (Array.isArray(images) && images.filter(Boolean).length > 0) {
-      await levelService.requireLevel(req.userId, 'post_images');
-    }
-    
+    // 用户体系二元化后发帖带图全员开放，不再有等级门槛
     const result = await circleService.createPost(
       req.userId,
       content,
@@ -78,12 +73,22 @@ const createPost = async (req, res) => {
       location || '',
       visibility ? parseInt(visibility) : 0,
       password || '',
-      price ? parseFloat(price) : 0
+      price ? parseFloat(price) : 0,
+      topicNames || []
     );
     response.created(res, result, '发布成功');
   } catch (error) {
-    if (isLevelGateError(error)) return handleLevelGate(res, error);
     logger.error('发布帖子错误:', error);
+    response.error(res, error.message);
+  }
+};
+
+const getTopicTags = async (req, res) => {
+  try {
+    const result = await circleService.getTopicTagPool();
+    response.success(res, result);
+  } catch (error) {
+    logger.error('获取话题标签池错误:', error);
     response.error(res, error.message);
   }
 };
@@ -225,6 +230,9 @@ const getComments = async (req, res) => {
     response.success(res, result);
   } catch (error) {
     logger.error('获取评论列表错误:', error);
+    if (String(error.message).includes('帖子不存在')) {
+      return response.notFound(res, error.message);
+    }
     if (String(error.message).includes('无权')) {
       return response.forbidden(res, error.message);
     }
@@ -411,6 +419,7 @@ module.exports = {
   commentPost,
   getComments,
   getTags,
+  getTopicTags,
   getAdminPosts,
   sharePost,
   repostPost,

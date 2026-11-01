@@ -1,5 +1,21 @@
 # eu搭子 - 后端 API 接口文档
 
+> 版本: v6.59.0
+> v6.59.0 变更（2026-10-30）: **可约时段支持删除**——新增 `POST /api/reserve/slots/delete`（§8.4，body 仅 `slotId`）：仅本人时段可删；`status=1`（已成交）拒绝「该时间段已被预约，不可删除」；并发改动返回「时间槽状态已变更，请刷新后重试」（条件删除落败）。原 8.4–8.11 小节顺延为 8.5–8.12。无库表/迁移/环境变量变更。新增测试已执行：后端 `npx jest tests/unit/controllers/reserve.test.js tests/unit/services/reserveService.test.js`（76 全过，含 deleteSlot 6 条）；前端 `npx vitest run tests/views/my-reserve-slots.test.js`（3 条全过，另回归 tabs/detail 共 9 全过）。遗留：无。
+> 版本: v6.58.0
+> v6.58.0 变更（2026-10-28，聊天媒体「阅后即焚 / 付费查看」契约补登）: **三项能力自迁移 `20261027000001_add_chat_media_burn_paid.js` 起已在代码生效，但从未登记进本文档；本轮按代码实况补齐，无代码变更、无迁移变更**。①`POST /api/chat/send` 新增 4 个**可选**扩展字段：`burnAfterRead`(0/1)、`payPrice`(0.01~9999 金币，两位小数)、`fileSize`(字节)、`mediaMeta`(≤255 字符 JSON)，仅 `type=2/3` 生效，其余类型服务端一律清零；`burnAfterRead` 与 `payPrice` **互斥**，同传返回 **422「阅后即焚与付费查看不能同时开启」**；响应新增 `burnAfterRead`/`payPrice`；②`GET /api/chat/messages` 每条消息新增 `fileSize`/`mediaMeta`/`burnAfterRead`/`burnViewed`/`burnViewedAt`/`payPrice`/`locked`/`paidUnlocked`，未解锁或已焚毁时 `content` 为空串、`mediaUrl` 为 `null`；③新增 `POST /api/chat/burn/view`（接收方查看完成上报，服务端立即销毁内容+回收媒资，并 socket 通知发送方 `media_burn_viewed`）；④新增 `POST /api/chat/paid/unlock`（走钱包余额扣款、发送方 70% 分成，socket 通知 `media_unlocked`）、`GET /api/chat/paid/orders`、`GET /api/chat/paid/income`；⑤`GET /api/chat/list` 的 `content` 对两类消息脱敏为 `[阅后即焚图片]` / `[付费视频] 10金币`，防止从会话列表绕过焚毁/付费。表结构变更见《数据库设计文档》v6.49。
+> 版本: v6.57.0
+> v6.57.0 变更（2026-10-27，VIP 套餐描述 + 权益文案下发 + 优先匹配门禁修正）: **路径、状态码、错误码体系均无变化**，改动集中在三处契约/判定。①`GET /api/vip/packages`：每个套餐对象**新增** `description`（管理端维护的 `xn_vip_package.description`，缺失为 `''`）与 `benefits`（VIP 权益文案数组，取自后端唯一真源 `src/utils/vipBenefits.js`）。此前权益文案硬编码在用户端 `VipCenter.vue`，与服务端无任何同步途径；现在改文案只改后端。前端已从服务端取值，仅在两项均缺失时兜底到内置常量。②**新增迁移** `20261028000001_add_vip_package_description.js`（已接入 `runMigrations`，幂等）：`xn_vip_package` 增列 `description VARCHAR(255) NOT NULL DEFAULT ''`，模型 `models/mysql/VipPackage.js` 同步声明。此前管理端 `POST/PUT /api/admin/vip-packages` 已在读写 `description`，但模型无该属性、库表无该列，创建时入参被 Sequelize 静默丢弃、读取恒为 `''`；管理端 `AdminVipPackages` 已补输入项与列表列，**请求体字段名未变**。③`POST /api/user/pref` 的 VIP 门禁由「body 里出现 `priorityMatchingSettings` 即要求 VIP」改为「`priorityMatchingSettings.priorityPush` 为真才要求 VIP」——普通用户此前无法关闭自己从未开启过的优先匹配（会撞 422），现在可以。开启门槛、隐身门槛、`SKIN_VIP_REQUIRED` 判定均无变化。回归：`npx jest` **111 suites / 1804 tests 全过**；用户端 `npx vitest run` **51 文件 / 375 例全过**；`admin-frontend vite build` 成功。**资金链路零变更**（VIP 下单/扣款/到期叠加逻辑不动）。
+> 版本: v6.56.0
+> v6.56.0 变更（2026-10-26，实名认证开关）: **新增两个系统设置键，实名相关接口行为扩展**。①`GET/PUT /api/admin/settings` 新增 `realNameEnabled`（默认 `true`）与 `realNameAutoApprove`（默认 `false`），写入按布尔值归一化；②`realNameEnabled=false` 时 `POST /api/user/real-name` 返回 **403「实名认证功能暂未开放」**（先于参数校验）；③`realNameAutoApprove=true` 时提交即写 `real_name_status=2`，响应 `{ status: 2, autoApproved: true }`，人工审核（`PUT /api/admin/real-names/:id/review` 的 approve/reject）仍然可用；④`GET /api/user/real-name` 响应新增 `enabled` / `autoApprove`，供用户端隐藏认证入口。**无迁移、无表结构变更**。
+> 版本: v6.55.0
+> v6.55.0 变更（2026-10-26，用户体系二元化：普通用户 / VIP）：**移除成长等级体系与 VIP 多级划分，全站只保留「普通用户 / VIP」两种身份**。①**接口删除**：`GET /api/user/level`、`POST /api/user/level/check-in` 下线（原 2.14/2.15 章节一并删除），签到、经验、等级升级/降级逻辑全部移除（`utils/level.js`、`utils/levelGate.js`、`services/levelService.js` 已删）；②**响应字段移除**：`GET /api/user/get` 不再返回 `level/vipLevel/score`，粉丝/关注列表、搭子卡片/详情/搜索结果、动态作者信息、用户搜索结果均不再携带 `level` 字段；③**门槛口径变更**：原 Lv. 等级门槛全部改为 VIP 二元门槛或全员开放——个性签名、发帖带图、免费装扮**全员开放**；隐身访问、优先匹配、VIP 专属装扮（目录项 `vipOnly=true`）、相册扩容（20→50 张）为**有效 VIP 专属**，非 VIP 触发返回 **422「开通 VIP 后可使用该权益」**（`errors` 见各接口）；④**VIP 判定唯一口径**：`utils/vipStatus.js` 的 `isVipActive`（`vip===1 && vip_expire_time > now`），不再有 `vipLevel` 多级概念；⑤**装扮商城**：`GET /api/user/skins` 响应不再含 `lv/vipLevel/needLevel/unlocked`，目录项以 `vipOnly` 布尔替代原 `vipLevel` 数值，`SKIN_VIP_REQUIRED` 文案改为「需要开通 VIP 才可购买」；⑥**实名审核**通过不再发放经验，响应为 `{ userId, status }`；⑦**数据库迁移** `20261026000001_simplify_vip_and_drop_level.js`（`runMigrations` 第 24 步）物理删除 `xn_user` 的 `vip_lv/lv/exp/score/last_check_in_time/level_backfill_time` 六列与 `xn_vip_package.level`、`xn_vip_order.level` 列。**资金链路零变更**（VIP 下单/扣款/到期叠加逻辑不动）。
+> 版本: v6.54.0
+> v6.54.0 变更（2026-10-23，术语统一 + 全量回归）：**无接口路径、请求体、响应字段、错误码语义变更**。①后端返回给前端的提示语「陪玩/陪玩师」统一为「搭子」（`services/gamesService.js`、`controllers/games.js`、`controllers/admin.js`、`services/reserveService.js`/`walletService.js`/`settingsService.js` 等共 92 处），仅文案；②`server.js` 的 `/api/test` features 中 `游戏陪玩`→`游戏搭子`；③`scripts/seed-test-data.js`、`scripts/cleanup-test-data.js`、`sql/01_init_schema.sql`（表注释）、`sql/02_init_data.sql`（演示动态）同步，**仅新建库/重新灌数生效，存量数据不改**。回归：`npx jest` **109 suites / 1782 tests 全过**；用户端 `npm test` **52 文件 / 358 例全过**；`app build:h5` 与 `admin-frontend vite build` 均成功。**无迁移、无库表/契约/环境变量变更**。遗留：`src/migrations/` 与 `sql/archive/` 内历史文案未改（已执行/归档，不追溯）。
+> 版本: v6.53.0
+> v6.53.0 变更（2026-10-22，管理端红包清理入口 + 两处 500 卫生缺陷）: ①新增 `GET /api/admin/red-packets`、`GET /api/admin/red-packets/:id`（权限 `gift:read`）与 `DELETE /api/admin/red-packets/:id`（权限 `gift:write`，body/query 可选 `force`），用于管理端查看/清理红包记录；列表支持 `page/pageSize/packetNo/senderId/status`，`packetNo` 为精确匹配，`status` 支持数字或 `0/1/2` 及 `active/finished/expired`。删除在事务内先锁红包行、删 `xn_red_packet_log` 再删 `xn_red_packet`，**只清数据、不回补已扣资金**；红包仍有剩余名额与余额（`remain_num>0 && remain_amount>0`）时默认 **422**，需显式 `force=true`（body 或 `?force=1`）。红包不存在 → **404**。②`GET /api/user/get`：`userId` 指向不存在用户时由 500 改为 **404「用户不存在」**；③`GET /api/circle/comments`：`postId` 对应动态不存在时由 500 改为 **404「帖子不存在」**（先于“无权查看”的 403 判定）。**无既有成功响应字段变更**。
+> v6.52.0 变更（2026-10-22，`POST /api/user/send-sms` 未配短信通道时回传验证码兜底）: **接口路径、请求体、错误码未变**。响应体 `data.code` 的产生条件由 `services/smsService.js` 决定：①`SMS_APP_ID`/`SMS_SECRET_ID`/`SMS_SECRET_KEY` 三项齐全 → 走腾讯云真实发送，**不返回** `code`；②三项完全未配 → 返回随机 6 位 `code`（`fallback:'sms_not_configured'`）以便未购短信通道时仍可注册/登录，配置完成后无需改代码自动切换；③只配部分凭据 → 返回 500 业务错误「短信通道配置不完整...」；④`SMS_TEST_MODE=true` 时命中白名单（`SMS_TEST_PHONES`，留空全量）同样返回 `code`；⑤非生产仍需显式声明 `NODE_ENV`（`returnCodeInDev`）才返回 `code`，否则 422「短信服务未配置，请联系管理员」。⚠️ 生产未配凭据期间任何手机号可换取验证码，属已知风险，接入真实短信后消除。
+> v6.51.0 变更（2026-10-21，交易闭环修复）: **直单接单/拒单、预约权威定价与退款、超时清理**。①新增 `POST /api/games/accept`、`POST /api/games/reject`，直单不再依赖抢单大厅；`grab` 拒绝直单；拒单同事务全额退款并通知。②`POST /api/reserve/create` 改为服务端按 `xn_companion_profile.price` 计价（线上 `单价×时长`、线下按次），忽略客户端 `price`，响应新增 `unitPrice/duration/serviceType`。③`POST /api/reserve/reject` 新增全额退款与通知，响应 `{ refundAmount }`。④预约列表/详情新增 `price/duration/serviceType`。⑤新增 `pendingExpiryCleanup`：直单 30 分钟、悬赏单 24 小时、待确认预约 24 小时超时自动取消并退款。
 > 版本: v6.50.0
 > v6.50.0 变更（2026-10-21，剩余批次修复）: **新增换绑手机号与用户搜索，资料/入驻扩展字段**。①新增 `POST /api/user/change-mobile/send-code`（一次请求给当前手机号发 `bind_old` 码、给新手机号发 `bind_new` 码；非生产回传 `devCodes`）与 `POST /api/user/change-mobile`（双码校验 + 新号盲索引查重 + 吊销全部会话 + 原子换号，返回 `requireRelogin:true`）；②新增 `GET /api/search/users`（可选登录，昵称模糊搜索，遵守“允许被搜索”隐私开关）；③ `GET /api/user/get` 返回 `profileExtra`（生日/身高/职业/爱好/擅长游戏/主页背景/标签公开，微信/邮箱仅本人）且 `POST /api/user/update` 接受 `profileExtra`；④ `POST /api/games/apply` 接受并落库 `city/skillLevel/zone/position/playType`，`my-services`/`companions`/`companions/:id` 按需返回；⑤ `POST /api/circle/*` 标签/图片契约见 v6.49.0；⑥ 管理端审核口径修正：`/api/admin/companion-applications/:id/approve` 写 `status=2`（接单中/通过）、`reject` 写 `status=0`（未通过，可重新申请），并补 `approve_time/reject_reason` 列，响应字段不变。
 > 版本: v6.49.0
@@ -16,7 +32,7 @@
 > v6.42.0 变更（2026-10-20，B-7）: **手机号加密存储 + 盲索引**（登录/注册/找回等接口契约不变，仅落库与查询方式变化）：①`xn_user.mobile` 改为 AES-256-GCM 密文，新增 `mobile_hash` 唯一盲索引（迁移 `20261020000003_encrypt_mobile.js`，第 15 步）；②`POST /api/user/login`、`login-mobile`、`register`、`reset-password` 行为不变——服务端内部改用 `mobile_hash` 等值查询；③**管理端 `GET /api/admin/users?phone=` 由模糊匹配改为精确匹配**（密文无法 LIKE，需传完整 11 位手机号），响应里的 `phone` 仍是解密后的明文；④C 端用户信息接口本就不返回手机号，无变化。`
 > 版本: v6.41.0
 > v6.41.0 变更（2026-10-20，B-13 尾项）: **通话与圈子写接口入参统一校验**（契约加严，路径/成功响应不变，非法入参统一 400）：①`POST /api/trtc/{start,cancel,reject,accept,end,room/create,room/enter,room/leave,billing/start,billing/end}`：`calleeId`/`callId`/`roomId`/`billingId` 为 1~INT_MAX 整数（数字字符串会被归一），`callType` 1~3、`orderId` 允许 0；②`POST /api/circle/{create,unlock,delete,like,comment,share,repost}`：`postId` 必填、评论 `content` 1~1000、`visibility` 0~3、`price` ≥0、`password`≤64；数组字段（images/videos/tagIds）仍由控制器归一。至此 `chat/games/reserve/trtc/circle` 写接口全部在路由层收口。
-> v6.40.0 变更（2026-10-20，B-13）: **聊天/陪玩/预约写接口入参统一校验**（契约加严，路径/成功响应不变，非法入参由各控制器零散判空改为路由层统一 400）：①`POST /api/chat/send` 要求 `targetUserId`(int≥1)、`content`(1~2000)，`type` 0~10、`mediaUrl`≤512、`duration` 0~3600；`/revoke` `messageId` 必填、`/mark-read` `targetUserId` 必填；②`POST /api/games/{push,grab,start,complete,cancel,apply,evaluate,appeal,toggle-service}`：ID 类必填且 1~INT_MAX，`num` 1~100、`price`/(0,1e8]、`rating` 1~5、`role` ∈ {user,companion}、文本长度限制；③`POST /api/reserve/{create,confirm,reject,cancel,complete,slots/toggle,slots/batch}`：`companionId`/`reserveId`/`slotId` 必填，`date`/`time` ≤20 字符、`gameId` 允许 0（未选游戏）、`reason`≤500。**未覆盖**：`/api/trtc/*` 与 `/api/circle/*` 写接口（下一批）。
+> v6.40.0 变更（2026-10-20，B-13）: **聊天/搭子/预约写接口入参统一校验**（契约加严，路径/成功响应不变，非法入参由各控制器零散判空改为路由层统一 400）：①`POST /api/chat/send` 要求 `targetUserId`(int≥1)、`content`(1~2000)，`type` 0~10、`mediaUrl`≤512、`duration` 0~3600；`/revoke` `messageId` 必填、`/mark-read` `targetUserId` 必填；②`POST /api/games/{push,grab,start,complete,cancel,apply,evaluate,appeal,toggle-service}`：ID 类必填且 1~INT_MAX，`num` 1~100、`price`/(0,1e8]、`rating` 1~5、`role` ∈ {user,companion}、文本长度限制；③`POST /api/reserve/{create,confirm,reject,cancel,complete,slots/toggle,slots/batch}`：`companionId`/`reserveId`/`slotId` 必填，`date`/`time` ≤20 字符、`gameId` 允许 0（未选游戏）、`reason`≤500。**未覆盖**：`/api/trtc/*` 与 `/api/circle/*` 写接口（下一批）。
 > v6.39.0 变更（2026-10-20，B-10/B-12）: **卡密密码加密存储 + 管理端列表分页校验**。①B-10：`xn_card.card_password` 改为 AES-256-GCM 密文落库（迁移 `20261020000001_encrypt_card_password.js`，宽列 50→255 + 存量加密，`runMigrations` 第 13 步），**接口契约不变**——`GET /api/admin/cards` 与发卡响应仍返回可用明文（服务端解密后下发），`POST /api/pay/validate-card|use-card` 行为不变；②B-12：管理端全部列表 GET 统一挂 `validateQuery`，`page` 1~100000、`pageSize` 1~100（超界 400）。
 > v6.38.0 变更（2026-10-20，B-3/B-4）: **公告落库 + 全服实时推送**——①新增迁移 `20261020000000_add_notice.js`（`xn_notice`，已接线 `runMigrations` 第 12 步）；②`GET /api/notice/list` 改为读库，响应由 `{ list }` 变为 `{ list, pagination }`，只返回已发布且在 `[start_time,end_time]` 有效期内的公告（表未迁移时降级空列表，不 500）；③新增后台 `GET/POST /api/admin/notices`、`GET/PUT/DELETE /api/admin/notices/:id`（权限沿用 `splash:read`/`splash:write`）；④新增 socket 全服事件 `notice_created`/`notice_updated`/`notice_deleted`（服务端 `broadcastToAll` 触发，广播失败不影响落库）。`
 > 版本: v6.37.0
@@ -43,7 +59,7 @@
 > v6.18 变更: .env 卫生与弱口令兜底（安全扫描 H-9 修复）——**本轮无任何接口变更**：路径、请求体、成功响应、错误码、限流阈值全部未动，改的只是「服务端从环境变量取值时的兜底行为」，登记在此供联调/部署对齐：①**行为变更**：`DB_PASSWORD` 未设置时不再静默回落 `'123456'`，本地库连接将直接失败并伴随启动自检「DB_PASSWORD 未设置或为弱值」告警——本地联调请在根 `.env` 显式配置（此前漏配会「看起来连上了」，实际用的是弱口令）；②`scripts/backup.js` docker 模式 Redis 备份不再回落 `'redis123'`，未设置 `REDIS_PASSWORD` 时该步显式失败；③`server.js` 启动自检新增 TURN 告警：`TURN_URL` 已配置而 `TURN_SECRET` 缺失/弱值（<16 字符）时提示「中继凭据可被冒签」；④`scripts/deploy-selfcheck.js` 弱密钥扫描补 `MONGO_URI` 内嵌口令特征检查；⑤四份 `.env*.example` 模板补齐全量键位（`SERVER_URL`、`ADMIN_USERNAME`/`ADMIN_PASSWORD`、`WECHAT_NOTIFY_URL`/`WECHAT_CERT_PATH`、`ALIPAY_*`×3、`STORAGE_FALLBACK`、QINIU/OSS、`CALL_CHANNEL`/`STUN_URLS`/`TURN_*`、`LLM_*`×7、`VIRTUAL_USER_CHAT_HISTORY_LIMIT`、`AUTO_MIGRATE`/`ENABLE_SWAGGER`/`SWAGGER_PROD_URL`/`STRICT_ROUTES`、`LOGS_PATH`/`LOG_TO_CONSOLE`、注释形式 `BACKUP_*`×4）并删除死键 `APP_NAME`、`SMS_SDK_APP_ID`。**遗留**：`.env` 实际口令轮换属用户侧动作（本轮零值改动、未触碰任何现存口令）；TURN 弱密钥目前仅告警不阻断启动；新增 `tests/unit/config/envHygiene.test.js`（4 例）因本机无 node/npm **未执行**，仅静态复核。详见《后端开发文档》v6.16
 > v6.17 变更: 限流的 IP 口径与豁免开关收口（安全扫描 H-8 修复）——**所有接口的路径、请求体、成功响应、错误文案一字未改**，改的是限流生效条件：①新增 **1.7 章「限流与真实客户端 IP」**，六个限流器（全局/用户端登录/后台登录/验证码/卡密/上传）的窗口、默认阈值、环境变量与 429 文案列成一张表，并写明两条根因：`server.js` 原写死 `app.set('trust proxy', 1)` 使 `req.ip` 取自客户端可伪造的 `X-Forwarded-For`（只要 origin 可达，每次请求换一个伪造 IP 即绕过全部按 IP 计的限流，访问日志与 `xn_admin.last_login_ip` 同样可被涂抹），以及五个限流器的 `skip: nodeEnv === 'development'` 与 `NODE_ENV` 兜底值 `development` 撞在一起，忘设环境变量 = 在生产机器上整体放行；②**行为变更：`NODE_ENV=development` 不再自动豁免任何限流**，本地联调同样会撞 429，需要放开用 `SMS_RATE_LIMIT_MAX`/`LOGIN_RATE_LIMIT_MAX`/`ADMIN_LOGIN_RATE_LIMIT_MAX`/`RATE_LIMIT_MAX_REQUESTS`，或本地整体 `RATE_LIMIT_DISABLED=true`（生产设它后端拒绝启动）；③**响应头统一**：六个限流器全部 `standardHeaders:true`（7.5.1 里解析为 `draft-6`）/`legacyHeaders:false`，正常响应带 `RateLimit-Policy/Limit/Remaining/Reset`，429 带 `Retry-After`（此前只有 `apiLimiter`、`adminLoginLimiter` 两个配了标准头，其余四个回落旧的 `X-RateLimit-*`），客户端可据此展示恢复时间；④1.4 中间件表补 `apiLimiter`/`adminLoginLimiter`/`cardLimiter` 三行并标出各自阈值键；⑤1.3 状态码表 429 行补注响应头；⑥22.1 后台登录「两道防护」的第 1 道补注 v6.17 起六个限流器统一无环境豁免；⑦`TRUST_PROXY` 取值非法（`true`/`*`/`all`/`0.0.0.0/0`、跳数>10、跳数与网段混写、八位组>255、主机位非零网段）在配置加载期即抛错拒绝启动，跨机部署需显式声明反代网段，启动日志打印 `🔒 trust proxy = <取值>（来源：…）`。**遗留**：限流计数仍是进程内存（多实例各一份，需共享 store）；`LOGIN_RATE_LIMIT_MAX`/`ADMIN_LOGIN_RATE_LIMIT_MAX` 未收敛进 `config`；`tests/e2e/*` 三脚本面向开发服务器运行时需以 `RATE_LIMIT_DISABLED=true` 启动后端。本轮新增 `tests/unit/config/trustProxy.test.js`（18 例）、重写 `tests/unit/middlewares/rateLimit.test.js`（6 例，原文件自 H-3 起即与实现不符）因本机无 node/npm **未执行**，仅静态复核。详见《后端开发文档》v6.15
 > 更新时间: 2026-10-05
-> v6.16 变更: 预约/订单状态机竞态收口（安全扫描 H-7 修复）——**接口路径、请求体、成功响应全部不变**，改的是并发语义：①`POST /api/reserve/cancel` 与 `POST /api/reserve/complete` 原来先 `findByPk` 读状态、再无条件 `update`、再 `User.increment` 打款/退款，两个并发请求会各自通过校验，导致**同一笔预约退两次款、分两次账**；现在改为事务内**条件更新占位**（`UPDATE xn_reserve SET status=4 WHERE id=? AND user_id=? AND status IN (0,1)`；完成则 `WHERE id=? AND status=1 AND (user_id=? OR target_user_id=?)`），只有影响行数=1 的那一次才继续动钱，落败方返回既有的 422「预约无法取消」/「预约状态不正确，仅可完成已确认的预约」并整体回滚。②`confirm`/`reject` 同样改条件更新（`WHERE ... AND status=0`），`reject` 的「预约单改状态 + 时间槽释放」两处写入并入同一事务（原来完全无事务），且释放只针对 `status=1` 的占用槽位，不会覆盖别人刚重新占用的时段。③`completeReserve` 的分成比例 `reserve_commission_rate`、`completeOrder` 的 `order_commission_rate` 改为**在事务内读取**（`getCommissionRate(key, fallback, transaction)` 新增可选第三参数），读比例与写金额同快照。④`POST /api/reserve/slots/toggle` 新增两条拒绝：**已成交（`status=1`）的时段不可切换**（原实现会把 1 翻回 0，凭空释放一个已占用时段→同一时段被重复预约），以及并发下状态已变（条件更新落败）返回「时间槽状态已变更，请刷新后重试」。⑤游戏订单侧：`/api/games/start`（1→2）、`/api/games/complete`（2→3，含分账与 `income_total/order_num` 累加）、`/api/games/appeal`（1|2|3→5）全部改条件更新，`/api/games/evaluate` 改为事务内 `SELECT ... FOR UPDATE` 重读订单与陪玩师资料行，重复评价不再二次计入滚动平均分。⑥**遗留**：`toggle` 接口仍忽略前端传来的 `enabled`（服务端自己翻转），前端 `reserveService.toggleSlot` 在全仓库无调用方；申诉（status=5）不做资金冲退，裁决仍靠后台人工；条件更新只保证「同一次迁移只生效一次」，跨请求的业务幂等键（如 `requestId`）尚未引入。本轮改写 2 个测试文件（`tests/unit/services/reserveService.test.js`、`gamesService.test.js`，新增 8 条并发用例）因本机无 node/npm **未执行**，仅静态复核。详见《后端开发文档》v6.14
+> v6.16 变更: 预约/订单状态机竞态收口（安全扫描 H-7 修复）——**接口路径、请求体、成功响应全部不变**，改的是并发语义：①`POST /api/reserve/cancel` 与 `POST /api/reserve/complete` 原来先 `findByPk` 读状态、再无条件 `update`、再 `User.increment` 打款/退款，两个并发请求会各自通过校验，导致**同一笔预约退两次款、分两次账**；现在改为事务内**条件更新占位**（`UPDATE xn_reserve SET status=4 WHERE id=? AND user_id=? AND status IN (0,1)`；完成则 `WHERE id=? AND status=1 AND (user_id=? OR target_user_id=?)`），只有影响行数=1 的那一次才继续动钱，落败方返回既有的 422「预约无法取消」/「预约状态不正确，仅可完成已确认的预约」并整体回滚。②`confirm`/`reject` 同样改条件更新（`WHERE ... AND status=0`），`reject` 的「预约单改状态 + 时间槽释放」两处写入并入同一事务（原来完全无事务），且释放只针对 `status=1` 的占用槽位，不会覆盖别人刚重新占用的时段。③`completeReserve` 的分成比例 `reserve_commission_rate`、`completeOrder` 的 `order_commission_rate` 改为**在事务内读取**（`getCommissionRate(key, fallback, transaction)` 新增可选第三参数），读比例与写金额同快照。④`POST /api/reserve/slots/toggle` 新增两条拒绝：**已成交（`status=1`）的时段不可切换**（原实现会把 1 翻回 0，凭空释放一个已占用时段→同一时段被重复预约），以及并发下状态已变（条件更新落败）返回「时间槽状态已变更，请刷新后重试」。⑤游戏订单侧：`/api/games/start`（1→2）、`/api/games/complete`（2→3，含分账与 `income_total/order_num` 累加）、`/api/games/appeal`（1|2|3→5）全部改条件更新，`/api/games/evaluate` 改为事务内 `SELECT ... FOR UPDATE` 重读订单与搭子资料行，重复评价不再二次计入滚动平均分。⑥**遗留**：`toggle` 接口仍忽略前端传来的 `enabled`（服务端自己翻转），前端 `reserveService.toggleSlot` 在全仓库无调用方；申诉（status=5）不做资金冲退，裁决仍靠后台人工；条件更新只保证「同一次迁移只生效一次」，跨请求的业务幂等键（如 `requestId`）尚未引入。本轮改写 2 个测试文件（`tests/unit/services/reserveService.test.js`、`gamesService.test.js`，新增 8 条并发用例）因本机无 node/npm **未执行**，仅静态复核。详见《后端开发文档》v6.14
 > v6.15 变更: 装扮商城服务端化（安全扫描 H-6 修复）——①新增 **2.18 章「装扮商城（目录 / 购买 / 切换）」**：`GET /api/user/skins` 返回服务端目录（`utils/skinCatalog.js`，26 件四类装扮）+ 实时余额 + 每件 `owned/using` + `unlocked/needLevel`，`POST /api/user/skins/purchase` 与 `POST /api/user/skins/use` 只接受 `body.skinId`，价格、VIP 门槛、扣款金额、所有权一律由服务端判定；四类业务拒绝码 `SKIN_NOT_FOUND`/`SKIN_VIP_REQUIRED`/`INSUFFICIENT_BALANCE`/`SKIN_NOT_OWNED` 统一 422 并在 `errors.skin` 回原因码，Lv.45 等级门槛走既有 `handleLevelGate`；②**2.16 章改名为「用户偏好设置」并收口**：`POST /api/user/pref` 请求体里的 `skinShop` 被整段剥离（不参与合并、不写库），`GET` 不再回传 `skinShop`，`spend` 字段废弃（只容忍旧客户端显式传 `0`，`-100`/`'500'`/`abc` 直接 422 并指路到新接口），`POST` 响应不再带 `balance`；③门槛表删掉「`data.skinShop` 且 `spend > 0` → `skin_shop` Lv.45」这一行——它就是本缺陷根因：客户端把 `spend` 传 0 同时绕过扣费与等级门槛，把 `owned` 原样写进 pref 即白拿任意装扮；现在 `skin_shop` 门槛在购买接口无条件校验，连免费装扮的领取也要过；④购买在**同一事务**内完成门槛校验→行锁读用户→VIP 门槛→条件扣款（`UPDATE ... WHERE money >= price` 影响行数判定，不足即回滚 422）→所有权落库，重复提交不会双扣；⑤前端 `SkinShop.vue` 改为纯服务端渲染，删掉 `localStorage('skinShopData')` 与本地余额/VIP 预判，`AvatarFrame`/`IdentityBadge`/`PriorityMatching`/`StealthVisit` 四页的 `save(data, 0)` 改为 `save(data)`。**遗留**：改造前已伪造进 `xn_user_pref.data.skinShop.owned` 且**在目录内**的条目仍视为已拥有（本轮不动存量数据，核查 SQL 见《部署文档》v6.8）；装扮改价需要发版（目录是代码，无管理端 CRUD）；商城的 `using` 状态全仓库无消费方，聊页/个人页头像框读的是 `selectedAvatarFrame`/`selectedBadge`，属独立缺陷另记；本轮新增与改写的 4 个测试文件（`utils/skinCatalog` 6 例、`services/skinService` 18 例、`controllers/user` 92 例、`frontend/tests/views/skin-shop` 7 例）因本机无 node/npm **未执行**，仅静态复核。详见《后端开发文档》v6.13
 > v6.14 变更: 服务端登出与令牌吊销（安全扫描 H-5 修复）——①新增 1.6 章「令牌吊销与登出」，写清两类吊销状态（`auth:blacklist:<sha256(令牌)>` 单令牌拉黑、`auth:revoke-user|admin:<id>` 全端下线水位线，均只存 Redis）、触发接口清单、以及 401「令牌已失效」/ 403「用途不符」/ 503「无法确认」的分工；②新增 **2.17 `POST /api/user/logout`**（需登录；此前全站没有登出接口，`authMiddleware` 里的 Redis 黑名单**只有读取侧、全仓库无任何写入点**，「退出登录」只是前端清 `localStorage`，令牌在剩余有效期内仍可继续打接口）——拉黑本次 access，可选 `body.refreshToken` 必须 `type=refresh` 且 `userId` 归属本人才一并拉黑（否则这口子会变成「替别人登出」的定向 DoS），`body.logoutAllDevices` 走水位线；因 C 端 SPA 从不保存登录时下发的 refresh 令牌，**用户端登出等于该账号全端下线，不是单设备语义**；③新增 **`POST /api/admin/logout`**（22.1）与 **`POST /api/admin-manage/logout`**（22.19），同一实现，吊销的是「本次请求实际命中的那一枚令牌」（`adminAuth` 支持 `Authorization` 与 `x-admin-token` 两个头，故中间件把原文留在 `req.adminToken`/`req.adminTokenKind` 上），`ADMIN_TOKEN` 应急固定令牌走 `revocable:false` 分支；④**2.10 重置密码**改为「写库前先全端下线」，响应新增 `data.devicesRevoked`；⑤**2.13 刷新 Token** 增加吊销闸门：已被登出或本人已全端下线 → 401「登录状态已失效，请重新登录」，生产无法确认 → 503；⑥22.1 补「登出」与「会话终止」两段：`PUT /api/admin-manage/admins/:id/password`、`DELETE /api/admin-manage/admins/:id`、`PUT /api/admin-manage/admins/:id`（仅 `status≠1`）都在改库前先作废该账号会话并回 `data.sessionsRevoked`（`adminAuth` 不回查数据库，吊销是唯一收口），22.2 的 `PUT /api/admin/users/:id/status` 封号时尽力而为地全端下线；⑦写入侧与读取侧统一 fail 取向：生产 `fail-closed`（确认不了就不改密/不删号，503），非生产 `fail-open` 完成业务并如实回报（本地与 CI 常无 Redis，写入侧硬失败会把「重置密码」「改管理员口令」变成不可用功能）；⑧`optionalAuth` 的失败取向明确为「按匿名处理」而非 503。**遗留**：`ADMIN_TOKEN` 不可吊销；修改管理员**权限/角色**仍不吊销在用令牌（快照口径，需重新登录才生效，本轮故意避免管理员自踢）；`admin_refresh` 依旧无服务端消费入口；Redis 实例重建/清空即黑名单与水位线全丢（已登出令牌复活），需持久化与备份。本轮后端新增/改写用例与前端 2 个 store 用例因本机无 node/npm **未执行**，仅静态复核。
 > v6.13 变更: 令牌用途绑定（安全扫描 H-4 修复）——①`config/jwt.js` 新增 `TOKEN_TYPES`（`access`/`refresh`/`admin`/`admin_refresh`），所有签发一律把 `type` 写进 payload，`generateToken`/`signToken` 传入未知或缺省 type 直接抛错（不给「忘记带 type」留活口）；②`verifyToken(token, allowedTypes)` 增加用途白名单，四个鉴权入口全部显式传名单：`authMiddleware`/`optionalAuth`/Socket.IO 握手只认 `access`，`adminAuth` 只认 `admin`，`refreshAccessToken` 只认 `refresh`——此前 access、refresh、管理员令牌同密钥同结构，一枚 30 天的 refresh token 可直接当 Bearer 访问全部业务接口，管理员令牌也能跨用途当用户令牌用；③白名单不匹配统一返回 `null`，走各入口既有的 401（用户端）/403（管理端）/`UNAUTHORIZED`（socket）分支，不再出现「查得到用户却用途不对」的中间态；④刷新重签只结转 `userId`，refresh payload 里的其他声明不再进入新令牌（旧代码里 `...payload` 是从未使用的死代码，一旦后续改动直接拿去签名就能把伪造的 `role`/`permissions` 洗进 access 令牌）；⑤**行为变更：没有 `type` 的历史令牌一律判为无效，上线后所有既有会话需要重新登录**（与 C-1 的验证码口径同属预期破坏，客户端 401 分支已自动清本地登录态并跳转登录页）；⑥`/api/user/refresh-token` 明确只接受 `type=refresh`，管理端 `/api/admin*` 只接受 `type=admin` 或 `ADMIN_TOKEN` 固定应急令牌。遗留：管理员 refresh token（`type=admin_refresh`）目前**没有任何服务端消费入口**，前端只把它写进 `localStorage`，轮换与吊销待 H-5 一并处理；`JWT_EXPIRES_IN` 默认仍是 `7d`，access 令牌时效过长属运维项。
@@ -54,7 +70,6 @@
 > v6.8 变更: ①24 章钱包提现改口径——`POST /api/wallet/withdraw` 现在在事务内**条件扣减真实余额 `xn_user.money`**（此前只写提现单、从不扣款），`GET /api/wallet/overview` 的 `totalAssets` 由「累计收入−已申请提现」的派生值改为真实余额，并新增 `balance`/`giftMoney`；②4.4 礼物提现同步扣减 `money`（原来只扣 `gift_money`，同一笔收益既能消费又能提现）；③22.4 审核接口 `approve`/`reject` 改为条件更新（`WHERE is_check=0`）保证状态机幂等，驳回按渠道原路退回（wallet→`money`，gift→`money`+`gift_money`，admin→`money`）。
 > v6.7 变更: ①2.7 `login-mobile` 与 2.9 `register` 补记服务端强制短信验证码校验（安全扫描 C-1/H-1 修复——此前 `code` 从不校验，凭任意手机号即可登录/注册任意账号）；②2.6 `send-sms` 补 `type` 三场景（login/register/reset）与独立 Redis 键、60 秒冷却、5 次失败作废、生产不回传明文码；③2.10 `reset-password` 明确 `reset` 场景与 503 语义；④顺带校正 2.7 响应载荷——实际返回 `accessToken/refreshToken/expiresIn/refreshExpiresIn`，旧文档写的 `token` 字段不存在
 > v6.6 变更: ①16.7 开屏弹窗补全过滤规则、`frequency` 档位语义与响应载荷，并记录 C 端接线（`App.vue` + `SplashPopup.vue` + `utils/splashScreen.js`，去重在客户端 `localStorage`）
-> v6.5 变更: ①新增 2.14 `GET /api/user/level`、2.15 `POST /api/user/level/check-in`、2.16 `GET/POST /api/user/pref`（含等级门槛表）；②7.6 创建帖子补带图门槛（Lv.15）与 +20 经验说明，6.3 完成订单补 +50 经验说明，13 相册补 Lv.25 容量额度（20→50 张），2.2 补非空签名 Lv.5 门槛；③18.1 用户表补 `exp / last_check_in_time / level_backfill_time` 三列与历史回填说明
 > v6.4 变更: ①修正 2.1 用户信息响应——删除代码未返回的 7 个字段（vipExpireTime/totalGiftBalance/isDaRen/isManager/userStatus/createTime/lastLoginTime），保留实际返回的 14 个字段与 authService.getUserInfo 一致；②修正 3.6 房间创建请求体（{ targetUserId, type } → { title, subtitle, background, roomType }）与 chat.js 路由一致
 > v6.3 变更: ①修正 3.1 聊天列表响应字段（roomId→id, targetUserId→fromId/toId, lastMessage→content, lastMessageTime→sendTime，删除分页参数）与 chatService.getChatList 一致；②修正 3.2 聊天消息响应字段（messageId→id, fromUserId→fromId, toUserId→toId, status→isSelf/isRevoked, createTime→sendTime）与 chatService.getChatMessages 一致；③2.1 用户信息响应补全 isFollow 字段；④2.13 refresh-token 认证要求从"需要"改为"无需认证"
 > v6.2 变更: ①修正 2.1 用户信息响应字段（gender:"female"→sex:2, region→city, 删除不存在的 followCount, 补全 giftBalance/isDaRen/isManager/userStatus/description）；②修正 2.2 更新用户信息请求体（signature→description）；③修正 2.3 关注请求体（userId→targetUserId, 补全 action 参数）；④补全 18.1 用户字段映射表（新增 gift_money/gift_money_zong/fans_num/is_dav/is_manage_normal/status/jinyan_time/dec 映射）；⑤修正 sex 字段映射说明（直接传数字 0/1/2，不做 gender 字符串转换）
@@ -177,14 +192,11 @@
     "userId": 1,
     "nickname": "小雪",
     "avatar": "https://picsum.photos/200/200",
-    "level": 28,
     "vip": 1,
-    "vipLevel": 3,
     "sex": 2,
     "city": "北京",
     "balance": 500000.00,
     "giftBalance": 12000.00,
-    "score": 12500,
     "fansCount": 256,
     "isFollow": false,
     "description": "个性签名",
@@ -196,6 +208,8 @@
 > `mobile` 仅在 `userId` 为空或等于本人时返回脱敏值；查询他人资料不返回手机号（v6.49.0）。
 
 > `profileExtra`（v6.50.0）：资料扩展字段对象，公开字段 `birthday/height/profession/hobbies/games/bgImage/tags` 所有查看者可见；`wechat/email` 仅本人可见。存量无该数据时字段缺省。
+
+> **错误（v6.53.0）**：`userId` 指向不存在的用户时返回 **404「用户不存在」**（改造前该场景落到未捕获异常，返回 500）。
 
 ### 2.2 更新用户信息
 
@@ -214,7 +228,7 @@
 ```
 - **响应**: `{ "code": 200, "message": "更新成功" }`
 - **profileExtra（v6.50.0）**: 可选对象，存放在 `xn_user_pref.data.profileExtra`（无表结构变更）；只提交 `profileExtra` 时不会触发 User 空更新。数组/数字/空值服务端做边界归一。
-- **等级门槛（v6.5）**: 请求体含非空 `dec`（个性签名，前端字段名为 `description`）时校验 `signature` 权益，Lv.5 以下返回 `422`（`errors.level`，见 2.16）；不填签名、清空签名或只改昵称/头像等均不受限。更新成功不产生经验。
+- **签名无门槛（v6.55.0）**: 个性签名为全员开放能力，设置/修改/清空均无任何身份门槛。
 
 ### 2.3 关注用户
 
@@ -234,7 +248,7 @@
   "code": 200,
   "data": {
     "list": [
-      { "userId": 123, "nickname": "用户A", "avatar": "url", "level": 10 }
+      { "userId": 123, "nickname": "用户A", "avatar": "url" }
     ],
     "total": 10,
     "page": 1,
@@ -314,7 +328,10 @@
 - **接口**: `POST /api/user/login-third`
 - **认证**: 不需要
 - **限流**: `loginLimiter`
-- **请求体**: `{ "platform": "wechat", "openId": "xxx" }`
+- **请求体**: `{ "type": "wechat", "code": "授权码" }`；兼容 C 端历史字段 `{ "provider": "wechat", "openId": "授权码" }`（2026-10-22 归一化，避免客户端接入授权后因字段名不一致 400）
+- **支持渠道**: `wechat`、`apple`（`authService.loginWithThird`；`qq` 当前无服务端换取 openId 的实现，点 QQ 登录只会得到「未接入」提示）
+- **第三方登录开关（2026-10-22）**: 管理后台「系统设置 → 登录方式」可关闭 `wechatLoginEnabled` / `qqLoginEnabled`；命中关闭的渠道返回 **403**「该第三方登录方式已关闭」，且发生在授权码校验之前（即便配置了 SDK 也登不进来）
+- **错误码**: 缺 `type`/`code` → 400；渠道被后台关闭 → 403；授权码无效/未配置平台参数 → 422（如「微信登录未配置（缺少 WECHAT_APPID / WECHAT_APPSECRET）」）
 
 ### 2.12 检查关注状态
 
@@ -365,78 +382,29 @@
   - 响应 `{ "code": 200, "message": "手机号更换成功，请重新登录", "data": { "requireRelogin": true } }`
   - 失败时不改任何数据；吊销不可确认（生产 Redis 不可用）→ 503
 
-### 2.14 获取等级经验信息
-
-- **接口**: `GET /api/user/level`
-- **认证**: 需要
-- **说明**: 等级加速页（`LevelAcceleration.vue`）的唯一数据源。升级曲线为 `lv * 1000 + 500`，`exp` 存**当前等级内的进度**（非累计经验），升级时溢出经验自动结转下一级（`utils/level.js` 为唯一口径，接口与门槛校验共用同一份常量）。
-- **响应**:
-```json
-{
-  "code": 200,
-  "message": "success",
-  "data": {
-    "lv": 3,
-    "exp": 260,
-    "nextLevelExp": 3500,
-    "remainExp": 3240,
-    "percent": 7,
-    "vip": true,
-    "vipLevel": 2,
-    "boost": 1.5,
-    "checkedInToday": false,
-    "expSources": {
-      "order_completed": 50,
-      "post_created": 20,
-      "daily_check_in": 10,
-      "real_name_verified": 100
-    },
-    "boostTable": { "0": 1, "1": 1.2, "2": 1.5, "3": 1.8, "4": 2 },
-    "benefits": [
-      { "key": "signature", "name": "解锁个性签名", "level": 5, "unlocked": false },
-      { "key": "skin_shop", "name": "解锁装扮商城", "level": 45, "unlocked": false }
-    ]
-  }
-}
-```
-> `benefits` 只下发 7 项，每一项都对应产品里真实存在的入口（门槛总表见《数据库设计文档》4.1.2，唯一口径 `backend/src/utils/level.js`），达标即可用、不达标服务端直接 422。
-
-### 2.15 每日签到
-
-- **接口**: `POST /api/user/level/check-in`
-- **认证**: 需要
-- **请求体**: 无
-- **说明**: 按**自然日**去重。实现上用条件更新做原子占位（`UPDATE ... SET last_check_in_time = now WHERE id = ? AND last_check_in_time < 今日0点`），只有影响行数为 1 的请求才继续加经验，因此并发重复请求不会各发一份。签到获得的经验同样先乘 VIP 倍率再入账。
-- **响应（成功）**: `{ "code": 200, "message": "签到成功", "data": { "lv": 3, "exp": 275, "added": 10, "leveledUp": false, "boost": 1.5, "alreadyCheckedIn": false } }`
-- **响应（当日已签到）**: `422` `{ "code": 422, "message": "今日已签到" }`
-
 ### 2.16 用户偏好设置
 
 - **接口**: `GET /api/user/pref`、`POST /api/user/pref`
 - **认证**: 需要
-- **说明**: 读写 `xn_user_pref`（每用户一行，`data` 为 JSON 文本，**按顶层键合并**写入，只覆盖本次提交的键），隐身访问 / 优先匹配 / 身份标识 / 头像框四个页面共用。
+- **说明**: 读写 `xn_user_pref`（每用户一行，`data` 为 JSON 文本，**按顶层键合并**写入，只覆盖本次提交的键），隐身访问 / 优先匹配 / 头像框三个页面共用。
   **v6.15（安全扫描 H-6）起本接口不再承载装扮商城**：请求体里的 `skinShop` 会被服务端剥离（装扮所有权只由 2.18 的接口写入），`GET` 返回体也不再包含 `skinShop`；
   `spend` 字段废弃——只容忍旧客户端显式传 `0`，任何其它取值（`10`、`-100`、`'500'`、`abc`）一律 `422` 并指路到 `POST /api/user/skins/purchase`。
 - **请求体**: `{ "data": { "stealthSettings": { "stealth": true } } }`
 - **响应（成功）**: `GET` → `{ "code": 200, "data": { "data": { "stealthSettings": { "stealth": true } } } }`（无记录时 `data` 为 `{}`）；`POST` → `{ "code": 200, "message": "已保存", "data": {} }`（**不再回传 `balance`**，余额见 `GET /api/user/skins` 或购买响应）
 - **响应（spend 非法）**: `422` `{ "code": 422, "message": "扣款金额不再由客户端决定，请改调 POST /api/user/skins/purchase", "errors": { "spend": ["扣款金额不再由客户端决定，请改调 POST /api/user/skins/purchase"] } }`
-- **等级门槛（v6.5，v6.15 收敛）**: `POST` 只在请求**真正开启**某项权益时校验等级，关闭开关与纯保存偏好均不受限：
+- **VIP 门槛（v6.55.0，替代原等级门槛）**: `POST` 只在请求**真正开启**某项 VIP 权益时校验有效 VIP 身份（`utils/vipStatus.isVipActive`：`vip===1 && vip_expire_time > now`），关闭开关与纯保存偏好均不受限：
 
-| 触发条件 | 权益 | 所需等级 |
+| 触发条件 | 权益 | 所需身份 |
 |---|---|---|
-| `data.stealthSettings.stealth === true` | `stealth_visit` | Lv.10 |
-| `data.priorityMatchingSettings` 存在 | `priority_matching` | Lv.30 |
-| `data.selectedBadge` 非空 | `identity_badge` | Lv.20 |
+| `data.stealthSettings.stealth === true` | 隐身访问 | 有效 VIP |
+| `data.priorityMatchingSettings` 存在 | 优先匹配 | 有效 VIP |
 
-> 原第四行「`data.skinShop` 存在且 `spend > 0` → `skin_shop` Lv.45」已删除：客户端把 `spend` 传 `0` 就能同时跳过扣费与门槛，
-> 装扮商城的门槛判定改由 2.18 的购买接口**无条件**执行。
-
-- **响应（等级不足）**: `422`
+- **响应（非 VIP）**: `422`
 ```json
 {
   "code": 422,
-  "message": "等级不足：解锁优先匹配需要 Lv.30（当前 Lv.3）",
-  "errors": { "level": ["需要 Lv.30 才能使用该权益"] }
+  "message": "开通 VIP 后可使用该权益",
+  "errors": {}
 }
 ```
 
@@ -444,7 +412,7 @@
 
 - **接口**: `GET /api/user/skins`、`POST /api/user/skins/purchase`、`POST /api/user/skins/use`
 - **认证**: 需要
-- **说明**: 装扮目录、价格、VIP 门槛、所有权与扣款金额**全部由服务端决定**（目录见 `src/utils/skinCatalog.js`，共 26 项：头像框 8 / 身份标识 6 / 聊天气泡 6 / 主题皮肤 6）。
+- **说明**: 装扮目录、价格、VIP 门槛、所有权与扣款金额**全部由服务端决定**（目录见 `src/utils/skinCatalog.js`，共 20 项：头像框 8 / 聊天气泡 6 / 主题皮肤 6）。
   客户端只提交 `skinId`，不再提交金额或拥有关系；状态存在 `xn_user_pref.data.skinShop`，读写都按目录过滤（目录外的历史伪造键直接丢弃）。
 - **`GET /api/user/skins` 响应**: `200`
 ```json
@@ -452,35 +420,30 @@
   "code": 200,
   "data": {
     "balance": 20000,
-    "lv": 50,
-    "vipLevel": 0,
-    "needLevel": 45,
-    "unlocked": true,
-    "types": ["frame", "badge", "bubble", "theme"],
+    "types": ["frame", "bubble", "theme"],
     "items": [
-      { "id": "sf8", "type": "frame", "name": "暗夜流光", "price": 8888, "vipLevel": 4,
+      { "id": "sf8", "type": "frame", "name": "暗夜流光", "price": 8888,
         "vipOnly": true, "owned": false, "using": false,
         "assets": { "style": { "border": "4px solid #6c5ce7", "borderRadius": "10px" } } }
     ]
   }
 }
 ```
-  `items[].owned` 是服务端事实：付费项必须有服务端写入的购买记录，免费且非 VIP 的项（`price=0 && vipLevel=0`）无需记录即视为已拥有。
-- **`POST /api/user/skins/purchase`**：请求体 `{ "skinId": "sf8" }`。执行顺序 = Lv.45 门槛 → VIP 门槛 → 事务内条件扣减（`WHERE money >= 目录价`）→ 写所有权并置为使用中（四类共用一个「使用中」位）。
+  `items[].owned` 是服务端事实：付费项必须有服务端写入的购买记录，免费且非 VIP 的项（`price=0 && vipOnly=false`）无需记录即视为已拥有。
+- **`POST /api/user/skins/purchase`**：请求体 `{ "skinId": "sf8" }`。执行顺序 = VIP 门槛（仅 `vipOnly=true` 项）→ 事务内条件扣减（`WHERE money >= 目录价`）→ 写所有权并置为使用中（四类共用一个「使用中」位）。
   已拥有则**幂等**：不再扣款，仅切换使用中，`charged` 回 `0`。`skinId` 缺失或非字符串 → `400 缺少 skinId`。
-- **`POST /api/user/skins/use`**：请求体 `{ "skinId": "sf2" }`。只能切换**服务端已记录为拥有**（或免费）的装扮；不扣款，因此不要求 Lv.45。
-- **响应（成功）**: `200` `{ "code": 200, "message": "购买成功", "data": { "skin": { "id": "sf8", "type": "frame", "name": "暗夜流光", "price": 8888, "vipLevel": 4 }, "charged": 8888, "alreadyOwned": false, "balance": 11112 } }`
-  文案随结果变化：`charged > 0` → 「购买成功」；免费/已拥有的领取 → 「已获得」；`use` → 「已切换」。`data.skin` 只回传 `id/type/name/price/vipLevel`，展示资源仍从 `GET /api/user/skins` 取。
+- **`POST /api/user/skins/use`**：请求体 `{ "skinId": "sf2" }`。只能切换**服务端已记录为拥有**（或免费）的装扮；不扣款、无身份门槛。
+- **响应（成功）**: `200` `{ "code": 200, "message": "购买成功", "data": { "skin": { "id": "sf8", "type": "frame", "name": "暗夜流光", "price": 8888, "vipOnly": true }, "charged": 8888, "alreadyOwned": false, "balance": 11112 } }`
+  文案随结果变化：`charged > 0` → 「购买成功」；免费/已拥有的领取 → 「已获得」；`use` → 「已切换」。`data.skin` 只回传 `id/type/name/price/vipOnly`，展示资源仍从 `GET /api/user/skins` 取。
 - **响应（业务拒绝，均为 `422`）**: `errors.skin` 固定为原因码，前端据此提示、服务端据此可观测
 
 | `errors.skin` | `message` | 触发条件 |
 |---|---|---|
 | `SKIN_NOT_FOUND` | 装扮不存在或已下架 | `skinId` 不在目录内（不开事务、不查门槛） |
-| `SKIN_VIP_REQUIRED` | 需要 VIPn 及以上才可购买 | 目录项 `vipLevel > 0` 且账号有效 VIP 等级不足（在扣款**之前**判定） |
+| `SKIN_VIP_REQUIRED` | 需要开通 VIP 才可购买 | 目录项 `vipOnly === true` 且账号非有效 VIP（在扣款**之前**判定） |
 | `INSUFFICIENT_BALANCE` | 金币不足，请先充值 | 条件扣减未命中（余额不足或并发输掉），偏好写入一并回滚 |
 | `SKIN_NOT_OWNED` | 尚未拥有该装扮，请先购买 | `use` 一个未拥有的付费装扮 |
 
-- **响应（等级不足）**: `422` `{ "code": 422, "message": "等级不足：解锁装扮商城需要 Lv.45（当前 Lv.3）", "errors": { "level": ["需要 Lv.45 才能使用该权益"] } }`
 - **其余异常**: `500`，`message` 为固定文案「购买装扮失败 / 切换装扮失败 / 获取装扮列表失败」，不回显内部异常。
 
 ---
@@ -514,6 +477,8 @@
 }
 ```
 
+- **预览脱敏**: `content` 是会话最后一条消息的预览文案。图片/视频的 `content` 本来是媒体直链，因此**阅后即焚 / 付费查看**的消息在此处被替换为 `[阅后即焚图片]` / `[付费视频] 10金币`——否则接收方不进会话、不付费就能从列表拿到 URL（等价于绕过焚毁与付费）。礼物/红包的结构化 JSON 同样转为可读文案
+
 ### 3.2 获取聊天消息
 
 - **接口**: `GET /api/chat/messages`
@@ -539,7 +504,15 @@
         "isRead": true,
         "expireAt": 0,
         "readAt": 0,
-        "destroyAt": 0
+        "destroyAt": 0,
+        "fileSize": 0,
+        "mediaMeta": null,
+        "burnAfterRead": false,
+        "burnViewed": false,
+        "burnViewedAt": 0,
+        "payPrice": 0,
+        "locked": false,
+        "paidUnlocked": false
       }
     ],
     "total": 100
@@ -551,6 +524,9 @@
 - **撤回语义**: `isRevoked: true` 的消息服务端不再下发原文与媒体地址（`content` 为空串、`mediaUrl` 为 `null`），客户端应渲染「消息已撤回」占位；刷新或重进会话同样生效
 - **时间自动撤回**: `expireAt > 0` 表示该消息到期后自动撤回（用户偏好 `privacy.autoRecall`，单位秒，0=关闭，上限 300）。到期判定在服务端：读接口即时按 `expireAt` 兜底，后台清理器每 60 秒把到期消息落库为 `is_revoked=1` 并回收媒体；客户端只按 `expireAt` 做展示倒计时，不是事实来源
 - **已读自动销毁**: `destroyAt > 0` 表示该消息在对方读到后到期自动销毁（期限来自**发送方**的 `privacy.autoDestroy`，前端可选 20/30/60 秒）。到期后该消息**不再出现在历史消息里**，服务端清空内容并置 `is_del=1`；`readAt` 为首次被读时间。已被举报（`targetType=4`）的消息会冻结这两类期限，不会被自动销毁
+- **媒体元数据**: `fileSize`（字节，0=未知）与 `mediaMeta`（`{ w, h, ext, original }`，无元数据为 `null`）仅对普通媒体消息有值，供气泡展示体积/分辨率
+- **阅后即焚**: `burnAfterRead=true` 表示该图片/视频**仅可查看 1 次**。接收方尚未查看时 `burnViewed=false`；调用 `POST /api/chat/burn/view` 后服务端立即销毁（`content=''`、`mediaUrl=null`），接收方历史里**不再返回该消息**，发送方仍拿到该行（`burnViewed=true`、`burnViewedAt`=销毁时间）用于展示「已查看」占位。与「已读自动销毁」（`destroyAt`）是两套机制，仅 `type` 2/3 支持
+- **付费查看**: `payPrice > 0` 表示该图片/视频需付费解锁。`locked=true` 时**未下发原文与媒体地址**（`content=''`、`mediaUrl=null`）；`paidUnlocked=true` 表示已解锁（自己发的消息表示「已有人付费解锁」）。解锁后无需重拉历史，`POST /api/chat/paid/unlock` 的响应里直接带回 `content`/`mediaUrl`/`duration`
 
 ### 3.3 发送消息
 
@@ -560,12 +536,25 @@
 ```json
 {
   "targetUserId": 123,
-  "content": "你好",
-  "type": 0,
-  "mediaUrl": "",
-  "duration": 0
+  "content": "https://cdn.example.com/a.jpg",
+  "type": 2,
+  "mediaUrl": "https://cdn.example.com/a.jpg",
+  "duration": 0,
+  "burnAfterRead": 0,
+  "payPrice": 0,
+  "fileSize": 2456789,
+  "mediaMeta": "{\"w\":1080,\"h\":1440,\"ext\":\"jpg\",\"original\":1}"
 }
 ```
+
+- **媒体扩展字段（均可选，仅 `type=2/3` 生效）**:
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `burnAfterRead` | 0/1 | 阅后即焚开关，1=接收方仅可查看 1 次。与 `payPrice` **互斥** |
+| `payPrice` | number | 付费查看价格（金币），范围 `0.01 ~ 9999`，服务端四舍五入到两位小数；`0`/不传=免费 |
+| `fileSize` | int | 文件体积（字节），仅展示用途 |
+| `mediaMeta` | string | 媒体元数据 JSON（宽/高/格式/是否原图），≤255 字符 |
 
 - **响应**:
 ```json
@@ -574,11 +563,18 @@
   "data": {
     "messageId": 1001,
     "sendTime": 1715040000,
-    "expireAt": 0
+    "expireAt": 0,
+    "burnAfterRead": false,
+    "payPrice": 0
   }
 }
 ```
 - **说明**: `expireAt` 为到期自动撤回的绝对时间戳（秒），服务端按发送者的 `privacy.autoRecall` 计算；0 表示不自动撤回。对端通过 socket `private_message` 的同名字段拿到它
+- **媒体扩展的判定口径**（`chatService.normalizeMediaExtra` 收口，非法值不阻断发送）:
+  - 非图片/视频（`type ∉ {2,3}`）：四个字段一律清零，不报错——避免文字消息被塞进焚毁/付费语义
+  - `burnAfterRead=1` 且 `payPrice>0`：**422「阅后即焚与付费查看不能同时开启」**（焚毁内容不可退款，付费内容必须可重复查看）
+  - `payPrice` 越界：**422「付费价格需在 0.01 ~ 9999 金币之间」**
+  - 落库后会话列表预览同步脱敏：`[阅后即焚图片]` / `[付费视频] 10金币`
 
 ### 3.4 撤回消息
 
@@ -597,7 +593,121 @@
 - **行为**: 把「对方发给我的未读消息」置为已读并写 `read_at`；若**发送方**开启了已读自动销毁，同时写入 `destroy_at = now + autoDestroy`，并在响应里返回同一个 `destroyAt`（0=不销毁）。读取方据此调度本地消失，并通过 socket `message:read` 把 `destroyAt` 转告发送方
 - **说明**: 期限由发送方偏好决定（`xn_user_pref.data.privacy.autoDestroy`），读取方无法延长或缩短
 
-### 3.6 房间管理
+### 3.6 阅后即焚：查看完成上报
+
+- **接口**: `POST /api/chat/burn/view`
+- **认证**: 需要
+- **请求体**: `{ "messageId": 1001 }`
+- **响应**:
+
+```json
+{
+  "code": 200,
+  "data": { "messageId": 1001, "viewedAt": 1715040123 },
+  "message": "已销毁"
+}
+```
+
+- **行为**: 接收方在安全查看器里展示完成后**立即**调用（事实以服务端为准，回调失败不影响「已经看过」）。校验通过后一次性把 `isread=1`、`read_at`/`destroy_at`/`destroyed_at` 置为当前时间戳，清空 `content` 与 `vod_url`，并通过 `mediaAssetService.removeByBiz('chat', messageId)` 回收底层存储与媒资登记（不删文件的话「焚毁」只是数据库层面的假象）
+- **校验（全部 422）**: `消息不存在` / `只能查看发给自己的消息`（`toid` 非本人）/ `仅图片/视频支持阅后即焚` / `该消息不是阅后即焚消息` / `该消息已删除` / `该内容已焚毁，无法重复查看`（服务端兜底「仅 1 次」，绕过前端也拿不到第二次）/ `付费内容不支持阅后即焚`
+- **实时通知**: 成功后向发送方推 socket `media_burn_viewed`（`{ messageId, toId, type, viewedAt }`），发送方气泡改为「已查看」占位；失败只记日志，不影响接口返回
+- **兜底**: 接收方一直不点开的焚毁消息，超过 **7 天**由清理器 `sweepUnviewedBurnMessages` 直接销毁内容与媒资，避免永久占用存储
+
+### 3.7 付费查看：解锁一条媒体消息
+
+- **接口**: `POST /api/chat/paid/unlock`
+- **认证**: 需要
+- **请求体**: `{ "messageId": 1001 }`
+- **响应**:
+
+```json
+{
+  "code": 200,
+  "data": {
+    "orderNo": "DK20261028120000ABCD",
+    "messageId": 1001,
+    "price": 10,
+    "income": 7,
+    "currencyUnit": "金币",
+    "mediaType": 2,
+    "payTime": 1715040123,
+    "content": "https://cdn.example.com/a.jpg",
+    "mediaUrl": "https://cdn.example.com/a.jpg",
+    "duration": 0
+  },
+  "message": "解锁成功"
+}
+```
+
+- **行为**: 单个事务内 ①写 `xn_media_unlock` 解锁记录 → ②`moneyMinus` 条件扣款（`where money >= price`，余额不足整条回滚）→ ③发送方 `money` 增加 `income = price × 70%`（与礼物分成同口径）。成功后响应直接带回 `content`/`mediaUrl`/`duration`，前端**无需重拉历史**即可渲染
+- **幂等**: 唯一键 `(message_id, user_id)` 是防重复扣款的数据库兜底；并发点击解锁时后到的请求撞唯一键，转成「已解锁过该内容」而不是二次扣费
+- **校验（全部 422）**: `消息不存在` / `仅图片/视频支持付费查看` / `只能解锁发送给自己的内容`（`toid` 非本人）/ `该内容无需付费`（`pay_price<=0`）/ `内容已失效，无法解锁`（已删除或已撤回）/ `内容已销毁，无法解锁` / `已解锁过该内容` / `无需解锁自己发送的内容` / `内容发布者不存在` / `余额不足，请先充值`
+- **实时通知**: 成功后向发送方推 socket `media_unlocked`（`{ messageId, orderNo, price, income, payTime }`）
+- **不可退**: 当前无退款链路，`xn_media_unlock.status=2` 仅预留给运营手工作废；阅后即焚与付费互斥，焚毁内容不能收费
+
+### 3.8 付费查看：订单列表
+
+- **接口**: `GET /api/chat/paid/orders`
+- **认证**: 需要
+- **参数**: `?role=all&page=1&pageSize=20`
+  - `role`: `all`（默认，我买的 + 我卖的）/ `paid`（我付钱解锁的）/ `income`（我卖出内容的收益），其它值 400
+  - `page`: 1~100000；`pageSize`: 1~100
+- **响应**:
+
+```json
+{
+  "code": 200,
+  "data": {
+    "list": [
+      {
+        "id": 1,
+        "orderNo": "DK20261028120000ABCD",
+        "messageId": 1001,
+        "role": "paid",
+        "mediaType": 2,
+        "mediaLabel": "图片",
+        "price": 10,
+        "income": 7,
+        "counterpartId": 456,
+        "status": 1,
+        "createTime": 1715040123,
+        "payTime": 1715040123,
+        "currencyUnit": "金币"
+      }
+    ],
+    "pagination": { "page": 1, "pageSize": 20, "total": 1, "totalPages": 1 }
+  }
+}
+```
+
+- **说明**: `counterpartId` 在 `role=paid` 时是收款方（`author_id`），在 `role=income` 时是付款方（`user_id`）。`role=all` 由两个来源各自查询后按 `createTime DESC` 合并排序；**合并窗口上限 200 条**（`offset+pageSize` 截断），更早的订单不再翻页返回，避免合并分页退化成全表扫描
+
+### 3.9 付费查看：收益概览
+
+- **接口**: `GET /api/chat/paid/income`
+- **认证**: 需要
+- **参数**: 无
+- **响应**:
+
+```json
+{
+  "code": 200,
+  "data": {
+    "count": 12,
+    "totalAmount": 120,
+    "totalIncome": 84,
+    "todayIncome": 14,
+    "avgPrice": 10,
+    "incomeRate": 0.7,
+    "currencyUnit": "金币"
+  }
+}
+```
+
+- **说明**: 只统计 `author_id=本人 && status=1` 的记录。`count`=成交笔数、`totalAmount`=累计成交金额、`totalIncome`=累计到手收益、`todayIncome`=今日（服务器本地 00:00 起）收益、`avgPrice`=平均单价、`incomeRate`=平台分成比例（0.7 为发送方到手比例）
+- **口径**: 金额单位为「金币」（`DECIMAL(10,2)`），与钱包 `xn_user.money` 同单位；只有微信/支付宝网关才转分
+
+### 3.10 房间管理
 
 | 接口 | 方法 | 认证 | 说明 |
 |------|------|------|------|
@@ -791,43 +901,49 @@
 - **接口**: `GET /api/games/categories`
 - **认证**: 不需要
 
-### 6.2 获取游戏陪玩师
+### 6.2 获取游戏搭子
 
 - **接口**: `GET /api/games/companions`
 - **认证**: 需要
 - **响应字段（v6.49.0）**: 列表项新增 `sex`（0 保密/1 男/2 女），供交友页性别筛选；`GET /api/games/search` 同样返回。
+- **响应字段（2026-10-22）**: 列表项新增 `serviceType`（`online`/`offline`，缺省 `online`），C 端搭子卡片据此显示「线上搭子/线下搭子」；`?serviceType=online|offline` 过滤口径不变（仅这两个值生效）。
+- **响应字段（2026-10-23）**: 列表项新增 `online`（布尔），表示对他人可见的在线状态：存在 socket 会话且未关闭「显示在线」、未开启隐身/隐藏在线时才为 `true`；交友页卡片据此显示「在线（绿）/离线（黑灰）」。
 
 ### 6.3 游戏订单操作
 
 | 接口 | 方法 | 说明 |
 |------|------|------|
-| `/api/games/push` | POST | 发布订单 |
-| `/api/games/grab` | POST | 抢单 |
+| `/api/games/push` | POST | ~~发布订单~~（2026-10-30 已下线，与前端口「立即下单」一并移除；订单改由「预约」链路产生） |
+| `/api/games/grab` | POST | 抢单（仅悬赏单 `target_user_id=0`；直单调用返回 422「该订单已指定搭子，不可抢单」） |
+| `/api/games/accept` | POST | 指定搭子接单（`0→1`，仅 `target_user_id` 本人） |
+| `/api/games/reject` | POST | 指定搭子拒单（`0→4`，全额退款并通知用户） |
 | `/api/games/start` | POST | 开始订单 |
 | `/api/games/complete` | POST | 完成订单 |
 | `/api/games/cancel` | POST | 取消订单 |
 | `/api/games/orders` | GET | 获取订单列表 |
 
-> **经验（v6.5）**：`POST /api/games/complete` 在分账事务**提交之后**给接单方（`companion_user_id`）+50 经验（`order_completed`，按 VIP 倍率入账）；该调用包 `try/catch` 仅记日志，经验写入失败不影响订单完成与分账。
+> **直单闭环（v6.51.0）**：`push` 带 `companionId` 时生成直单（`target_user_id>0`）。此前直单没有接单入口，用户余额被永久占用；现由目标搭子调用 `accept` 或 `reject`。`reject` 在事务内把订单置为 `4` 并按 `total_price` 全额退回 `xn_user.money`，响应 `{ refundAmount }`；`reason` 可选，写入通知文案（不落库列）。
+>
+> **超时清理（v6.51.0）**：`pendingExpiryCleanup` 每 5 分钟执行一次——直单 30 分钟、悬赏单 24 小时未接单自动取消并全额退款；待确认预约 24 小时未处理自动取消、释放时段并全额退款。
 
-> **并发（v6.16，安全扫描 H-7）**：`start`（`1→2`）、`complete`（`2→3`，含给陪玩师 `gift_money`/`gift_money_zong` 分账与 `income_total`/`order_num` 累加）、`appeal`（`1|2|3→5`）都改为**条件更新占位**，只有命中前态的请求才动钱，重复点击/并发重放不再重复分账；`complete` 的 `order_commission_rate` 改在事务内读取；`evaluate`（`6.8`）在事务内 `FOR UPDATE` 重读订单行与陪玩师资料行，同一单二次评价返回「该订单已评价」且不会再污染滚动平均分。`grab`/`cancel` 早已是条件更新（`B-02`），本轮未改。**遗留**：`appeal` 不改资金（完成后申诉只登记，裁决走后台人工）。
+> **并发（v6.16，安全扫描 H-7）**：`start`（`1→2`）、`complete`（`2→3`，含给搭子 `gift_money`/`gift_money_zong` 分账与 `income_total`/`order_num` 累加）、`appeal`（`1|2|3→5`）都改为**条件更新占位**，只有命中前态的请求才动钱，重复点击/并发重放不再重复分账；`complete` 的 `order_commission_rate` 改在事务内读取；`evaluate`（`6.8`）在事务内 `FOR UPDATE` 重读订单行与搭子资料行，同一单二次评价返回「该订单已评价」且不会再污染滚动平均分。`grab`/`cancel` 早已是条件更新（`B-02`），本轮未改。**遗留**：`appeal` 不改资金（完成后申诉只登记，裁决走后台人工）。
 
-### 6.4 陪玩师申请
+### 6.4 搭子申请
 
 | 接口 | 方法 | 说明 |
 |------|------|------|
-| `/api/games/apply` | POST | 申请成为陪玩师；body 支持 `description/icon/voiceIntro/voiceTime/serviceType` 与 v6.50.0 新增 `city/skillLevel/zone/position/playType`（落 `xn_companion_profile` 对应列；`serviceType` 仅接受 `online`/`offline`，缺省或非法值时沿用原记录，无记录按 `online`；`voiceTime` 为录音秒数） |
+| `/api/games/apply` | POST | 申请成为搭子；body 支持 `description/icon/voiceIntro/voiceTime/serviceType` 与 v6.50.0 新增 `city/skillLevel/zone/position/playType`（落 `xn_companion_profile` 对应列；`serviceType` 仅接受 `online`/`offline`，缺省或非法值时沿用原记录，无记录按 `online`；`voiceTime` 为录音秒数） |
 | `/api/games/my-services` | GET | 我的服务列表，返回项含 `serviceType`（`online`/`offline`，无列时回落 `online`）与 `voiceIntro/voiceTime`，供编辑页沿用原类型与原语音时长；v6.50.0 起另返回 `city/skillLevel/zone/position/playType` |
 | `/api/games/apply/status` | GET | 查询申请状态 |
 
-### 6.5 陪玩师详情
+### 6.5 搭子详情
 
 - **接口**: `GET /api/games/companions/:companionId`
 - **认证**: 需要
-- **说明**: 获取单个陪玩师详细信息（评分/接单量/标签等）。
+- **说明**: 获取单个搭子详细信息（评分/接单量/标签等）。
 - **响应字段（v6.49.0）**: 新增 `sex`（0/1/2）与 `serviceType`（`online`/`offline`，缺省 `online`）；`gender` 保留兼容。
 
-### 6.6 搜索陪玩师
+### 6.6 搜索搭子
 
 - **接口**: `GET /api/games/search`
 - **认证**: 需要
@@ -849,7 +965,7 @@
 
 - **接口**: `GET /api/games/statistics`
 - **认证**: 需要
-- **说明**: 当前用户作为陪玩师的数据统计（接单量/收入/评分）。
+- **说明**: 当前用户作为搭子的数据统计（接单量/收入/评分）。
 
 ---
 
@@ -860,6 +976,16 @@
 - **接口**: `GET /api/circle/tags`
 - **认证**: 不需要
 - **响应（v6.49.0）**: `data` 为数组，项含 `{ id, name, tagId, tagName, icon, sortOrder }`（`tagId/tagName` 为前端兼容别名）；只返回启用标签，按 `sort_order,id` 升序；无启用标签时为空数组。
+
+### 7.1.1 获取发布动态话题池（混合）
+
+- **接口**: `GET /api/circle/topic-tags`
+- **认证**: 不需要
+- **响应**: `data` 为四个分组的对象 `{ slogans, hobbies, games, tags }`
+  - `slogans/hobbies/games`：全站用户 `xn_user_pref.data.profileExtra` 里的交友口号/兴趣爱好/擅长游戏，按出现次数降序取每类 Top10；
+  - `tags`：平台标签库（`xn_virtual_user_tag` 启用标签）中未与前三组重名的部分；
+  - 每项 `{ id, name, count }`：`id` 为标签库已有 id，资料词尚未落库时为 `null`；同名话题只出现一次（优先级 口号 > 爱好 > 游戏 > 平台标签）。
+- **用途**: 发布页「选择话题」候选池；广场顶部筛选仍走 7.1（只下发有动态的标签）。
 
 ### 7.2 获取帖子列表
 
@@ -883,6 +1009,7 @@
 - **认证**: 可选登录（`optionalAuth`）
 - **参数**: `?postId=123&page=1&pageSize=20`
 - **权限（v6.47）**: 公开动态匿名可读；密码/付费动态需已解锁，仅关注需已关注作者，私密仅作者本人——无权查看返回 **403**「无权查看该动态评论」
+- **错误（v6.53.0）**: `postId` 对应动态不存在时返回 **404「帖子不存在」**（改造前返回 500；404 判定先于 403 权限判定）
 
 ### 7.6 创建帖子
 
@@ -895,6 +1022,7 @@
   "images": ["url1", "url2"],
   "videos": [],
   "tagIds": [1],
+  "topicNames": ["一起上分", "原神"],
   "location": "上海",
   "visibility": 0,
   "password": "",
@@ -902,8 +1030,8 @@
 }
 ```
 - **可见范围（v6.47）**: `visibility` 取值 **0 公开 / 1 仅关注 / 2 私密 / 3 密码查看 / 4 付费查看**（路由校验 0~4；落库 `is_private` 为 0/3/4/1/2，1/2 沿用历史值）。仅关注/私密不支持解锁与转发；密码/付费分别使用 `password`/`price`。
-- **等级门槛（v6.5）**: `images` 过滤空值后仍有元素时，校验 `post_images` 权益（Lv.15），不足返回 `422`；**纯文字动态不受限**。
-- **经验（v6.5）**: 创建成功后给作者 +20 经验（`post_created`，按 VIP 倍率入账）。该写入包在 `try/catch` 内并只记日志，经验失败不会让发帖失败。
+- **带图无门槛（v6.55.0）**: 发帖带图为全员开放能力，`images` 不再有任何身份门槛。
+- **混合话题（topicNames）**: 话题来自 7.1.1 时可能没有标签库 id。动态表仍只存 1 个 `tag_id`（取 `tagIds[0]`）；`tagIds[0]` 缺失时按 `topicNames[0]` 复用同名标签，查不到则自动落一条 `xn_virtual_user_tag`（`status=1`），保证广场筛选能统计到该话题。
 
 ### 7.7 解锁付费帖子
 
@@ -960,25 +1088,28 @@
 
 ## 8. 预约模块 (`/api/reserve`)
 
-### 8.1 获取可用时间段
+### 8.1 获取可用时间段（已下线）
 
-- **接口**: `GET /api/reserve/slots`
-- **认证**: 需要
-- **参数**: `?companionId=123&date=2026-05-22&gameId=1`
-- **includeDisabled（v6.47）**: 传 `1` 时同时返回已关闭（`status=2`）时段供陪玩师端管理；不传/其他值只返回可约（`status=0`）时段。已成交（`status=1`）永远不返回。
+> **v6.60（2026-10-30）已下线**：预约时段表整体移除，8.1–8.4 的四个接口与 `xn_reserve_slot` 模型已删除。用户端预约弹窗改为「全部整点可选，仅排除该搭子当天已占用时段」，预约创建由服务端按日期+时长做区间重叠校验（重叠返回 422「该时间段已被预约」）。
 
-### 8.2 批量创建时间段
+### 8.2 批量创建时间段（已下线）
 
-- **接口**: `POST /api/reserve/slots/batch`
-- **认证**: 需要
+- **接口**: `POST /api/reserve/slots/batch`（已下线）
 
-### 8.3 切换时间段可用性
+### 8.3 切换时间段可用性（已下线）
 
 - **接口**: `POST /api/reserve/slots/toggle`
 - **认证**: 需要
 - **说明**: 在「可预约(0)」与「我已关闭(2)」之间切换。**v6.16 起两条新增拒绝**：`status=1`（已被预约成交）的时段直接返回「该时间段已被预约，不可修改」；并发下槽位状态已被其他请求改动时返回「时间槽状态已变更，请刷新后重试」（条件更新落败）。body 里的 `enabled` 服务端不消费，以当前状态为准翻转。
 
-### 8.4 创建预约
+### 8.4 删除时间段（已下线）
+
+- **接口**: `POST /api/reserve/slots/delete`
+- **认证**: 需要
+- **请求体**: `{ "slotId": 123 }`
+- **说明**: v6.59 新增。仅本人（`user_id = 当前用户`）的时段可删；`status=1`（已被预约成交）拒绝「该时间段已被预约，不可删除」；并发下槽位状态已被其他请求改动时返回「时间槽状态已变更，请刷新后重试」（条件删除落败，`WHERE id AND user_id AND status=读取时状态`）。删除后该时段对用户不再可约，已存在的预约单不受影响。
+
+### 8.5 创建预约
 
 - **接口**: `POST /api/reserve/create`
 - **认证**: 需要
@@ -987,55 +1118,61 @@
 {
   "companionId": 123,
   "date": "2026-05-22",
-  "startTime": "09:00",
-  "endTime": "11:00",
+  "time": "09:00",
+  "duration": 2,
+  "serviceType": "online",
   "remark": "备注信息"
 }
 ```
+- **定价（v6.51.0）**: 金额由服务端按搭子资料 `xn_companion_profile.price` 重新计算，**忽略请求体里的 `price`**。线上 `price = 单价 × duration`（`duration` 夹取 1–24 小时）；线下按次 `price = 单价`。搭子需 `status=2`，否则 422「搭子不存在或暂不可预约」。响应 `{ reserveId, price, unitPrice, duration, serviceType }`；下单即从余额原子扣款（余额不足 422）、占用时段并向搭子发通知。
 
-### 8.5 确认预约（陪玩师端）
+### 8.6 确认预约（搭子端）
 
 - **接口**: `POST /api/reserve/confirm`
 - **认证**: 需要
 - **请求体**: `{ "reserveId": "xxx" }`
-- **说明**: v6.16 起为条件更新（`WHERE id AND target_user_id AND status=0`），并发确认只有一次生效，落败方 422「预约状态不正确」（见 8.11 状态码口径）。
+- **说明**: v6.16 起为条件更新（`WHERE id AND target_user_id AND status=0`），并发确认只有一次生效，落败方 422「预约状态不正确」（见 8.12 状态码口径）。
 
-### 8.6 拒绝预约（陪玩师端）
+### 8.7 拒绝预约（搭子端）
 
 - **接口**: `POST /api/reserve/reject`
 - **认证**: 需要
-- **请求体**: `{ "reserveId": "xxx" }`
-- **说明**: v6.16 起「改预约单状态 + 释放时间槽」并入同一事务且先占位后释放，槽位释放只命中 `status=1` 的占用槽；占位失败整体回滚。
+- **请求体**: `{ "reserveId": "xxx", "reason": "可选" }`
+- **说明**: v6.16 起「改预约单状态 + 释放时间槽」并入同一事务且先占位后释放，槽位释放只命中 `status=1` 的占用槽；占位失败整体回滚。v6.51.0 起**同事务按预约 `price` 全额退回用户余额**并通知用户，响应 `{ refundAmount }`。
 
-### 8.7 取消预约
+### 8.8 取消预约
 
 - **接口**: `POST /api/reserve/cancel`
 - **认证**: 需要
 - **请求体**: `{ "reserveId": "xxx" }`
 - **说明**: 退款比例按距预约开始时间计算（`>=24h` 全退、`>=12h` 退 50%、更晚不退）。v6.16 起退款只在 `status 0|1 → 4` 条件更新命中后执行，重复退款不再可能；响应仍为 `{ success, refundRate, refundAmount, price }`。
 
-### 8.8 完成预约
+### 8.9 完成预约
 
 - **接口**: `POST /api/reserve/complete`
 - **认证**: 需要
 - **请求体**: `{ "reserveId": "xxx" }`
-- **说明**: 买卖双方任一方可发起。v6.16 起先抢占 `status 1 → 3`（条件更新里同时带 `[Op.or]: [{user_id},{target_user_id}]` 归属），命中方才按 `reserve_commission_rate` 给陪玩师 `gift_money`/`gift_money_zong` 入账，比例在事务内读取。
+- **说明**: 买卖双方任一方可发起。v6.16 起先抢占 `status 1 → 3`（条件更新里同时带 `[Op.or]: [{user_id},{target_user_id}]` 归属），命中方才按 `reserve_commission_rate` 给搭子 `gift_money`/`gift_money_zong` 入账，比例在事务内读取。
 
-### 8.9 获取预约列表
+### 8.10 获取预约列表
 
 - **接口**: `GET /api/reserve/list`
 - **认证**: 需要
-- **参数**: `?type=all&page=1&pageSize=10`
+- **参数**: `?role=user|companion&status=0&page=1&pageSize=10`
+- **响应字段（v6.51.0）**: 列表项新增 `price`、`duration`、`serviceType`，供前端展示退款金额与计价口径。
 
-### 8.10 获取预约详情
+### 8.11 获取预约详情
 
 - **接口**: `GET /api/reserve/detail`
 - **认证**: 需要
 - **参数**: `?reserveId=xxx`
+- **响应字段（v6.51.0）**: 新增 `price`、`duration`、`serviceType`。
 
-### 8.11 预约状态机与并发口径（v6.16）
+### 8.12 预约状态机与并发口径（v6.16）
 
-状态定义：`0 待确认 → 1 已确认 → 3 已完成`；`0 → 2 已拒绝`；`0|1 → 4 已取消`。时间槽 `xn_reserve_slot.status`：`0 可预约 / 1 已占用 / 2 陪玩师自行关闭`。
+状态定义：`0 待确认 → 1 已确认 → 3 已完成`；`0 → 2 已拒绝`；`0|1 → 4 已取消`。时间槽 `xn_reserve_slot.status`：`0 可预约 / 1 已占用 / 2 搭子自行关闭`。
+
+**超时（v6.51.0）**：`status=0` 且创建超过 24 小时的预约由清理器自动置为 `4`，释放时段并全额退款、通知用户。
 
 | 接口 | 迁移 | 占位方式 | 落败响应（HTTP 状态码按控制器实际实现） |
 |------|------|----------|----------|
@@ -1064,10 +1201,10 @@
   "serviceType": "online",
   "game": "王者荣耀",
   "date": "2026-05-22",
-  "startTime": "09:00",
+  "endDate": "2026-05-24",
+  "startTime": "09:30",
   "endTime": "11:00",
-  "duration": 2,
-  "budget": 100,
+  "budget": 75,
   "remark": "需要女生、声音好听",
   "offlineLocation": "",
   "gender": "female",
@@ -1076,6 +1213,14 @@
   "tags": ["温柔", "技术好"]
 }
 ```
+
+- **时间口径（2026-10-30 起）**：`duration` 不再由客户端传入（传入也会被忽略），服务端按 `date + endDate + startTime + endTime` 按本地时区精确到分钟计算。`endDate` 可选，不传视为与 `date` 同一天；传了则是一张跨天连续单（如 `2026-11-01 16:00` → `2026-11-03 23:00` = 55 小时）。`startTime/endTime` 支持 `HH:mm` 或 `HH:mm:ss`；同日单要求结束晚于开始，跨天单只要求整体结束时间晚于开始；非法日期/时间、结束日期早于开始日期返回 422。
+- **响应新增字段**（创建、列表、详情统一返回）：
+  - `date` / `endDate`: 开始日期 / 结束日期（同日单两者相同）
+  - `startTime` / `endTime`: 统一为 `HH:mm`（分钟粒度）
+  - `duration`: 服务总时长（小时，保留 2 位小数，跨天单按总跨度，如 `1.5` / `1.92` / `55`）
+  - `durationMinutes`: 服务总时长（精确分钟数，如 `90` / `115` / `3300`）
+  - `startTimestamp` / `endTimestamp`: 起止毫秒时间戳（本地时区按分钟对齐，秒与毫秒为 0）
 
 ### 9.2 获取需求列表
 
@@ -1182,7 +1327,7 @@
 
 | 接口 | 方法 | 认证 | 说明 |
 |------|------|------|------|
-| `/api/vip/packages` | GET | 不需要 | VIP套餐列表 |
+| `/api/vip/packages` | GET | 不需要 | VIP套餐列表（v6.48 起每个套餐额外下发 `description` 与 `benefits` 两项展示文案：`description` 取管理端维护的 `xn_vip_package.description`，`benefits` 取后端权益唯一真源 `src/utils/vipBenefits.js`；前端无需再内置权益常量） |
 | `/api/vip/info` | GET | 需要 | 用户VIP信息 |
 | `/api/vip/order` | POST | 需要 | 创建VIP订单（`packageId` 唯一入参，v6.23.0 起边界层校验为整数 1~2147483647；价格/时长取服务端 `xn_vip_package`，2026-10-04 起忽略前端 `months`/`price`） |
 | `/api/vip/order/complete` | POST | 需要 | 完成VIP订单（2026-10-04 起按 `req.userId` 校验订单归属，并在事务内条件扣金币 `money >= price`，余额不足回滚返回 422「余额不足」） |
@@ -1200,7 +1345,7 @@
 | `/api/album/delete` | POST | 需要 | 删除照片（同步清理 COS/本地文件与媒资登记） |
 | `/api/album/like` | POST | 需要 | 点赞照片 |
 
-> **相册容量（v6.5）**：`POST /api/album/upload` 先按等级取额度（`album_expand` Lv.25 以下 20 张、以上 50 张），超限返回 `422`，消息形如 `相册最多 20 张，Lv.25 可扩容至 50 张`（`errors.album`）。计数为 `xn_album_photo` 中该用户的记录数。
+> **相册容量（v6.55.0）**：`POST /api/album/upload` 按有效 VIP 身份取额度（普通用户 20 张、有效 VIP 50 张，判定口径 `utils/vipStatus.isVipActive`），超限返回 `422`，消息形如 `相册最多 20 张，开通 VIP 可扩容至 50 张`（`errors.album`）。计数为 `xn_album_photo` 中该用户的记录数。
 
 ---
 
@@ -1315,7 +1460,10 @@
 
 | 接口 | 方法 | 认证 | 说明 |
 |------|------|------|------|
-| `/api/config/home` | GET | 不需要 | 首页聚合配置（Banner/快捷入口/推荐陪玩师一次拉取） |
+| `/api/config/home` | GET | 不需要 | 首页聚合配置（Banner/快捷入口/推荐搭子一次拉取） |
+| `/api/config/login` | GET | 不需要 | 登录页配置：`{ "wechatLoginEnabled": true, "qqLoginEnabled": true }`（2026-10-22） |
+
+- **第三方登录开关（2026-10-22）**：由管理后台「系统设置 → 登录方式」（`PUT /api/admin/settings` 的 `wechatLoginEnabled` / `qqLoginEnabled`）控制。本接口供 C 端登录页决定是否渲染微信/QQ 按钮；未配置或设置表读取失败时按 `true` 返回，避免设置表异常把登录方式误关。`POST /api/user/login-third` 同步放行/拒绝（关闭时 **403**），不是只藏前端按钮。
 
 ### 16.9 下载模块 (`/api/download`)
 
@@ -1330,8 +1478,8 @@
 |------|------|------|------|
 | `/api/search/hot` | GET | 不需要 | 热搜词列表 |
 | `/api/search/posts` | GET | 需要 | 搜索帖子（`?keyword=xxx&page=1&pageSize=10`） |
-| `/api/search/games` | GET | 需要 | 搜索游戏/陪玩师（`?keyword=xxx`） |
-| `/api/search/users` | GET | 可选 | 普通用户搜索（v6.50.0）：`?keyword=xxx&page=1&pageSize=10`；昵称模糊、排除自己、遵守 `allowSearch` 隐私开关；返回 `{ total,page,pageSize,totalPages,list:[{userId,nickname,avatar,level,sex,fansCount}] }` |
+| `/api/search/games` | GET | 需要 | 搜索游戏/搭子（`?keyword=xxx`） |
+| `/api/search/users` | GET | 可选 | 普通用户搜索（v6.50.0）：`?keyword=xxx&page=1&pageSize=10`；昵称模糊、排除自己、遵守 `allowSearch` 隐私开关；返回 `{ total,page,pageSize,totalPages,list:[{userId,nickname,avatar,sex,fansCount}] }` |
 
 ### 16.11 公告模块 (`/api/notice`)（v6.38.0，B-3/B-4）
 
@@ -1390,15 +1538,17 @@
 | `p2p_answer` | P2P DataChannel Answer | `{ toId, requestId, answer }` |
 | `p2p_ice_candidate` | P2P ICE候选 | `{ toId, requestId, candidate }` |
 
-### 17.3 服务端事件（21 个）
+### 17.3 服务端事件（23 个）
 
 | 事件 | 说明 | 数据 |
 |------|------|------|
-| `private_message` | 接收私聊消息 | `{ id, fromId, toId, fromName, fromAvatar, content, type, mediaUrl, duration, sendTime, isRevoked }` |
+| `private_message` | 接收私聊消息 | `{ id, fromId, toId, fromName, fromAvatar, content, type, mediaUrl, duration, sendTime, isRevoked, burnAfterRead, payPrice, fileSize }`（付费消息的 `content`/`mediaUrl` 为空串，等解锁接口回传） |
 | `private_message_ack` | 消息送达回执 | `{ id, sendTime }` |
 | `typing` | 对方正在输入 | `{ fromId, fromName }` |
 | `message:read` | 已读回执转发（v6.35）：`fromUserId` 为「读消息的人」，接收方据此把自己发出的气泡置为已读 | `{ fromUserId, destroyAt }`（`destroyAt` 已由服务端夹取） |
 | `message_revoked` | 消息被撤回 | `{ messageId, fromId }` |
+| `media_burn_viewed` | 阅后即焚已查看（v6.58）：接收方销毁完成后通知发送方 | `{ messageId, toId, type, viewedAt }`（`toId`=查看方） |
+| `media_unlocked` | 付费内容已解锁（v6.58）：通知发送方内容被付款解锁、收益已入账 | `{ messageId, orderNo, price, income, payTime }` |
 | `call_invite` | 来电邀请 | `{ fromId, fromName, fromAvatar, callType, trtcRoomId, callId, useWebRTC }` |
 | `call_cancel` | 对方取消通话 | `{ fromId }` |
 | `call_reject` | 通话被拒绝 | `{ fromId }` |
@@ -1431,29 +1581,23 @@
 | `id` | BIGINT | 用户ID | userId | ✅ 一致 |
 | `nickname` | VARCHAR | 昵称 | nickname | ✅ 一致 |
 | `avatar` | VARCHAR | 头像URL | avatar | ✅ 一致 |
-| `lv` | INT | 用户等级 | level | ✅ 一致 |
 | `vip` | TINYINT | 是否VIP | vip | ✅ 一致 |
-| `vip_lv` | INT | VIP等级 | vipLevel | ✅ 一致 |
 | `vip_expire_time` | INT | VIP到期时间戳 | vipExpireTime | ✅ 一致 |
 | `sex` | TINYINT | 性别 (0未知/1男/2女) | sex | ✅ 一致（直接传数字） |
 | `city` | VARCHAR | 城市 | city | ✅ 一致 |
 | `money` | DECIMAL | 金币余额 | balance | ✅ 一致 |
 | `gift_money` | DECIMAL | 礼物收入余额 | giftBalance | ✅ 一致 |
 | `gift_money_zong` | DECIMAL | 礼物收入总计 | totalGiftBalance | ✅ 一致 |
-| `score` | INT | 积分 | score | ✅ 一致 |
 | `fans_num` | INT | 粉丝数 | fansCount | ✅ 一致 |
 | `is_dav` | TINYINT | 是否达人 | isDaRen | ✅ 一致 |
 | `is_manage_normal` | TINYINT | 是否管理员 | isManager | ✅ 一致 |
 | `status` | TINYINT | 用户状态 (0正常/1禁言) | userStatus | ✅ 一致 |
 | `jinyan_time` | INT | 禁言结束时间戳 | muteEndTime | ✅ 一致 |
 | `dec` | VARCHAR | 个性签名/简介 | description | ✅ 一致 |
-| `exp` | INT | 当前等级内已积累的经验值（默认 0；升级后只保留结转部分，非累计） | `GET /api/user/level` 的 `exp/remainExp/percent` | ✅ 一致（v6.5 新增列） |
-| `last_check_in_time` | INT(10) | 最近一次每日签到时间戳，默认 0（表示从未签到） | `checkedInToday` | ✅ 一致（v6.5 新增列） |
-| `level_backfill_time` | INT(10) | 历史经验回填完成时间戳，0 表示尚未回填（回填幂等标记） | —（内部字段，不下发） | ✅ 一致（v6.5 新增列） |
 | `create_time` | INT | 创建时间 | createTime | ✅ 一致 |
 | `last_login_time` | INT | 最后登录时间 | lastLoginTime | ✅ 一致 |
 
-> **等级经验链路（v6.5）**：`lv` 由「只读不写」改为可写字段。三列由幂等迁移 `backend/src/migrations/20261004000001_add_user_exp_and_backfill.js` 添加（`INFORMATION_SCHEMA` 检查列是否存在，缺失才 `ALTER TABLE`；注册为 `runMigrations.js` 第 9 步，重复启动安全）。同一迁移按历史行为一次性折算基线等级：`作为接单方的已完成订单数(status=3) × 50 + 发布动态数 × 20 + (real_name_status=2 ? 100 : 0)`，从 Lv.1/0 起算（不乘 VIP 倍率），只处理 `level_backfill_time = 0 且 exp = 0` 的账号，分批 200 条、支持 `dryRun`。**为什么必须回填**：`lv` 自上线来从未写入，全部账号为 Lv.1，Lv.5~Lv.45 的权益门槛一旦生效会把存量用户全部锁在外面。
+> **用户体系二元化（v6.55.0）**：`xn_user` 的 `vip_lv`（VIP 多级）、`lv`/`exp`（成长等级）、`score`（展示积分）、`last_check_in_time`/`level_backfill_time`（签到与经验回填配套）共 6 列已由幂等迁移 `backend/src/migrations/20261026000001_simplify_vip_and_drop_level.js` 物理删除（`runMigrations` 第 24 步，`INFORMATION_SCHEMA` 查列存在才 `DROP`，重复启动安全）。全站身份只分「普通用户 / 有效 VIP」，有效 VIP 判定唯一口径为 `vip === 1 && vip_expire_time > now`（`utils/vipStatus.js`）。
 
 > **字段命名规范说明**：后端数据库使用下划线命名（snake_case），前端使用驼峰命名（camelCase），映射关系已统一。
 
@@ -1469,11 +1613,11 @@
 | `date` | DATE | 预约日期 |
 | `start_time` | TIME | 开始时间 |
 | `end_time` | TIME | 结束时间 |
-| `duration` | INT | 服务时长(小时) |
+| `duration` | DECIMAL(5,2) | 服务时长(小时，按分钟精确计算) |
 | `budget` | DECIMAL | 预算金额 |
 | `remark` | VARCHAR | 备注 |
 | `offline_location` | VARCHAR | 线下地点 |
-| `gender` | VARCHAR | 陪玩师性别偏好 |
+| `gender` | VARCHAR | 搭子性别偏好 |
 | `age_start` | INT | 年龄下限 |
 | `age_end` | INT | 年龄上限 |
 | `tags` | TEXT | 标签JSON数组 |
@@ -1593,7 +1737,7 @@ npm run test:coverage
 |------|------|------|------|
 | `/api/admin/real-names` | GET | user:read | 列表。查询参数 `status`（0~3，缺省=1+3 待处理）、`keyword`（用户ID精确/昵称模糊）、`page`、`pageSize`（1~100）。返回 `{ list, pagination }`，列表中的姓名/证件号已脱敏，**不含**证件照 |
 | `/api/admin/real-names/:id` | GET | user:read | 详情。在列表字段基础上返回解密后的 `front`/`back` 证件照 URL（供审核比对） |
-| `/api/admin/real-names/:id/review` | PUT | user:write | 审核。请求体 `{ "action": "approve" \| "reject" }`。approve：`real_name_status` 1/3 → 2，并通过 `levelService.addExp(用户, 'real_name_verified')` 发放 100 基础经验（× VIP 倍率），响应 `{ userId, status: 2, expGranted, exp: { added, lv, exp, leveledUp } }`；reject：状态置 3，不发放经验。错误：400 动作非法、404 用户不存在、**409** 已认证（不会重复加经验）/状态不可审核（并发条件更新未命中） |
+| `/api/admin/real-names/:id/review` | PUT | user:write | 审核。请求体 `{ "action": "approve" \| "reject" }`。approve：`real_name_status` 1/3 → 2，响应 `{ userId, status: 2 }`；reject：状态置 3。错误：400 动作非法、404 用户不存在、**409** 已认证/状态不可审核（并发条件更新未命中） |
 
 ### 22.2 用户管理 `/api/admin/users`
 
@@ -1732,6 +1876,18 @@ npm run test:coverage
 | `/api/admin/gift-logs` | GET | gift:read | 礼物流水列表 |
 | `/api/admin/gift-logs/:id` | GET | gift:read | 礼物流水详情 |
 
+### 22.12.1 红包记录 `/api/admin/red-packets`（v6.53.0）
+
+| 接口 | 方法 | 权限 | 说明 |
+|------|------|------|------|
+| `/api/admin/red-packets` | GET | gift:read | 红包列表（`page`/`pageSize`/`packetNo`/`senderId`/`status`） |
+| `/api/admin/red-packets/:id` | GET | gift:read | 红包详情（含领取记录 `claims`） |
+| `/api/admin/red-packets/:id` | DELETE | gift:write | 删除红包及其领取记录（**不回补资金**） |
+
+- **列表参数**: `packetNo` 精确匹配；`senderId` 发送人 ID；`status` 支持数字或 `0/1/2` 及 `active/finished/expired`（0 进行中 / 1 已领完 / 2 已过期）。返回 `{ total, page, pageSize, totalPages, list }`，列表项含 `id/packetNo/senderId/senderNickname/totalAmount/totalNum/remainNum/remainAmount/type/status/claimedNum/claimedAmount/createTime/expireTime`。
+- **删除语义**: 事务内 `SELECT ... FOR UPDATE` 锁红包行，先删 `xn_red_packet_log` 再删 `xn_red_packet`；响应 `{ id, packetNo, deletedLogs, forced }`。**只清理数据，不把未领余额退回发送人钱包**（资金已在发红包时扣除）。
+- **删除错误**: 红包不存在 → **404**；`remain_num>0 && remain_amount>0` 且未传 `force` → **422「红包仍有剩余余额，需 force=true 强制删除」**。`force` 可放请求体 `{ "force": true }` 或查询串 `?force=1`。
+
 ### 22.13 充值记录 `/api/admin/recharges`
 
 | 接口 | 方法 | 权限 | 说明 |
@@ -1754,7 +1910,7 @@ npm run test:coverage
 | `/api/admin/games/:id/status` | PUT | game:write | 更新游戏状态 |
 | `/api/admin/games/:id` | DELETE | game:write | 删除游戏 |
 
-### 22.15 陪玩师申请管理 `/api/admin/companion-applications`
+### 22.15 搭子申请管理 `/api/admin/companion-applications`
 
 | 接口 | 方法 | 权限 | 说明 |
 |------|------|------|------|
@@ -1792,10 +1948,13 @@ npm run test:coverage
 | 接口 | 方法 | 权限 | 说明 |
 |------|------|------|------|
 | `/api/admin/settings` | GET | settings:read | 系统设置 |
-| `/api/admin/settings` | PUT | settings:write | 更新系统设置 |
+| `/api/admin/settings` | PUT | settings:write | 更新系统设置（键白名单见下） |
 | `/api/admin/dashboard` | GET | dashboard:read | 仪表盘统计 |
 | `/api/admin/statistics` | GET | dashboard:read | 别名：统计 |
 | `/api/admin/finance/stats` | GET | finance:read | 财务统计 |
+
+- **系统设置键（2026-10-22 新增）**：`wechatLoginEnabled` / `qqLoginEnabled`（布尔，默认 `true`）控制 C 端登录页第三方登录按钮与 `POST /api/user/login-third` 的放行；写入仍受 `ALLOWED_SETTING_KEYS` 白名单约束，非白名单键会被忽略并在响应 message 中提示（审计 B-09）。
+- **实名认证开关（v6.56.0）**：`realNameEnabled`（布尔，默认 `true`）为总开关，关闭后 `POST /api/user/real-name` 返回 403，`GET /api/user/real-name` 的 `enabled=false`；`realNameAutoApprove`（布尔，默认 `false`）开启后用户提交实名即置 `real_name_status=2`（`data.autoApproved=true`），人工审核入口 22.1b 不受影响。
 
 ### 22.19 管理员账号管理 `/api/admin-manage`
 
@@ -1900,6 +2059,11 @@ npm run test:coverage
 
 | 版本 | 日期 | 更新内容 | 状态 |
 |------|------|----------|------|
+| v6.58.0 | 2026-10-28 | 聊天媒体「阅后即焚 / 付费查看」契约补登（**纯文档，无代码/迁移变更**）：①3.3 `POST /api/chat/send` 补 4 个可选扩展字段 `burnAfterRead`/`payPrice`/`fileSize`/`mediaMeta`（仅 type 2/3 生效，焚毁与付费互斥、价格区间 0.01~9999）；②3.2 `GET /api/chat/messages` 补 `fileSize`/`mediaMeta`/`burnAfterRead`/`burnViewed`/`burnViewedAt`/`payPrice`/`locked`/`paidUnlocked` 与未解锁/已焚毁时的下发口径；③新增 3.6 `POST /api/chat/burn/view`、3.7 `POST /api/chat/paid/unlock`、3.8 `GET /api/chat/paid/orders`、3.9 `GET /api/chat/paid/income`，原 3.6 房间管理顺延为 3.10；④17.3 服务端事件补 `media_burn_viewed`/`media_unlocked`（21→23）；⑤表结构见《数据库设计文档》v6.49（`xn_chat_log` 4 列 + `xn_media_unlock`） | ✅ 已完成 |
+| v6.55.0 | 2026-10-26 | 用户体系二元化（普通用户 / VIP）：成长等级体系（lv/exp/签到/经验/等级权益门槛）与 VIP 多级（vip_lv）整体移除。①`GET /api/user/level`、`POST /api/user/level/check-in` 接口下线；②用户信息/粉丝/关注/搭子/动态/搜索等响应不再携带 `level/vipLevel/score`；③权益门槛重划：个性签名、发帖带图、免费装扮全员开放，隐身访问/优先匹配/VIP 专属装扮/相册扩容 50 张为有效 VIP 专属（非 VIP 422「开通 VIP 后可使用该权益」）；④VIP 判定唯一口径 `utils/vipStatus.isVipActive`（`vip===1 && vip_expire_time>now`）；⑤装扮目录 `vipLevel` 数值改 `vipOnly` 布尔，`GET /api/user/skins` 不再下发 `lv/vipLevel/needLevel/unlocked`；⑥实名审核通过不再发经验；⑦迁移 `20261026000001_simplify_vip_and_drop_level.js` 物理删除 `xn_user` 6 列 + `xn_vip_package.level`/`xn_vip_order.level`。资金链路零变更 | ✅ 已完成 |
+| v6.53.0 | 2026-10-22 | 管理端红包清理入口 + 两处 500 卫生缺陷：新增 `GET /api/admin/red-packets`、`GET /api/admin/red-packets/:id`（gift:read）、`DELETE /api/admin/red-packets/:id`（gift:write，可选 `force`）；删除仅清 `xn_red_packet`/`xn_red_packet_log`，**不回补资金**，仍有余额时默认 422、需 force；红包不存在 404。`GET /api/user/get` 用户不存在由 500 改 **404**；`GET /api/circle/comments` 动态不存在由 500 改 **404**（先于 403）。新增 `tests/unit/services/giftServiceRedPacketAdmin.test.js` 等 5 个测试文件用例；backend 全量 **107/107 suites、1766/1766 例全过**，管理端 vitest 通过、`vite build` 通过 | ✅ 已完成 |
+| v6.52.0 | 2026-10-22 | `POST /api/user/send-sms` 未配短信通道时回传验证码兜底（`SMS_*` 三项齐全自动切腾讯云；未配回传 `code`；半配 500）。生产未配期间任何手机号可换取验证码属已知风险 | ✅ 已完成 |
+| v6.51.0 | 2026-10-21 | 直单接单/拒单与超时清理：新增 `/api/games/accept`、`/api/games/reject`（拒单全额退款 + 通知），`/api/games/grab` 拒绝 `target_user_id≠0` 的直单；`/api/reserve/create` 改为服务端按搭子单价计价并忽略客户端 `price`；`/api/reserve/reject` 全额退款并通知；预约列表/详情新增 `price/duration/serviceType`；新增 5 分钟清理器处理直单 30min、悬赏单 24h、待确认预约 24h 超时取消退款。后端定向服务/控制器/路由测试 **185 例**、前端 vitest **328 例**、H5 构建均通过；backend 全量 **104/104 suites、1743/1743 例全过**（含既有 7 个失败套件的 `skinCatalog` 代码修复与测试修正） | ✅ 已完成 |
 | v6.35.0 | 2026-10-17 | 已读自动销毁服务端化 + 消息级举报：`mark-read` 返回 `destroyAt`、历史消息新增 `readAt`/`destroyAt` 且到期不再返回、socket `message:read` 带 `destroyAt`；`POST /api/report` 支持 `targetType=4` 并冻结该消息的撤回/销毁期限 | ✅ 已完成 |
 | v6.34.0 | 2026-10-17 | 时间自动撤回服务端化：发送/历史消息/socket 负载新增 `expireAt`；到期消息在读接口按已撤回下发；撤回期限来自 `xn_user_pref.data.privacy.autoRecall`（上限 300 秒）；后台每 60 秒清理到期消息并回收媒体 | ✅ 已完成 |
 | v6.33.0 | 2026-10-17 | 聊天撤回语义收口（接口契约不变）：3.4 撤回后清空 `content`/媒体地址并删除媒资；3.2 历史消息对 `is_revoked=1` 不再下发原文（`content` 空串、`mediaUrl` 为 `null`）；撤回拦截类型由 3/4 更正为 6/7；3.2 消息类型表按 `MESSAGE_TYPE_MAP` 订正 | ✅ 已完成 |
@@ -1907,7 +2071,7 @@ npm run test:coverage
 | v6.19.0 | 2026-10-05 | 安全扫描第十三项 M-1（后台 RBAC 自提权）的接口侧记录：七个 admin-manage 写接口（管理员 CRUD/改密 + 角色 CRUD）在 `admin:write` 之上加**两级授权边界**——**对象边界**（非超管不能操作超管与「有效权限超出自身」的管理员/角色，五条 403 文案）与**授予边界**（非超管提交的 `permissions`/`role_id` 必须 ⊆ 自身，两条 403 文案），完整口径见 22.19/22.20 末「写接口授权边界」小节；超管（id=1 / role_id=1 / 权限含 `all`）不受限。**顺带修复**：`POST /admins` 始终按有效角色（`role_id \|\| 2`）校验，缺省角色 2 不再是绕检旁路。路径/请求体/成功载荷不变；越界操作由「成功」变为 403（管理端透传 message，无需发版）。**遗留**：改 `permissions`/`role_id` 不吊销在用令牌（快照口径）；应急账号恒 `['all']` 不受限。新增 `tests/unit/utils/permissions.test.js`（11 例）与 `adminManage.test.js` M-1 describe（12 例）因本机无 node/npm **未执行** | ✅ 已完成（M-2 见 v6.20.0） |
 | v6.18.0 | 2026-10-05 | 安全扫描第十二项 H-9（.env 卫生与弱口令兜底）：**无接口变更**，登记四条兜底行为变化——`DB_PASSWORD` 未设置时不再回落 `'123456'`（本地连库直接失败）、`scripts/backup.js` Redis 备份不再回落 `'redis123'`、`TURN_SECRET` 缺失/弱值时启动告警（仅 `TURN_URL` 已配置即中继真正启用时）、`scripts/deploy-selfcheck.js` 补 `MONGO_URI` 内嵌口令扫描；四份 `.env*.example` 补键位删死键（只写键名）。详见《后端开发文档》v6.16 | ✅ 已完成（M-1 见 v6.19.0） |
 | v6.17.0 | 2026-10-05 | 安全扫描第十一项 H-8（限流按可伪造 IP + 开发环境整体豁免）的接口侧记录：**所有路径、请求体、成功响应、429 文案一字未改**，改的是限流何时生效与按谁的 IP 计。①新增 1.7 章「限流与真实客户端 IP」，六个限流器的窗口/默认阈值/环境变量/超限响应列成一张表，并写明 `app.set('trust proxy', 1)` 写死一跳信任下 `X-Forwarded-For` 可随机化（origin 可达即可每次换一个 `req.ip`，按 IP 计的限流形同虚设，访问日志与 `xn_admin.last_login_ip` 同样可被涂抹）；②`TRUST_PROXY` 成为信任层级唯一入口（`src/config/trustProxy.js`，默认 `loopback`），危险或含糊取值（`true`/`*`/`all`、`0.0.0.0/0`、跳数>10、跳数与网段混写、八位组>255、前缀越界、主机位非零网段）在配置加载期抛错拒绝启动；③**行为变更：`NODE_ENV=development` 不再豁免任何限流**，本地联调同样撞 429，放开只用 `RATE_LIMIT_MAX_REQUESTS`/`LOGIN_RATE_LIMIT_MAX`/`ADMIN_LOGIN_RATE_LIMIT_MAX`/`SMS_RATE_LIMIT_MAX` 或本地 `RATE_LIMIT_DISABLED=true`（`NODE_ENV=production` 时设它后端拒绝启动）；④1.3 状态码表 429 行、1.4 中间件表补全六个限流器与响应头口径（`standardHeaders:true` = draft-6 → `RateLimit-Policy/Limit/Remaining/Reset`，429 另带 `Retry-After`；旧的 `X-RateLimit-*` 已关），22.1 第 1 道补注统一无环境豁免；⑤跨机部署（docker-compose/K8s ingress）必须显式声明反代网段，本仓库 `docker-compose.yml` 已注入 `TRUST_PROXY=loopback,172.16.0.0/12`，启动日志打印 `🔒 trust proxy = <取值>（来源：…）`。**遗留**：计数仍在进程内存（多实例各一份，需共享 store）；`LOGIN_RATE_LIMIT_MAX`/`ADMIN_LOGIN_RATE_LIMIT_MAX` 未收敛进 `config`；`tests/e2e/*` 三脚本需以 `RATE_LIMIT_DISABLED=true` 启动后端。新增 `tests/unit/config/trustProxy.test.js`（18 例）、重写 `tests/unit/middlewares/rateLimit.test.js`（6 例，原文件自 H-3 起即与实现不符）因本机无 node/npm **未执行**，仅静态复核。详见《后端开发文档》v6.15、《部署文档》v6.10 | ✅ 已完成（H-8，.env 见 v6.18.0） |
-| v6.16.0 | 2026-10-05 | 安全扫描第十项 H-7（预约/订单状态机竞态 → 重复退款、重复分账）的接口侧记录：**路径、请求体、成功载荷一字未改，改的是并发语义**。①`/api/reserve/cancel` 与 `/api/reserve/complete` 原为「`findByPk` 读状态 → 无条件 `update` → `User.increment` 打款」，两个并发请求各自通过校验 → 同一笔预约**退两次款 / 分两次账**；现改为事务内条件更新占位（取消 `WHERE id AND user_id AND status IN (0,1)`；完成 `WHERE id AND status=1 AND (user_id=? OR target_user_id=?)`），影响行数=1 的那一次才动钱，落败方回滚并返回既有 422 文案（`controllers/reserve.js` 的业务错误统一走 `unprocessableEntity`，缺参数才是 400）；②`confirm`（`0→1`）/`reject`（`0→2`）同样改条件更新，`reject` 的「改单 + 释放时间槽」两处写入并入同一事务（原先完全无事务），槽位释放只命中 `status=1` 的占用槽，不会覆盖别人刚占用的时段；③分成比例改在事务内读取——`getCommissionRate(key, fallback, transaction)` 新增可选第三参数，`reserve_commission_rate`/`order_commission_rate` 与写金额同快照；④`/api/reserve/slots/toggle` 新增两条拒绝：`status=1`（已成交）时段不可切换（原实现会把 1 翻回 0，凭空释放已占用时段 → 同一时段被重复预约），并发下状态已变则「时间槽状态已变更，请刷新后重试」；⑤游戏订单侧 `/api/games/start`（`1→2`）、`/complete`（`2→3`，含 `gift_money`/`gift_money_zong` 分账与 `income_total`/`order_num` 累加）、`/appeal`（`1\|2\|3→5`）改条件更新，`/evaluate` 在事务内 `FOR UPDATE` 重读订单行与陪玩师资料行（重复评价返回「该订单已评价」，不再二次污染滚动平均分）；⑥新增 8.11 小节与 6.3 并发说明，把「条件更新 + 影响行数」判据与 H-2/C-2/H-6 归为同一套写法。**遗留**：`toggle` 仍忽略前端传的 `enabled`（服务端自翻转），且 `reserveService.toggleSlot` 全仓库无调用方；`appeal` 不做资金冲退，裁决靠后台人工；只保证「同一次迁移只生效一次」，尚未引入请求级幂等键。改写 2 个测试文件（`tests/unit/services/reserveService.test.js`、`tests/unit/services/gamesService.test.js`，新增 8 条并发用例、按新实现改写 9 条既有用例）因本机无 node/npm **未执行**，仅静态复核。详见《后端开发文档》v6.14 | ✅ 已完成（H-7，限流 IP 口径见 v6.17） |
+| v6.16.0 | 2026-10-05 | 安全扫描第十项 H-7（预约/订单状态机竞态 → 重复退款、重复分账）的接口侧记录：**路径、请求体、成功载荷一字未改，改的是并发语义**。①`/api/reserve/cancel` 与 `/api/reserve/complete` 原为「`findByPk` 读状态 → 无条件 `update` → `User.increment` 打款」，两个并发请求各自通过校验 → 同一笔预约**退两次款 / 分两次账**；现改为事务内条件更新占位（取消 `WHERE id AND user_id AND status IN (0,1)`；完成 `WHERE id AND status=1 AND (user_id=? OR target_user_id=?)`），影响行数=1 的那一次才动钱，落败方回滚并返回既有 422 文案（`controllers/reserve.js` 的业务错误统一走 `unprocessableEntity`，缺参数才是 400）；②`confirm`（`0→1`）/`reject`（`0→2`）同样改条件更新，`reject` 的「改单 + 释放时间槽」两处写入并入同一事务（原先完全无事务），槽位释放只命中 `status=1` 的占用槽，不会覆盖别人刚占用的时段；③分成比例改在事务内读取——`getCommissionRate(key, fallback, transaction)` 新增可选第三参数，`reserve_commission_rate`/`order_commission_rate` 与写金额同快照；④`/api/reserve/slots/toggle` 新增两条拒绝：`status=1`（已成交）时段不可切换（原实现会把 1 翻回 0，凭空释放已占用时段 → 同一时段被重复预约），并发下状态已变则「时间槽状态已变更，请刷新后重试」；⑤游戏订单侧 `/api/games/start`（`1→2`）、`/complete`（`2→3`，含 `gift_money`/`gift_money_zong` 分账与 `income_total`/`order_num` 累加）、`/appeal`（`1\|2\|3→5`）改条件更新，`/evaluate` 在事务内 `FOR UPDATE` 重读订单行与搭子资料行（重复评价返回「该订单已评价」，不再二次污染滚动平均分）；⑥新增 8.11 小节与 6.3 并发说明，把「条件更新 + 影响行数」判据与 H-2/C-2/H-6 归为同一套写法。**遗留**：`toggle` 仍忽略前端传的 `enabled`（服务端自翻转），且 `reserveService.toggleSlot` 全仓库无调用方；`appeal` 不做资金冲退，裁决靠后台人工；只保证「同一次迁移只生效一次」，尚未引入请求级幂等键。改写 2 个测试文件（`tests/unit/services/reserveService.test.js`、`tests/unit/services/gamesService.test.js`，新增 8 条并发用例、按新实现改写 9 条既有用例）因本机无 node/npm **未执行**，仅静态复核。详见《后端开发文档》v6.14 | ✅ 已完成（H-7，限流 IP 口径见 v6.17） |
 | v6.15.0 | 2026-10-05 | 安全扫描第九项 H-6（付费装扮所有权与扣款金额由客户端决定）的接口侧记录：①新增 2.18 章「装扮商城（目录 / 购买 / 切换）」——`GET /api/user/skins`（服务端目录 + 余额 + `owned/using` + `unlocked/needLevel`）、`POST /api/user/skins/purchase`、`POST /api/user/skins/use`，客户端只提交 `skinId`，四类业务拒绝码 `SKIN_NOT_FOUND`/`SKIN_VIP_REQUIRED`/`INSUFFICIENT_BALANCE`/`SKIN_NOT_OWNED` 一律 422 且 `errors.skin` 带原因码；②2.16 章改名为「用户偏好设置」并收口——请求体 `skinShop` 被剥离、`GET` 不再回传 `skinShop`、`spend` 废弃（只容忍显式 `0`，其余 422），`POST` 响应不再带 `balance`，门槛表删掉「`data.skinShop` 且 `spend > 0` → `skin_shop` Lv.45」这一行（`spend=0` 可同时绕开扣费与门槛，即本缺陷根因），门槛判定改由购买接口无条件执行。**遗留**：改造前伪造进 `xn_user_pref.data.skinShop` 的目录内条目仍视为已拥有（本轮不动存量数据）。详见《后端开发文档》v6.13 | ✅ 已完成（H-6，并发竞态见 v6.16） |
 | v6.14.0 | 2026-10-05 | 安全扫描第八项 H-5（无服务端登出、令牌黑名单只有读取侧）：①新增 1.6 章「令牌吊销与登出」——两类状态（`auth:blacklist:<sha256(令牌)>` 单令牌拉黑 + `auth:revoke-user\|admin:<id>` 全端下线水位线，均只存 Redis）、触发接口清单、401/403/503 分工与 `AUTH_BLACKLIST_FAIL_MODE`；②新增 2.17 `POST /api/user/logout`（拉黑本次 access；body `refreshToken` 需 `type=refresh` 且归属本人；body `logoutAllDevices` 走水位线 → **C 端登出即全端下线**）；③新增 `POST /api/admin/logout`（22.1）与 `POST /api/admin-manage/logout`（22.19），吊销「本次请求实际命中的那一枚令牌」，`ADMIN_TOKEN` 应急固定令牌走 `revocable:false`；④2.10 重置密码改为写库前全端下线并回 `data.devicesRevoked`；⑤2.13 刷新链路加吊销闸门（已登出 → 401，生产无法确认 → 503）；⑥22.1/22.19 补「改管理员口令 / 删除管理员 / 禁用管理员」改库前先作废会话（`data.sessionsRevoked`），22.2 封号尽力而为下线；⑦写入侧与读取侧统一 fail 取向：生产 fail-closed 不改库，非生产 fail-open 并如实回报。遗留：`ADMIN_TOKEN` 不可吊销；改权限/角色不吊销在用令牌；`admin_refresh` 仍无消费入口；Redis 清空即黑名单与水位线全丢。用例因本机无 node/npm **未执行** | ⚠️ 代码与文档已就位，测试未执行 |
 | v6.13.0 | 2026-10-05 | 安全扫描第七项 H-4（令牌无 `type` 声明，access/refresh/管理员令牌可互换）的记录：①`config/jwt.js` 新增 `TOKEN_TYPES`（`access`/`refresh`/`admin`/`admin_refresh`）并导出，`generateToken(payload, type)`/`signToken(payload, expiresIn, type)` 强制带合法 type，未知或缺省直接抛错；②`verifyToken(token, allowedTypes)` 增加用途白名单参数（省略时只验签，保持既有调用方语义），四个鉴权入口全部显式传名单——`middlewares/auth.js` 的 `authMiddleware`/`optionalAuth` 用 `[access]`、`adminAuth` 用 `[admin]`、`socket/index.js` 握手用 `[access]`、`refreshAccessToken` 用 `[refresh]`，`authService.refreshToken` 复校新 access 令牌也用 `[access]`；③`controllers/admin.js`（3 处）与 `controllers/adminManage.js`（5 处）的 `signToken` 全部改传 `TOKEN_TYPES.ADMIN`/`ADMIN_REFRESH`，此前管理端令牌与用户令牌结构完全一致、可跨用途使用；④刷新重签只结转 `userId`，删掉旧代码里 `const { userId, exp, iat, ...payload } = decoded` 的未使用死变量（后续改动若直接拿 `payload` 签名就能把伪造的 `role`/`permissions` 洗进 access 令牌）；⑤新增 1.5 小节令牌用途表，2.13/17.1/22 章/22.19 补用途口径；⑥顺带清理：`controllers/user.js` 移除从未使用的 `generateToken` 引入，`authService.js` 同理，`tests/unit/controllers/user.test.js` 移除失效的 jwt mock；e2e 脚本（`api-matrix.js`/`real-data-smoke.js`/`real-data-write.js`）本地签发的测试令牌补 `type: 'access'`。**行为变更**：无 `type` 的历史令牌一律无效，上线后所有会话需重新登录（前端 401 分支已清登录态并跳转登录页，管理端同理）。新增 16 个 jest 用例（`config/jwt` +8、`middlewares/auth` +6、`services/authSmsCode` +2）并强化 6 个既有用例（`controllers/admin` 3 例、`controllers/adminManage` 3 例断言签发 type）；因本机无 node/npm **未执行**。**遗留**：`admin_refresh` 令牌无服务端消费入口（前端只存 `localStorage`）；`JWT_EXPIRES_IN` 默认 `7d`，access 令牌时效偏长；无服务端登出/吊销（H-5，已于 v6.14 修复） | ✅ 已完成 |

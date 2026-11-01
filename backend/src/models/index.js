@@ -15,12 +15,14 @@ const UserVisit = require('./mysql/UserVisit');
 const UserPref = require('./mysql/UserPref');
 const PostComment = require('./mysql/PostComment');
 const PostUnlock = require('./mysql/PostUnlock');
+// 图片/视频付费查看交易记录（阅后即焚/付费查看）
+const MediaUnlock = require('./mysql/MediaUnlock');
 const UserFollow = require('./mysql/UserFollow');
 const RedPacket = require('./mysql/RedPacket');
 const RedPacketLog = require('./mysql/RedPacketLog');
 const Report = require('./mysql/Report');
 const Reserve = require('./mysql/Reserve');
-const ReserveSlot = require('./mysql/ReserveSlot');
+
 const Demand = require('./mysql/Demand');
 const CallRecord = require('./mysql/CallRecord');
 const CallBilling = require('./mysql/CallBilling');
@@ -44,6 +46,10 @@ const AdminRole = require('./mysql/AdminRole');
 const SystemSettings = require('./mysql/SystemSettings');
 // 《未完成事项清单》B-3：平台公告落库
 const Notice = require('./mysql/Notice');
+// 管理端操作日志（全局暂停开关等强操作留痕）
+const AdminOperationLog = require('./mysql/AdminOperationLog');
+// 钱包资金流水（提现扣款/退款账本，T-3 对账依据）
+const WalletLog = require('./mysql/WalletLog');
 
 // ==================== MongoDB 模型 ====================
 const ChatMessage = require('./mongo/ChatMessage');
@@ -69,12 +75,12 @@ module.exports = {
   UserPref,
   PostComment,
   PostUnlock,
+  MediaUnlock,
   UserFollow,
   RedPacket,
   RedPacketLog,
   Report,
   Reserve,
-  ReserveSlot,
   Demand,
   CallRecord,
   CallBilling,
@@ -93,6 +99,8 @@ module.exports = {
   Feedback,
   SystemSettings,
   Notice,
+  AdminOperationLog,
+  WalletLog,
   VipPackage,
   VipOrder,
   Admin,

@@ -4,8 +4,6 @@ import {
   formatDuration,
   formatBalance,
   validateMobile,
-  getLevelName,
-  getVipName,
   formatNumber,
   debounce,
   throttle,
@@ -77,33 +75,6 @@ describe('Common Functions', () => {
       expect(validateMobile('1381234567')).toBe(false)
       expect(validateMobile('abc12345678')).toBe(false)
       expect(validateMobile('')).toBe(false)
-    })
-  })
-
-  describe('getLevelName', () => {
-    it('should return correct level names', () => {
-      expect(getLevelName(1)).toBe('新手')
-      expect(getLevelName(5)).toBe('精英')
-      expect(getLevelName(10)).toBe('王者')
-    })
-
-    it('should return 新手 for invalid level', () => {
-      expect(getLevelName(0)).toBe('新手')
-      expect(getLevelName(11)).toBe('新手')
-      expect(getLevelName(-1)).toBe('新手')
-    })
-  })
-
-  describe('getVipName', () => {
-    it('should return correct VIP names', () => {
-      expect(getVipName(1)).toBe('VIP1')
-      expect(getVipName(3)).toBe('VIP3')
-      expect(getVipName(5)).toBe('VIP5')
-    })
-
-    it('should return empty string for invalid VIP level', () => {
-      expect(getVipName(0)).toBe('')
-      expect(getVipName(6)).toBe('')
     })
   })
 

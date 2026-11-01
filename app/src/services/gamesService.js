@@ -19,22 +19,6 @@ const gamesService = {
     return request('/api/games/companions', 'GET', data)
   },
 
-  // 后端契约：{ targetUserId?, gameId, num, price? }
-  // 传 targetUserId → 指定陪玩师下单；不传 → 派单大厅悬赏单（必须给 price）
-  async pushOrder(params) {
-    const { targetUserId, gameId, num = 1, price } = params
-    validateParams({ gameId }, {
-      gameId: { required: true, label: '游戏', type: 'number' }
-    })
-    const data = { gameId, num }
-    if (targetUserId) data.targetUserId = targetUserId
-    if (price !== undefined && price !== null && price !== '') data.price = price
-    if (!targetUserId && !data.price) {
-      throw new Error('请选择陪玩师或填写悬赏单价')
-    }
-    return request('/api/games/push', 'POST', data)
-  },
-
   async getPool(params = {}) {
     const { gameId, page = 1, pageSize = 20 } = params
     const data = { page, pageSize }
@@ -99,13 +83,23 @@ const gamesService = {
     return request('/api/games/apply', 'POST', params)
   },
 
-  async getApplyStatus() {
-    return request('/api/games/apply/status', 'GET')
+  async getApplyStatus(serviceType) {
+    // 指定业务类型（online/offline）时只查该类型档案：两类业务独立审核、独立状态
+    const params = (serviceType === 'online' || serviceType === 'offline') ? { serviceType } : {}
+    return request('/api/games/apply/status', 'GET', params)
+  },
+
+  // 放弃被拒（不通过）的服务档案，后端仅允许 status=0 删除
+  async abandonService(serviceId) {
+    validateParams({ serviceId }, {
+      serviceId: { required: true, label: '服务ID', type: 'number' }
+    })
+    return request('/api/games/abandon-service', 'POST', { serviceId })
   },
 
   async getCompanionDetail(companionId) {
     validateParams({ companionId }, {
-      companionId: { required: true, label: '陪玩师ID', type: 'number' }
+      companionId: { required: true, label: '搭子ID', type: 'number' }
     })
     return request(`/api/games/companions/${companionId}`, 'GET')
   },

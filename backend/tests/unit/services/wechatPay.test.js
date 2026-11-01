@@ -9,6 +9,15 @@ describe('微信支付服务', () => {
         expect(error).toBeDefined();
       }
     });
+
+    // packageId=0「不指定套餐」（自定义金额）：金额取 options.amount，
+    // 缺失或非法时必须在发起微信请求前抛错（校验在统一下单请求之前，不触网、不写库）
+    it('packageId=0 缺少金额或金额非法时拒绝下单', async () => {
+      await expect(wechatPayService.createUnifiedOrder(1, 0)).rejects.toThrow('请填写充值金额');
+      await expect(wechatPayService.createUnifiedOrder(1, 0, { amount: 0 })).rejects.toThrow('请填写充值金额');
+      await expect(wechatPayService.createUnifiedOrder(1, 0, { amount: -1 })).rejects.toThrow('请填写充值金额');
+      await expect(wechatPayService.createUnifiedOrder(1, 0, { amount: 'abc' })).rejects.toThrow('请填写充值金额');
+    });
   });
 
   describe('getJsApiSign', () => {

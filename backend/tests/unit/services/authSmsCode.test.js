@@ -25,7 +25,13 @@ jest.mock('../../../src/services/tokenRevocation', () => ({
   revocationFailMode: jest.fn()
 }));
 
+// 仅允许邀请码注册：注册前会向 Redis 反向索引校验邀请码
+jest.mock('../../../src/services/inviteService', () => ({
+  verifyInviteCode: jest.fn()
+}));
+
 const smsService = require('../../../src/services/smsService');
+const inviteService = require('../../../src/services/inviteService');
 const { User } = require('../../../src/models');
 const authService = require('../../../src/services/authService');
 
@@ -34,6 +40,7 @@ const freshUser = () => ({
   mobile: '13800000000',
   nickname: '用户0000',
   password: null,
+  status: 1,
   update: jest.fn().mockResolvedValue(true),
   destroy: jest.fn().mockResolvedValue(true)
 });
@@ -42,6 +49,7 @@ describe('authService 验证码强制校验', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     smsService.verifyCode.mockResolvedValue(true);
+    inviteService.verifyInviteCode.mockResolvedValue({ inviterId: 1, code: 'ABCD1234' });
   });
 
   it('验证码不通过时不签发任何 token（历史缺陷：code 形参从未使用）', async () => {
@@ -62,25 +70,37 @@ describe('authService 验证码强制校验', () => {
     expect(result.accessToken).toBe('access');
   });
 
-  it('手机号未注册时也必须先过验证码才建号', async () => {
+  it('手机号未注册时拒绝登录且不再自动建号（仅允许邀请码注册）', async () => {
     User.findOne.mockResolvedValue(null);
-    User.create.mockResolvedValue(freshUser());
 
-    await authService.loginWithMobile('13900000000', '654321');
+    await expect(
+      authService.loginWithMobile('13900000000', '654321')
+    ).rejects.toThrow('请先使用邀请码注册');
     expect(smsService.verifyCode).toHaveBeenCalledWith('13900000000', '654321', 'login');
-    expect(User.create).toHaveBeenCalledTimes(1);
+    expect(User.create).not.toHaveBeenCalled();
   });
 
   it('注册按 register 场景校验，未通过则不建号', async () => {
     User.create.mockResolvedValue(freshUser());
 
-    await authService.register('13800000000', 'abcdef', '用户0000', '111111');
+    await authService.register('13800000000', 'abcdef', '用户0000', '111111', 'app', 'ABCD1234');
+    expect(inviteService.verifyInviteCode).toHaveBeenCalledWith('ABCD1234');
     expect(smsService.verifyCode).toHaveBeenCalledWith('13800000000', '111111', 'register');
 
     smsService.verifyCode.mockRejectedValue(new Error('验证码已过期'));
     await expect(
-      authService.register('13800000000', 'abcdef', '用户0000', '111111')
+      authService.register('13800000000', 'abcdef', '用户0000', '111111', 'app', 'ABCD1234')
     ).rejects.toThrow('验证码已过期');
+  });
+
+  it('邀请码无效时拒绝注册，且不消耗短信验证码、不建号', async () => {
+    inviteService.verifyInviteCode.mockResolvedValue(null);
+
+    await expect(
+      authService.register('13800000000', 'abcdef', '用户0000', '111111', 'app', 'BADCODE1')
+    ).rejects.toThrow('邀请码无效或已过期');
+    expect(smsService.verifyCode).not.toHaveBeenCalled();
+    expect(User.create).not.toHaveBeenCalled();
   });
 });
 

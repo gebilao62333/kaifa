@@ -256,7 +256,7 @@ const getDefaultTags = async () => {
 
 const initializeDefaultTags = async () => {
   const defaultTags = [
-    { name: '游戏陪玩', icon: '', sort_order: 1 },
+    { name: '游戏搭子', icon: '', sort_order: 1 },
     { name: '情感咨询', icon: '', sort_order: 2 },
     { name: '知识问答', icon: '', sort_order: 3 },
     { name: '休闲聊天', icon: '', sort_order: 4 },

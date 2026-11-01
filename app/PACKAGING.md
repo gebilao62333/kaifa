@@ -2,7 +2,9 @@
 
 ## 前置
 
-- HBuilderX 官网当前稳定版
+- HBuilderX **5.34**（编译器 5.34 / vue3）：本机路径 `C:\Users\admin\Desktop\HBuilderX-5.34\HBuilderX\HBuilderX.exe`（旧 5.26 保留未删）
+- 工程依赖 `@dcloudio/*` 必须与 HBuilderX 同版本：当前 `3.0.0-5030420261029002`（对应 HBuilderX 5.34 正式版）。改依赖后必须 `pnpm install --no-frozen-lockfile`（默认 frozen-lockfile 会直接失败）
+- 首次"运行到手机/云打包"会提示下载 App 插件（`uniapp-cli-vite`、`launcher`、`amazon-corretto`、`uts-development-android` 等），需登录 DCloud 账号联网安装；JDK 由 `amazon-corretto` 插件自带
 - DCloud 账号（云打包需要）
 - Android 签名证书（keystore，自己生成并保管）
 - `app/` 已安装依赖（`pnpm install`；本机无 pnpm 时用 `npx --yes pnpm@10.15.0 install`）
@@ -24,7 +26,7 @@
 
 ## 运行 / 调试
 
-1. HBuilderX 打开 `app/` 目录
+1. HBuilderX 打开 `app/` 目录（CLI 工程，真机基座/云打包都从这里跑；`dist/build/app` 仅离线打包时作为资源目录导入）
 2. 运行 → 运行到浏览器（H5）或 运行到手机（App）
 3. **启用原生通话**：在 `app/.env`（或打包环境）设置 `VITE_USE_NATIVE_CALL=1`，
    然后制作**自定义基座**（UTS/Kotlin 原生插件必须自定义基座，标准基座不含插件）
@@ -50,11 +52,15 @@
 
 - 后端未部署时接口全部失败，页面只能看布局
 - App 上传已实现（头像/动态图/视频/收款码/证件照），仍需真机验证临时路径与 `uni.uploadFile`
-- App 语音介绍（MyServices）未接原生录音：保存时会提示，需后续接 `uni.getRecorderManager`
+- App 语音介绍已接原生录音（`src/services/audioRecorder.js`，单例 + `uni.getRecorderManager`），仍需真机验证权限与产物
+- App 分享走 `plus.share.sendWithSystem` 系统分享面板，失败回落复制链接（`SharePopup.vue`）
+- 权限被拒引导弹层在 App 端可一键跳系统权限页（`uni.openAppAuthorizeSetting`）
 - P2P 取数在 App 端回退签名 URL
 - 原生通话默认关闭；开启后 H5 不受影响
-- iOS 未适配；`manifest.json` 目前只配了 Android 权限
+- iOS 已补 5 项隐私权限文案（`manifest.json` → `app-plus.distribute.ios.privacyDescription`），但**未做 iOS 真机/云打包验证**
 - App 内 `VITE_API_ORIGIN` 必须填线上 HTTPS 域名，否则 `uni.request` 走相对路径会失败
+- App 端已对后端返回的相对媒体路径（`/uploads/...`）统一补全为绝对地址（`src/utils/mediaUrl.js`，在请求层、上传返回、socket 消息三处生效），前提是配了 `VITE_API_ORIGIN`
+- `manifest.json` 已关闭 uni 统计（`uniStatistics.enable=false`），构建产物 `app-service.js` 由 1619KB 降到 1551KB
 
 ## 打包前检查
 

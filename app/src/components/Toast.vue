@@ -1,17 +1,16 @@
 <template>
-  <Teleport to="body">
-    <Transition name="toast">
-      <view v-if="visible" :class="['toast', type]" @click="handleClick">
-        <text class="toast-icon">{{ iconMap[type] }}</text>
-        <text class="toast-message">{{ message }}</text>
-      </view>
-    </Transition>
-  </Teleport>
+  <Transition name="toast">
+    <view v-if="visible" :class="['toast', type]" @click="handleClick">
+      <AppIcon :name="iconMap[type]" :size="16" />
+      <text class="toast-message">{{ message }}</text>
+    </view>
+  </Transition>
 </template>
 
 <script setup>
 import { watch } from 'vue'
 import { TIMERS } from '../common/constants'
+import AppIcon from '@/components/AppIcon.vue'
 
 const props = defineProps({
   visible: {
@@ -40,10 +39,10 @@ const props = defineProps({
 const emit = defineEmits(['update:visible', 'close'])
 
 const iconMap = {
-  success: '✓',
-  error: '✕',
-  warning: '⚠',
-  info: 'ℹ'
+  success: 'check',
+  error: 'x',
+  warning: 'alert',
+  info: 'help-circle'
 }
 
 let timer = null
@@ -87,27 +86,23 @@ const handleClick = () => {
 }
 
 .toast.success {
-  background-color: #52c41a;
+  background-color: var(--color-online);
   color: #fff;
 }
 
 .toast.error {
-  background-color: #ff4d4f;
+  background-color: var(--color-danger);
   color: #fff;
 }
 
 .toast.warning {
-  background-color: #faad14;
+  background-color: var(--color-warning);
   color: #fff;
 }
 
 .toast.info {
   background-color: #1890ff;
   color: #fff;
-}
-
-.toast-icon {
-  font-size: 16px;
 }
 
 .toast-enter-active,
@@ -120,4 +115,21 @@ const handleClick = () => {
   opacity: 0;
   transform: translateX(-50%) translateY(-20px);
 }
+
+/* 桌面端：Toast 对齐画布顶部并随画布等比缩放 */
+/* #ifdef H5 */
+@media (min-width: 768px) {
+  .toast {
+    /* 画布顶部 = (视口高 - 1200*scale)/2，Toast 距画布顶部 80px；max() 防止缩放失配时算到视口外 */
+    top: max(0px, calc((100dvh - 1200px * var(--app-scale, 1)) / 2 + 80px * var(--app-scale, 1)));
+    transform: translateX(-50%) scale(var(--app-scale, 1));
+    transform-origin: top center;
+  }
+
+  .toast-enter-from,
+  .toast-leave-to {
+    transform: translateX(-50%) translateY(-20px) scale(var(--app-scale, 1));
+  }
+}
+/* #endif */
 </style>

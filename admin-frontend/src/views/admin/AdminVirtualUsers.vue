@@ -50,7 +50,7 @@
           <label>性别: <select v-model.number="form.gender"><option :value="0">保密</option><option :value="1">男</option><option :value="2">女</option></select></label>
           <label>年龄: <input type="number" v-model.number="form.age" /></label>
           <label>地区: <input v-model="form.region" placeholder="如：上海" /></label>
-          <label>标签: <input v-model="form.tagInput" placeholder="逗号分隔，如：游戏陪玩,情感咨询" /></label>
+          <label>标签: <input v-model="form.tagInput" placeholder="逗号分隔，如：游戏搭子,情感咨询" /></label>
           <label>简介: <textarea v-model="form.intro" rows="3" placeholder="虚拟用户简介"></textarea></label>
           <label>每小时价格: <input type="number" step="0.01" v-model.number="form.price_per_hour" /></label>
           <label>在线状态: <select v-model.number="form.online_status" :disabled="form.random_online === 1"><option :value="0">离线</option><option :value="1">在线</option></select></label>
@@ -78,6 +78,7 @@ import { ref, onMounted } from 'vue'
 import adminService from '../../services/adminService'
 import { useAdminApi } from '../../composables/useAdminApi'
 import { useToast } from '../../composables/useToast'
+import { askConfirm } from '../../composables/useConfirm'
 const { page, pageSize, total, totalPages, getHost, getHeaders } = useAdminApi()
 const toast = useToast()
 const list = ref([])
@@ -156,7 +157,7 @@ const save = async () => {
 }
 const toggle = async (v) => { try { await adminService.toggleVirtualUserStatus(v.id, v.status === 1 ? 0 : 1); toast.success(v.status === 1 ? '已禁用' : '已启用'); loadList() } catch (e) { toast.error('操作失败: ' + (e.message || '网络错误')) } }
 const toggleRecommend = async (v) => { try { await adminService.updateVirtualUser(v.id, { is_recommend: v.is_recommend === 1 ? 0 : 1 }); toast.success(v.is_recommend === 1 ? '已取消推荐' : '已推荐'); loadList() } catch (e) { toast.error('操作失败: ' + (e.message || '网络错误')) } }
-const remove = async (v) => { if (!confirm(`确定删除 ${v.name}?`)) return; try { await adminService.deleteVirtualUser(v.id); toast.success('虚拟用户已删除'); loadList() } catch (e) { toast.error('删除失败: ' + (e.message || '网络错误')) } }
+const remove = async (v) => { if (!(await askConfirm(`确定删除 ${v.name}?`))) return; try { await adminService.deleteVirtualUser(v.id); toast.success('虚拟用户已删除'); loadList() } catch (e) { toast.error('删除失败: ' + (e.message || '网络错误')) } }
 onMounted(loadList)
 </script>
 

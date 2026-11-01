@@ -6,12 +6,12 @@ const { getTimestamp } = require('../utils/helper');
 // `xn_user_pref.data.profileExtra`（复用既有偏好 JSON，不新增迁移）。
 //
 // 可见性分级：
-//   - 公开字段（任何查看者可见）：birthday / height / profession / hobbies / games / bgImage / tags
+//   - 公开字段（任何查看者可见）：birthday / height / weight / age / profession / hobbies / games / slogans / bgImage / tags
 //   - 私密字段（仅本人可见）：wechat / email
 // getUserInfo 下发时按查看者身份裁剪，避免把联系方式返回给他人。
 const PROFILE_EXTRA_KEY = 'profileExtra';
-// price 为自报的陪玩单价（主页/卡片本就公开展示），与其余非联系方式字段同属公开
-const PROFILE_EXTRA_PUBLIC_FIELDS = ['birthday', 'height', 'profession', 'hobbies', 'games', 'price', 'bgImage', 'tags'];
+// price 为自报的搭子单价（主页/卡片本就公开展示），与其余非联系方式字段同属公开
+const PROFILE_EXTRA_PUBLIC_FIELDS = ['birthday', 'height', 'weight', 'age', 'profession', 'hobbies', 'games', 'slogans', 'price', 'bgImage', 'tags'];
 const PROFILE_EXTRA_PRIVATE_FIELDS = ['wechat', 'email'];
 const PROFILE_EXTRA_FIELDS = [...PROFILE_EXTRA_PUBLIC_FIELDS, ...PROFILE_EXTRA_PRIVATE_FIELDS];
 
@@ -24,6 +24,8 @@ const LIMITS = {
   arrayMax: 20,
   arrayItemMax: 30,
   heightMax: 300,
+  weightMax: 300,
+  ageMax: 120,
   priceMax: 1000000,
   tagIdMax: 99999999
 };
@@ -76,12 +78,12 @@ const toTagIds = (value) => {
   if (!Array.isArray(value)) return [];
   const seen = new Set();
   const result = [];
+  // 标签不做数量上限（与前端「不限制选择数量」保持一致），仅校验 id 合法并去重
   for (const item of value) {
     const id = Number(item);
     if (!Number.isInteger(id) || id < 1 || id > LIMITS.tagIdMax || seen.has(id)) continue;
     seen.add(id);
     result.push(id);
-    if (result.length >= LIMITS.arrayMax) break;
   }
   return result;
 };
@@ -89,9 +91,12 @@ const toTagIds = (value) => {
 const FIELD_NORMALIZERS = {
   birthday: toBirthday,
   height: (value) => toIntegerOrNull(value, LIMITS.heightMax),
+  weight: (value) => toIntegerOrNull(value, LIMITS.weightMax),
+  age: (value) => toIntegerOrNull(value, LIMITS.ageMax),
   profession: (value) => toTrimmedString(value, LIMITS.profession),
   hobbies: toStringArray,
   games: toStringArray,
+  slogans: toStringArray,
   price: toPriceOrNull,
   wechat: (value) => toTrimmedString(value, LIMITS.wechat),
   email: (value) => toTrimmedString(value, LIMITS.email),
@@ -99,7 +104,7 @@ const FIELD_NORMALIZERS = {
   tags: toTagIds
 };
 
-// 读路径使用：始终返回全部 10 个字段（缺失字段为 '' / null / []），页面无需判空
+// 读路径使用：始终返回全部 13 个字段（缺失字段为 '' / null / []），页面无需判空
 const normalizeProfileExtra = (raw) => {
   const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
   const extra = {};

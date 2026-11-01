@@ -5,9 +5,7 @@
     @touchend="onTouchEnd"
   >
     <template #nav>
-      <view class="header-back" @click="goBack">‹</view>
-      <view class="title">派单大厅</view>
-      <view class="bounty-entry" @click="openBounty">＋ 悬赏</view>
+      <NavBar title="派单大厅" />
     </template>
 
     <view class="pull-tip" v-if="pullTipVisible">
@@ -44,11 +42,10 @@
         @click="goOrderDetail(item)">
         <view class="order-header">
           <view class="user-info" @click.stop="goUserProfile(item)">
-            <image mode="aspectFill" class="user-avatar" :src="item.avatar" alt="" />
+            <SafeImage mode="aspectFill" class="user-avatar" :src="item.avatar" :fallback="item.nickname || '用户'" lazy />
             <view class="info">
               <view class="nickname-row">
                 <text class="nickname">{{ item.nickname }}</text>
-                <text class="level" v-if="item.level">Lv.{{ item.level }}</text>
               </view>
               <text class="time">{{ formatTime(item.createTime) }}</text>
             </view>
@@ -68,37 +65,40 @@
         <view class="order-footer">
           <view class="price">{{ item.price }} 金币/{{ item.unit }}</view>
           <view class="stats">
-            <text>💰 共 {{ item.totalPrice }} 金币</text>
+            <text><AppIcon name="coins" :size="13" style="vertical-align:-2px" /> 共 {{ item.totalPrice }} 金币</text>
           </view>
           <button class="apply-btn" v-if="item.status === 'active'" :disabled="grabbing" @click.stop="applyOrder(item)">立即接单</button>
         </view>
       </view>
 
-      <view class="loading-more" v-if="loading">
-        <text>加载中...</text>
-      </view>
-      <view class="empty-state" v-else-if="filteredOrders.length === 0">
-        <view class="empty-icon">📋</view>
-        <view class="empty-text">暂无订单</view>
-        <view class="empty-hint">下拉刷新试试</view>
-      </view>
+      <StateBlock v-if="loading" state="loading" loading-text="加载中…" />
+      <StateBlock
+        v-else-if="filteredOrders.length === 0"
+        state="empty"
+        empty-icon="clipboard"
+        empty-text="暂无订单"
+        empty-hint="下拉刷新试试"
+        fill
+      />
       <view class="no-more" v-else-if="!hasMore && orderList.length">
         <text>没有更多了</text>
       </view>
     </view>
 
-    <view class="order-detail-modal" v-if="showOrderDetail" @click="closeOrderDetail">
-      <view class="modal-content" @click.stop>
-        <view class="modal-header">
-          <text class="modal-title">订单详情</text>
-          <text class="close-btn" @click="closeOrderDetail">×</text>
-        </view>
+    <CenterModal
+      :model-value="showOrderDetail"
+      title="订单详情"
+      :teleport="false"
+      overlay-class="order-detail-modal"
+      box-class="modal-content"
+      placement="bottom"
+      @update:model-value="!$event && closeOrderDetail()"
+    >
         <view class="modal-body" v-if="currentOrder">
           <view class="detail-user">
-            <image mode="aspectFill" class="detail-avatar" :src="currentOrder.avatar" alt="" />
+            <SafeImage mode="aspectFill" class="detail-avatar" :src="currentOrder.avatar" :fallback="currentOrder.nickname || '用户'" />
             <view class="detail-user-info">
               <view class="detail-nickname">{{ currentOrder.nickname }}</view>
-              <view class="detail-level">Lv.{{ currentOrder.level }}</view>
             </view>
           </view>
           <view class="detail-status" :class="currentOrder.status">
@@ -133,45 +133,24 @@
             <view class="detail-value">{{ formatTime(currentOrder.createTime) }}</view>
           </view>
           <view class="detail-actions" v-if="currentOrder.status === 'active'">
-            <button class="action-btn primary" :disabled="grabbing" @click="applyOrder(currentOrder)">{{ grabbing ? '抢单中...' : '立即接单' }}</button>
+            <button class="action-btn primary" :disabled="grabbing" @click="applyOrder(currentOrder)">{{ grabbing ? '抢单中…' : '立即接单' }}</button>
           </view>
         </view>
-      </view>
-    </view>
-
-    <view class="bounty-overlay" v-if="showBounty" @click.self="showBounty = false">
-      <view class="bounty-modal">
-        <view class="bounty-title">发布悬赏单</view>
-        <label class="bounty-label">游戏</label>
-        <!-- H5 保留原生 select；App 没有浏览器 select，改 uni picker(selector) 回填 gameId -->
-        <select v-if="!isApp" v-model.number="bountyForm.gameId" class="bounty-input">
-          <option v-for="g in categories" :key="g.id" :value="g.id">{{ g.name }}</option>
-        </select>
-        <picker v-else class="picker-block" mode="selector" :range="categoryNames" :value="categoryIndex" @change="onCategoryPick">
-          <view class="bounty-input app-picker-value">{{ categoryLabel }}</view>
-        </picker>
-        <label class="bounty-label">悬赏单价（金币/单）</label>
-        <input v-model.number="bountyForm.price" type="number" min="1" class="bounty-input" />
-        <label class="bounty-label">单数</label>
-        <input v-model.number="bountyForm.num" type="number" min="1" max="10" class="bounty-input" />
-        <view class="bounty-tip">发布即从余额扣款；陪玩师接单后可在「我的订单」查看</view>
-        <view class="bounty-actions">
-          <button class="bounty-cancel" @click="showBounty = false">取消</button>
-          <button class="bounty-submit" :disabled="bountySubmitting" @click="submitBounty">
-            {{ bountySubmitting ? '提交中...' : '发布悬赏' }}
-          </button>
-        </view>
-      </view>
-    </view>
+    </CenterModal>
   </PageLayout>
 </template>
 
 <script setup>
-import { ref, reactive, onMounted, computed } from 'vue'
+import { ref, onMounted, computed } from 'vue'
 import { onPageScroll, onShow } from '@dcloudio/uni-app'
 import { useRouter } from '@/common/route'
 import { toast } from '../composables/useToast'
 import PageLayout from '../components/PageLayout.vue'
+import NavBar from '../components/ui/NavBar.vue'
+import CenterModal from '../components/ui/CenterModal.vue'
+import StateBlock from '../components/ui/StateBlock.vue'
+import AppIcon from '@/components/AppIcon.vue'
+import SafeImage from '@/components/SafeImage.vue'
 import gamesService from '../services/gamesService'
 import { DEFAULT_AVATAR } from '../common/constants'
 import { isApp } from '../common/platform'
@@ -223,7 +202,7 @@ const onTouchMove = (e) => {
   const diff = touchStartY - currentY
   if (diff > 50 && getScrollTop() === 0) {
     pullTipVisible.value = true
-    pullTipText.value = '释放刷新...'
+    pullTipText.value = '释放刷新…'
   }
 }
 
@@ -231,7 +210,7 @@ const onTouchEnd = (e) => {
   const currentY = e.changedTouches[0].clientY
   const diff = touchStartY - currentY
   if (diff > 50 && getScrollTop() === 0) {
-    pullTipText.value = '刷新中...'
+    pullTipText.value = '刷新中…'
     setTimeout(() => {
       loadOrders()
       pullTipVisible.value = false
@@ -258,9 +237,8 @@ const mapPoolItem = (o) => ({
   userId: o.userId,
   avatar: o.avatar || DEFAULT_AVATAR,
   nickname: o.nickName || '玩家',
-  level: o.level,
   gameId: o.gameId,
-  title: o.gameName ? `${o.gameName} 陪玩悬赏` : '陪玩悬赏',
+  title: o.gameName ? `${o.gameName} 搭子悬赏` : '搭子悬赏',
   desc: o.remark || `悬赏 ${o.num} 单，合计 ${o.totalPrice} 金币`,
   tags: [o.gameName].filter(Boolean),
   price: o.price,
@@ -316,81 +294,6 @@ const applyOrder = async (item) => {
   }
 }
 
-const showBounty = ref(false)
-const bountySubmitting = ref(false)
-const categories = ref([])
-const bountyForm = reactive({ gameId: 0, price: 50, num: 1 })
-
-// App 端没有浏览器 <select>：同一份游戏分类用 uni picker(selector) 回填 gameId，
-// range 顺序与原生 option 顺序一致，提交字段不变
-const categoryNames = computed(() => categories.value.map((g) => g.name))
-const categoryIndex = computed(() => {
-  const index = categories.value.findIndex((g) => g.id === bountyForm.gameId)
-  return index < 0 ? 0 : index
-})
-const categoryLabel = computed(() => {
-  const game = categories.value.find((g) => g.id === bountyForm.gameId)
-  return game ? game.name : '请选择游戏'
-})
-const onCategoryPick = (e) => {
-  const game = categories.value[Number(e.detail.value) || 0]
-  if (game) bountyForm.gameId = game.id
-}
-
-const loadCategories = async () => {
-  try {
-    const res = await gamesService.getCategories()
-    const data = res && res.data !== undefined ? res.data : res
-    const list = Array.isArray(data) ? data : (data && Array.isArray(data.list) ? data.list : [])
-    categories.value = list
-      .map(item => ({ id: Number(item.gameId || item.id), name: item.name || '' }))
-      .filter(item => item.id)
-    if (!bountyForm.gameId) bountyForm.gameId = categories.value[0]?.id || 0
-  } catch (error) {
-    console.error('加载游戏分类失败:', error)
-    categories.value = []
-  }
-}
-
-const openBounty = async () => {
-  showBounty.value = true
-  await loadCategories()
-}
-
-const submitBounty = async () => {
-  if (bountySubmitting.value) return
-  if (!bountyForm.gameId) {
-    toast.error('请选择游戏')
-    return
-  }
-  const price = Number(bountyForm.price)
-  const num = Math.min(10, Math.max(1, Number(bountyForm.num) || 1))
-  if (!Number.isFinite(price) || price <= 0) {
-    toast.error('请填写正确的悬赏单价')
-    return
-  }
-  bountySubmitting.value = true
-  try {
-    await gamesService.pushOrder({ gameId: bountyForm.gameId, price, num })
-    toast.success('悬赏已发布')
-    showBounty.value = false
-    await loadOrders()
-  } catch (error) {
-    toast.error(error.message || '发布悬赏失败')
-  } finally {
-    bountySubmitting.value = false
-  }
-}
-
-const goBack = () => {
-  // H5 保留 history.back（可回退站外来源）；App 端没有 window.history，走 uni 页面栈
-  if (isApp) {
-    router.back()
-    return
-  }
-  window.history.back()
-}
-
 onMounted(() => {
   loadOrders()
 })
@@ -411,138 +314,29 @@ onShow(() => {
 </script>
 
 <style scoped>
-.bounty-entry {
-  position: absolute;
-  right: 18px;
-  top: 50%;
-  transform: translateY(-50%);
-  padding: 6px 12px;
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.22);
-  border: 1px solid rgba(255, 255, 255, 0.4);
-  color: #fff;
-  font-size: 13px;
-  cursor: pointer;
-  z-index: 2;
-}
-.bounty-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  background: rgba(0, 0, 0, 0.45);
-}
-.bounty-modal {
-  width: 100%;
-  max-width: 480px;
-  background: #fff;
-  border-radius: 18px 18px 0 0;
-  padding: 18px 20px 24px;
-  box-sizing: border-box;
-}
-.bounty-title {
-  font-size: 17px;
-  font-weight: 600;
-  margin-bottom: 12px;
-  color: #222;
-}
-.bounty-label {
-  display: block;
-  margin: 10px 0 6px;
-  color: #666;
-  font-size: 13px;
-}
-.bounty-input {
-  width: 100%;
-  height: 40px;
-  padding: 0 10px;
-  border: 1px solid #e5e5e5;
-  border-radius: 10px;
-  background: #fafafa;
-  font-size: 14px;
-  box-sizing: border-box;
-}
-
-/* App 端 uni picker 默认不是块级占满，补成与 .bounty-input 同宽 */
-.picker-block {
-  display: block;
-  width: 100%;
-}
-
-/* App 端 uni picker 触发区：沿用 .bounty-input 的尺寸，文字垂直居中 */
-.app-picker-value {
-  display: flex;
-  align-items: center;
-  color: #333;
-}
-.bounty-tip {
-  margin: 12px 0 0;
-  color: #999;
-  font-size: 12px;
-}
-.bounty-actions {
-  display: flex;
-  gap: 12px;
-  margin-top: 16px;
-}
-.bounty-cancel,
-.bounty-submit {
-  flex: 1;
-  height: 42px;
-  border-radius: 21px;
-  border: none;
-  font-size: 15px;
-  cursor: pointer;
-}
-.bounty-cancel {
-  background: #f2f3f5;
-  color: #555;
-}
-.bounty-submit {
-  background: var(--gradient-primary, linear-gradient(135deg, #667eea, #764ba2));
-  color: #fff;
-}
-.bounty-submit:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-.header-back {
-  position: absolute;
-  left: 20px;
-  top: 50%;
-  transform: translateY(-50%);
-  font-size: 28px;
-  color: white;
-  cursor: pointer;
-  z-index: 2;
-}
-
-.title {
-  flex: 1;
-  font-size: 20px;
-  font-weight: bold;
-  color: white;
-  text-align: center;
-}
+/* 导航结构由 NavBar 提供，本页无需额外导航样式 */
 
 .tabs {
-  background: white;
+  background: var(--surface, #fff);
   display: flex;
   justify-content: space-around;
   padding: 16px 0;
 }
 
 .tab-item {
-  padding: 8px 24px;
-  border-radius: 20px;
+  /* 胶囊统一缩小 20%（视觉与占位同步） */
+  zoom: var(--ui-scale);
+  min-height: 44px;
+  padding: 0 24px;
+  border-radius: 22px;
   font-size: 14px;
-  color: #666;
+  color: var(--text-secondary);
   cursor: pointer;
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
+  touch-action: manipulation;
 }
 
 .tab-item.active {
@@ -551,11 +345,11 @@ onShow(() => {
 }
 
 .tab-count {
-  background: rgba(102, 126, 234, 0.1);
+  background: var(--bg-primary-soft);
   color: var(--color-primary);
   padding: 2px 6px;
   border-radius: 8px;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .tab-item.active .tab-count {
@@ -568,20 +362,20 @@ onShow(() => {
   padding: 10px;
   color: var(--color-primary);
   font-size: 14px;
-  background: linear-gradient(135deg, #f0f0ff 0%, #fff 100%);
+  background: var(--bg-primary-soft, #f0f0ff);
 }
 
 .order-list {
-  padding: 16px;
+  padding: var(--page-gutter);
 }
 
 .order-card {
-  background: white;
-  border-radius: 0px;
-  padding: 20px;
+  background: var(--card-bg, #fff);
+  border: var(--card-border, 1px solid var(--border));
+  border-radius: 12px;
+  padding: var(--space-md);
   margin: 12px 0 0;
   cursor: pointer;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
 }
 
 .order-header {
@@ -616,22 +410,15 @@ onShow(() => {
 }
 
 .nickname {
-  font-size: 15px;
+  font-size: var(--font-base);
   font-weight: 500;
-  color: #333;
+  color: var(--text-primary);
 }
 
-.level {
-  background: linear-gradient(135deg, #ff6b6b 0%, #ff8e53 100%);
-  color: white;
-  font-size: 11px;
-  padding: 2px 8px;
-  border-radius: 10px;
-}
 
 .time {
   font-size: 12px;
-  color: #999;
+  color: var(--text-muted);
 }
 
 .status {
@@ -647,8 +434,8 @@ onShow(() => {
 
 .status.closed,
 .status.finished {
-  background: #f5f5f5;
-  color: #999;
+  background: var(--surface-sunken, #f2f3f7);
+  color: var(--text-muted);
 }
 
 .order-content {
@@ -658,13 +445,13 @@ onShow(() => {
 .order-title {
   font-size: 16px;
   font-weight: bold;
-  color: #333;
+  color: var(--text-primary);
   margin: 0 0 8px 0;
 }
 
 .order-desc {
   font-size: 14px;
-  color: #666;
+  color: var(--text-secondary);
   line-height: 1.6;
   margin: 0;
 }
@@ -677,7 +464,7 @@ onShow(() => {
 }
 
 .order-tags .tag {
-  background: rgba(102, 126, 234, 0.1);
+  background: var(--bg-primary-soft);
   color: var(--color-primary);
   font-size: 12px;
   padding: 4px 10px;
@@ -688,23 +475,25 @@ onShow(() => {
   display: flex;
   align-items: center;
   padding-top: 16px;
-  border-top: 1px solid #f5f5f5;
+  border-top: 1px solid var(--divider);
 }
 
 .price {
   font-size: 18px;
   font-weight: bold;
-  color: #ff6b6b;
+  color: var(--color-price);
 }
 
 .stats {
   flex: 1;
   font-size: 13px;
-  color: #999;
+  color: var(--text-muted);
   margin-left: 16px;
 }
 
 .apply-btn {
+  /* 胶囊统一缩小 20%（视觉与占位同步） */
+  zoom: var(--ui-scale);
   background: var(--gradient-primary);
   color: white;
   border: none;
@@ -719,7 +508,7 @@ onShow(() => {
 .no-more {
   text-align: center;
   padding: 20px;
-  color: #999;
+  color: var(--text-muted);
   font-size: 13px;
 }
 
@@ -729,67 +518,24 @@ onShow(() => {
 }
 
 .empty-icon {
-  font-size: 48px;
   margin-bottom: 16px;
 }
 
 .empty-text {
   font-size: 16px;
-  color: #333;
+  color: var(--text-primary);
   margin-bottom: 8px;
 }
 
 .empty-hint {
   font-size: 13px;
-  color: #999;
+  color: var(--text-muted);
 }
 
-.order-detail-modal {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
-  display: flex;
-  align-items: flex-end;
-  z-index: 1000;
-}
-
-.modal-content {
-  width: 100%;
-  background: #fff;
-  border-radius: 16px 16px 0 0;
-  max-height: 85vh;
-  overflow-y: auto;
-}
-
-.modal-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 16px 20px;
-  border-bottom: 1px solid #eee;
-  position: sticky;
-  top: 0;
-  background: #fff;
-}
-
-.modal-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: #333;
-}
-
-.close-btn {
-  font-size: 24px;
-  color: #999;
-  cursor: pointer;
-  line-height: 1;
-}
-
+/* 弹层容器/标题/滚动区由 CenterModal 提供（placement="bottom" 保留底部抽屉形态） */
 .modal-body {
-  padding: 20px;
+  display: flex;
+  flex-direction: column;
 }
 
 .detail-user {
@@ -813,14 +559,9 @@ onShow(() => {
 .detail-nickname {
   font-size: 16px;
   font-weight: 600;
-  color: #333;
+  color: var(--text-primary);
 }
 
-.detail-level {
-  font-size: 12px;
-  color: #ff6b6b;
-  margin-top: 2px;
-}
 
 .detail-status {
   display: inline-block;
@@ -831,17 +572,17 @@ onShow(() => {
 }
 
 .detail-status.active {
-  background: #e6f7e6;
-  color: #52c41a;
+  background: var(--color-success-soft, #e6f7e6);
+  color: var(--color-online);
 }
 
 .detail-status.closed {
-  background: #f5f5f5;
-  color: #999;
+  background: var(--surface-sunken, #f2f3f7);
+  color: var(--text-muted);
 }
 
 .detail-status.finished {
-  background: #fff7e6;
+  background: var(--color-warning-soft, #fff7e6);
   color: #fa8c16;
 }
 
@@ -851,17 +592,17 @@ onShow(() => {
 
 .detail-label {
   font-size: 12px;
-  color: #999;
+  color: var(--text-muted);
   margin-bottom: 4px;
 }
 
 .detail-value {
   font-size: 14px;
-  color: #333;
+  color: var(--text-primary);
 }
 
 .detail-value.price {
-  color: #ff6b6b;
+  color: var(--color-price);
   font-size: 18px;
   font-weight: 600;
 }
@@ -884,7 +625,7 @@ onShow(() => {
 .detail-actions {
   margin-top: 20px;
   padding-top: 16px;
-  border-top: 1px solid #eee;
+  border-top: 1px solid var(--divider);
 }
 
 .action-btn {
@@ -901,14 +642,17 @@ onShow(() => {
   color: #fff;
 }
 
-/* PC 端派单大厅优化（居中由 PageLayout 统一处理，与首页一致） */
+/* 移动端分段 Tab 统一 13px */
+@media (max-width: 767px) {
+  .tab-item {
+    font-size: var(--font-sm);
+  }
+}
+
+/* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
 @media (min-width: 768px) {
   .order-list {
-    padding: 16px 24px;
-  }
-
-  .tabs {
-    padding: 16px 24px;
+    padding: 16px 0;
   }
 
   .order-detail-modal {

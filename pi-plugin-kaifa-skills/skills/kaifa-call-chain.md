@@ -47,7 +47,7 @@ tags: ["自习"]
 | 4 | ended | `end`（status=1 时），算 `duration`，`'normal'`（`:133-138`） |
 | 5 | unanswered | 呼叫中挂断 `'unanswered_hangup'`（`:121-124`，不计费）／清理器 `'unanswered_timeout'` |
 
-计费口径（`:140-181`）：**仅 `is_companion_call === 1` 且 duration > 0 才计费**；免费 180s，超出后按 60s 向上取整；单价 1 元/分钟。结算在事务内（`:189-223`）：原子条件更新 `money >= totalFee`（affected=0 → 抛「余额不足，通话已结束」并 rollback）；主叫扣 `money`，陪玩加 `gift_money = totalFee * 0.7`（`:182,200-204`）；`xn_call_billing` 写 `status=1`(已结算)+`settle_time`（`:207-217`）。
+计费口径（`:140-181`）：**仅 `is_companion_call === 1` 且 duration > 0 才计费**；免费 180s，超出后按 60s 向上取整；单价 1 元/分钟。结算在事务内（`:189-223`）：原子条件更新 `money >= totalFee`（affected=0 → 抛「余额不足，通话已结束」并 rollback）；主叫扣 `money`，搭子加 `gift_money = totalFee * 0.7`（`:182,200-204`）；`xn_call_billing` 写 `status=1`(已结算)+`settle_time`（`:207-217`）。
 
 ⚠️ 已知时序风险（改动前必读）：`endCall` 先提交 `status=4`（`:133-138`）再执行计费，余额不足时异常冒泡成接口 422，但**通话单已结束**——若要改这一段，先确认这个「已结束但未结算」的中间态是否可接受。
 
@@ -123,7 +123,7 @@ cd backend; npm test
 ② 房间成员真相来自 xn_call_record，requireEnterableRoom 仅允许 status 0/1；
 ③ trtcService 的 createRoom/startBilling/endBilling 是内存桩（不写库），真实计费只在 callBillingService.endCall：
    仅 is_companion_call===1 且 duration>0，免费 180s 后按 60s 向上取整，单价 1 元/分钟，事务内原子扣 money，
-   陪玩加 gift_money=totalFee*0.7；endCall 先提交 status=4 再计费（已知中间态，改前先评估）；
+   搭子加 gift_money=totalFee*0.7；endCall 先提交 status=4 再计费（已知中间态，改前先评估）；
 ④ 状态枚举 0 calling/1 active/2 rejected/3 cancelled/4 ended/5 unanswered，改动须同步 trtcService、
    callRecordCleanup（status=0 超 120s → 5）与前端；⑤ socket 事件名前后端必须一致（有一致性测试）；
 ⑥ TURN 密钥须与根 .env 的 coturn 值一致。

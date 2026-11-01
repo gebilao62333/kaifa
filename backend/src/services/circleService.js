@@ -1,7 +1,7 @@
-const { Post, PostLike, PostComment, PostUnlock, User, UserFollow, VirtualUserTag } = require('../models');
+const { Post, PostLike, PostComment, PostUnlock, User, UserFollow, VirtualUserTag, UserPref } = require('../models');
 const mediaAssetService = require('./mediaAssetService');
 const notificationCenterService = require('./notificationCenterService');
-const levelService = require('./levelService');
+const { parsePrefData, PROFILE_EXTRA_KEY } = require('./userPrefService');
 const { getTimestamp, parseQuery } = require('../utils/helper');
 const logger = require('../utils/logger');
 const { Op } = require('sequelize');
@@ -110,14 +110,51 @@ const canViewPost = async (post, viewerId) => {
   return false;
 };
 
-const createPost = async (userId, content, images, videos, tagIds, location, visibility, password, price) => {
+// 发布动态的话题：动态表只存一个 tag_id（保持现状）。
+// 优先用前端传的标签 id；若用户选的是资料里的「交友口号/兴趣爱好/擅长游戏」等自定义词（没有标签库 id），
+// 按名称复用已有标签，查不到则落一条标签库记录，保证广场筛选能按该话题统计到这条动态。
+const TOPIC_NAME_MAX_LENGTH = 30;
+const normalizeTopicName = (value) => (typeof value === 'string' ? value.trim().slice(0, TOPIC_NAME_MAX_LENGTH) : '');
+
+const resolvePostTagId = async (tagIds, topicNames) => {
+  const firstId = Array.isArray(tagIds) ? Number(tagIds[0]) : 0;
+  if (Number.isInteger(firstId) && firstId > 0) return firstId;
+
+  const name = Array.isArray(topicNames) ? normalizeTopicName(topicNames[0]) : '';
+  if (!name) return 0;
+
+  const existed = await VirtualUserTag.findOne({ where: { name }, attributes: ['id'] });
+  if (existed) return existed.id;
+
+  const now = getTimestamp();
+  try {
+    const created = await VirtualUserTag.create({
+      name,
+      category: null,
+      is_default: 0,
+      sort_order: 0,
+      status: 1,
+      create_time: now,
+      update_time: now
+    });
+    return created.id;
+  } catch (error) {
+    // 并发发帖可能同时创建同名标签：回查一次，仍失败则按无标签发布，不影响主流程
+    const retry = await VirtualUserTag.findOne({ where: { name }, attributes: ['id'] });
+    if (retry) return retry.id;
+    logger.warn('[动态] 创建话题标签失败:', error.message);
+    return 0;
+  }
+};
+
+const createPost = async (userId, content, images, videos, tagIds, location, visibility, password, price, topicNames = []) => {
   // 仅写入模型实际存在的列；visibility 映射为 is_private/private_password/private_price
   const post = await Post.create({
     user_id: userId,
     content,
     images: Array.isArray(images) ? images.filter(Boolean).join(',') : (images || ''),
     videos: normalizeVideos(videos),
-    tag_id: tagIds && tagIds.length > 0 ? tagIds[0] : 0,
+    tag_id: await resolvePostTagId(tagIds, topicNames),
     is_private: toPrivateFlag(visibility),
     // 审计 M8：私密帖密码原先用 MD5（可被彩虹表/暴力破解），改为 bcrypt
     private_password: (visibility === 3 && password)
@@ -139,13 +176,6 @@ const createPost = async (userId, content, images, videos, tagIds, location, vis
     } catch (e) {
       logger.error('[动态] 登记媒资失败:', e.message);
     }
-  }
-
-  // 经验来源：发布动态 +20。经验是附属副作用，失败不能影响发帖。
-  try {
-    await levelService.addExp(userId, 'post_created');
-  } catch (e) {
-    logger.error('[动态] 记录发布经验失败:', e.message);
   }
 
   return {
@@ -246,7 +276,6 @@ const getPosts = async (userId, tagId, page, pageSize) => {
       userId: post.user_id,
       nickname: author?.nickname || '',
       avatar: author?.avatar || '',
-      level: author?.lv || 1,
       content: post.content,
       images: parseImages(post.images),
       videos: post.videos || '',
@@ -369,7 +398,6 @@ const getPostDetail = async (userId, postId) => {
     userId: post.user_id,
     nickname: author?.nickname || '',
     avatar: author?.avatar || '',
-    level: author?.lv || 1,
     content: post.content,
     // 与列表/搜索共用 parseImages：兼容逗号分隔与 JSON 数组两种历史存储格式
     images: parseImages(post.images),
@@ -633,21 +661,96 @@ const getComments = async (userId, postId, page, pageSize) => {
 };
 
 // 广场标签：真实标签表为 xn_virtual_user_tag（与 /api/tag 标签库同源）。
-// 只返回启用项，按 sort_order/id 升序；同时给 id/name 与前端历史字段 tagId/tagName。
+// 只下发「热度 Top10」：热度 = 该标签下正常动态数（xn_post.status=1）。
+// 无动态的标签不下发（点了也是空列表）；前端拿到空数组时会整体隐藏标签栏。
+// 每项同时给 id/name 与前端历史字段 tagId/tagName。
 const getTags = async () => {
   const tags = await VirtualUserTag.findAll({
     where: { status: 1 },
-    order: [['sort_order', 'ASC'], ['id', 'ASC']]
+    order: [['sort_order', 'ASC'], ['id', 'ASC']],
+    raw: true
   });
+  if (!tags.length) return [];
 
-  return tags.map(tag => ({
-    id: tag.id,
-    tagId: tag.id,
-    name: tag.name,
-    tagName: tag.name,
-    icon: tag.icon || '',
-    sortOrder: tag.sort_order
-  }));
+  const counts = await Post.findAll({
+    attributes: ['tag_id', [sequelize.fn('COUNT', sequelize.col('id')), 'cnt']],
+    where: { status: 1, tag_id: { [Op.in]: tags.map(t => t.id) } },
+    group: ['tag_id'],
+    raw: true
+  });
+  const countMap = new Map(counts.map(c => [c.tag_id, Number(c.cnt)]));
+
+  return tags
+    .map(tag => ({
+      id: tag.id,
+      tagId: tag.id,
+      name: tag.name,
+      tagName: tag.name,
+      icon: tag.icon || '',
+      sortOrder: tag.sort_order,
+      postCount: countMap.get(tag.id) || 0
+    }))
+    .filter(t => t.postCount > 0)
+    .sort((a, b) => b.postCount - a.postCount || a.sortOrder - b.sortOrder || a.id - b.id)
+    .slice(0, 10);
+};
+
+// 发布动态的「混合话题池」：全站用户资料里的交友口号/兴趣爱好/擅长游戏（按出现次数降序）
+// + 平台标签库。广场筛选仍走 getTags（只下发有动态的标签），本接口只回答「发布时能选哪些话题」。
+const TOPIC_POOL_PER_SOURCE = 10;
+const TOPIC_POOL_TAG_LIMIT = 50;
+
+const collectTopicNames = (counter, list) => {
+  if (!Array.isArray(list)) return;
+  for (const raw of list) {
+    const name = normalizeTopicName(raw);
+    if (name) counter.set(name, (counter.get(name) || 0) + 1);
+  }
+};
+
+const rankTopicNames = (counter) => [...counter.entries()]
+  .map(([name, count]) => ({ name, count }))
+  .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+  .slice(0, TOPIC_POOL_PER_SOURCE);
+
+const getTopicTagPool = async () => {
+  const tags = await VirtualUserTag.findAll({
+    where: { status: 1 },
+    order: [['sort_order', 'ASC'], ['id', 'ASC']],
+    attributes: ['id', 'name'],
+    raw: true,
+    limit: TOPIC_POOL_TAG_LIMIT
+  });
+  const tagIdByName = new Map(tags.map((tag) => [tag.name, tag.id]));
+
+  const prefRows = await UserPref.findAll({ attributes: ['data'], raw: true });
+  const sloganCounter = new Map();
+  const hobbyCounter = new Map();
+  const gameCounter = new Map();
+  for (const row of prefRows) {
+    const extra = parsePrefData(row)[PROFILE_EXTRA_KEY];
+    if (!extra || typeof extra !== 'object') continue;
+    collectTopicNames(sloganCounter, extra.slogans);
+    collectTopicNames(hobbyCounter, extra.hobbies);
+    collectTopicNames(gameCounter, extra.games);
+  }
+
+  // 同名话题只出现一次：交友口号 > 兴趣爱好 > 擅长游戏 > 平台标签
+  const seen = new Set();
+  const pick = (list) => list
+    .filter((item) => {
+      if (seen.has(item.name)) return false;
+      seen.add(item.name);
+      return true;
+    })
+    .map((item) => ({ ...item, id: tagIdByName.get(item.name) || item.id || null }));
+
+  return {
+    slogans: pick(rankTopicNames(sloganCounter)),
+    hobbies: pick(rankTopicNames(hobbyCounter)),
+    games: pick(rankTopicNames(gameCounter)),
+    tags: pick(tags.map((tag) => ({ name: tag.name, count: 0, id: tag.id })))
+  };
 };
 
 // 删除动态：同时级联清理底层存储（COS/本地）与媒资登记，避免孤儿文件
@@ -680,5 +783,6 @@ module.exports = {
   likePost,
   commentPost,
   getComments,
-  getTags
+  getTags,
+  getTopicTagPool
 };

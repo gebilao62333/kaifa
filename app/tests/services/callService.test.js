@@ -62,7 +62,7 @@ beforeEach(() => {
 })
 
 describe('callService 默认 WebRTC 通道透传计费参数（P1-6）', () => {
-  it('陪玩呼叫把 isCompanionCall/orderId 原样带到 /api/trtc/start', async () => {
+  it('搭子呼叫把 isCompanionCall/orderId 原样带到 /api/trtc/start', async () => {
     callService._channel = 'webrtc'
     requestMock.mockResolvedValue({ code: 200, data: { callId: 66, trtcRoomId: 123456 } })
 

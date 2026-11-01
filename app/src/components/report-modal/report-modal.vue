@@ -2,8 +2,8 @@
   <view class="report-modal-overlay" v-if="visible" @click.self="close">
     <view class="report-modal">
       <view class="modal-header">
-        <text class="modal-title">🚨 举报内容</text>
-        <text class="modal-close" @click="close">✕</text>
+        <text class="modal-title"><AppIcon name="alert" :size="18" /> 举报内容</text>
+        <text class="modal-close" @click="close"><AppIcon name="x" :size="20" /></text>
       </view>
 
       <view class="modal-body">
@@ -30,7 +30,7 @@
               :class="['reason-item', { active: selectedReason === reason.id }]"
               @click="selectedReason = reason.id"
             >
-              <text class="reason-icon">{{ selectedReason === reason.id ? '✓' : '' }}</text>
+              <text class="reason-icon"><AppIcon v-if="selectedReason === reason.id" name="check" :size="12" /></text>
               <text class="reason-text">{{ reason.name }}</text>
             </view>
           </view>
@@ -41,7 +41,7 @@
           <textarea name="description"
             class="desc-input"
             v-model="description"
-            placeholder="请详细描述举报原因，有助于我们更快处理..."
+            placeholder="请详细描述举报原因，有助于我们尽快处理"
             rows="4"
           ></textarea>
           <view class="desc-length">{{ description.length }}/200</view>
@@ -55,20 +55,13 @@
               :key="index"
               class="evidence-item"
             >
-              <image mode="aspectFill" :src="img.url" class="evidence-img" />
-              <text class="evidence-remove" @click="removeEvidence(index)">✕</text>
+              <SafeImage mode="aspectFill" :src="img.url" :fallback="'举证'" class="evidence-img" />
+              <text class="evidence-remove" @click="removeEvidence(index)"><AppIcon name="x" :size="12" /></text>
             </view>
             <view class="evidence-add" @click="triggerFileInput" v-if="evidenceImages.length < 3">
               <text class="add-icon">{{ uploading ? '…' : '+' }}</text>
               <text class="add-text">{{ uploading ? '上传中' : '添加图片' }}</text>
             </view>
-            <input
-              ref="fileInputRef"
-              type="file"
-              accept="image/*"
-              class="evidence-file-input"
-              @change="handleFileChange"
-            />
           </view>
         </view>
       </view>
@@ -82,9 +75,9 @@
 
       <view class="success-modal" v-if="showSuccess">
         <view class="success-content">
-          <text class="success-icon">✅</text>
+          <AppIcon class="success-icon" name="check-circle" :size="60" style="color:#22c55e" />
           <text class="success-text">举报成功</text>
-          <text class="success-desc">感谢您的反馈，我们会尽快处理</text>
+          <text class="success-desc">感谢你的反馈，我们会尽快处理。</text>
           <button class="success-btn" @click="confirmSuccess">确定</button>
         </view>
       </view>
@@ -99,6 +92,9 @@ import { uploadImage } from '../../services/uploadService'
 import { chooseImages } from '../../services/mediaPicker'
 import { isApp } from '../../common/platform'
 import { toast } from '../../composables/useToast'
+import { openFilePicker } from '../../utils/filePicker'
+import AppIcon from '@/components/AppIcon.vue'
+import SafeImage from '@/components/SafeImage.vue'
 
 const props = defineProps({
   visible: {
@@ -118,7 +114,6 @@ const props = defineProps({
 
 const emit = defineEmits(['close', 'submitted'])
 
-const fileInputRef = ref(null)
 const selectedType = ref('')
 const selectedReason = ref('')
 const description = ref('')
@@ -174,7 +169,7 @@ const close = () => {
 
 // App 端没有可点击的 <input type=file>，统一走 mediaPicker（相册/相机）
 const triggerFileInput = async () => {
-  if (!isApp) { fileInputRef.value?.click(); return }
+  if (!isApp) { openFilePicker({ accept: 'image/*' }, handleFileChange); return }
   if (uploading.value) return
   const remaining = MAX_EVIDENCE - evidenceImages.value.length
   if (remaining <= 0) return
@@ -288,12 +283,22 @@ const confirmSuccess = () => {
   font-size: 18px;
   font-weight: bold;
   color: #333;
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .modal-close {
-  font-size: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* 关闭按钮热区 44×44 */
+  width: 44px;
+  height: 44px;
+  margin: -10px -10px -10px 0;
   color: #999;
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 .modal-body {
@@ -320,13 +325,20 @@ const confirmSuccess = () => {
 }
 
 .type-item {
-  padding: 8px 16px;
+  /* 胶囊统一缩小 20%（视觉与占位同步） */
+  zoom: var(--ui-scale);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 16px;
   background: #f5f5f5;
-  border-radius: 20px;
+  border-radius: 22px;
   font-size: 13px;
   color: #333;
   cursor: pointer;
   border: 2px solid transparent;
+  touch-action: manipulation;
   transition: all 0.2s;
 }
 
@@ -376,7 +388,6 @@ const confirmSuccess = () => {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 12px;
   color: white;
   background: transparent;
 }
@@ -452,7 +463,6 @@ const confirmSuccess = () => {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 12px;
   cursor: pointer;
 }
 
@@ -472,17 +482,13 @@ const confirmSuccess = () => {
   border-color: var(--color-primary);
 }
 
-.evidence-file-input {
-  display: none;
-}
-
 .add-icon {
   font-size: 24px;
   color: #999;
 }
 
 .add-text {
-  font-size: 11px;
+  font-size: 12px;
   color: #999;
   margin-top: 4px;
 }
@@ -496,11 +502,12 @@ const confirmSuccess = () => {
 
 .cancel-btn {
   flex: 1;
-  padding: 14px;
+  /* 满宽胶囊按钮：宽度保持，只缩高度（内边距）与字号 */
+  padding: calc(14px * var(--ui-scale));
   border: 1px solid #ddd;
   border-radius: 24px;
   background: white;
-  font-size: 15px;
+  font-size: calc(var(--font-base) * var(--ui-scale));
   color: #666;
   cursor: pointer;
 }
@@ -511,11 +518,12 @@ const confirmSuccess = () => {
 
 .submit-btn {
   flex: 1;
-  padding: 14px;
+  /* 满宽胶囊按钮：宽度保持，只缩高度（内边距）与字号 */
+  padding: calc(14px * var(--ui-scale));
   border: none;
   border-radius: 24px;
   background: var(--gradient-primary);
-  font-size: 15px;
+  font-size: calc(var(--font-base) * var(--ui-scale));
   color: white;
   cursor: pointer;
 }
@@ -548,13 +556,12 @@ const confirmSuccess = () => {
 }
 
 .success-icon {
-  font-size: 60px;
   display: block;
   margin-bottom: 16px;
 }
 
 .success-text {
-  font-size: 20px;
+  font-size: var(--font-xl);
   font-weight: bold;
   color: #333;
   display: block;
@@ -569,12 +576,21 @@ const confirmSuccess = () => {
 }
 
 .success-btn {
+  /* 胶囊统一缩小 20% */
+  zoom: var(--ui-scale);
   background: var(--gradient-primary);
   color: white;
   border: none;
   padding: 12px 40px;
   border-radius: 24px;
-  font-size: 15px;
+  font-size: var(--font-base);
   cursor: pointer;
+}
+
+/* 移动端结果说明统一 13px */
+@media (max-width: 767px) {
+  .success-desc {
+    font-size: var(--font-sm);
+  }
 }
 </style>

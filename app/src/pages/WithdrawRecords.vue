@@ -1,55 +1,49 @@
 <template>
   <PageLayout>
     <template #nav>
-      <text class="back-btn" @click="goBack">←</text>
-      <text class="nav-title">提现明细</text>
-      <text class="total">累计 {{ formatAmount(totalWithdraw) }} 金币</text>
+      <NavBar title="提现明细">
+        <template #right>
+          <text class="total">累计 {{ formatAmount(settledWithdraw) }} 金币</text>
+        </template>
+      </NavBar>
     </template>
 
-    <view class="summary-card">
-      <view class="summary-item">
-        <text class="summary-label">累计提现</text>
-        <text class="summary-value">{{ formatAmount(totalWithdraw) }}</text>
-      </view>
-      <view class="summary-divider"></view>
-      <view class="summary-item">
-        <text class="summary-label">提现次数</text>
-        <text class="summary-value">{{ records.length }} 次</text>
-      </view>
-      <view class="summary-divider"></view>
-      <view class="summary-item">
-        <text class="summary-label">可提现余额</text>
-        <text class="summary-value withdraw">{{ formatAmount(balance) }}</text>
-      </view>
-    </view>
+    <view class="content">
+      <SummaryCard :items="summaryItems" />
 
-    <view class="records-list">
-      <view class="record-card" v-for="item in records" :key="item.id">
-        <view class="record-icon-wrap" :style="{ background: item.bgColor }">
-          <text class="record-icon">{{ item.icon }}</text>
-        </view>
-        <view class="record-info">
-          <text class="record-title">{{ item.title }}</text>
-          <text class="record-desc">{{ item.desc }}</text>
-          <text class="record-time">{{ item.time }}</text>
-        </view>
-        <view class="record-status-wrap">
-          <text class="record-amount">-{{ formatAmount(item.amount) }}</text>
-          <text :class="['record-status', item.status]">{{ item.status === 'success' ? '已到账' : (item.status === 'rejected' ? '已拒绝' : '处理中') }}</text>
-        </view>
-      </view>
-    </view>
+      <StateBlock v-if="loading && records.length === 0" state="loading" loading-text="加载提现明细..." />
 
-    <EmptyState v-if="records.length === 0" icon="🏦" text="暂无提现记录" />
+      <view v-else-if="records.length > 0" class="records-list">
+        <RecordCard
+          v-for="item in records"
+          :key="item.id"
+          :icon="item.icon"
+          :icon-bg="item.bgColor"
+          :title="item.title"
+          :desc="item.desc"
+          :time="item.time"
+        >
+          <view class="record-status-wrap">
+            <text class="record-amount">-{{ formatAmount(item.amount) }}</text>
+            <text class="record-status" :class="item.status">{{ STATUS_TEXT[item.status] }}</text>
+          </view>
+        </RecordCard>
+      </view>
+
+      <StateBlock v-else state="empty" empty-icon="landmark" empty-text="暂无提现记录" />
+    </view>
   </PageLayout>
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { useRouter } from '@/common/route'
 import PageLayout from '../components/PageLayout.vue'
-import EmptyState from '../components/EmptyState.vue'
+import NavBar from '../components/ui/NavBar.vue'
+import SummaryCard from '../components/ui/SummaryCard.vue'
+import RecordCard from '../components/ui/RecordCard.vue'
+import StateBlock from '../components/ui/StateBlock.vue'
 import walletService from '../services/walletService'
 import { isLoggedIn } from '@/common/common'
 import { toast } from '../composables/useToast'
@@ -57,19 +51,35 @@ import { formatDateTime } from '../common/time'
 
 const router = useRouter()
 
+const STATUS_TEXT = {
+  success: '已到账',
+  rejected: '已拒绝',
+  pending: '处理中'
+}
+
 const records = ref([])
 const balance = ref(0)
+const loading = ref(false)
 
-// 可提现余额（来自钱包总览的总资产）
-const totalWithdraw = computed(() =>
-  records.value.reduce((sum, r) => sum + Number(r.amount || 0), 0)
+// 累计提现只统计「已到账」的单：被拒绝的申请不构成实际提现额，
+// 若把申请额一并累加，用户会看到一个永远对不上余额的数字。
+const settledWithdraw = computed(() =>
+  records.value
+    .filter((r) => r.status === 'success')
+    .reduce((sum, r) => sum + Number(r.amount || 0), 0)
 )
 
-// 渠道映射：1 支付宝 / 2 微信 / 3 银行卡
+const summaryItems = computed(() => [
+  { label: '累计提现', value: formatAmount(settledWithdraw.value), tone: '' },
+  { label: '提现次数', value: `${records.value.length} 次`, tone: '' },
+  { label: '可提现余额', value: formatAmount(balance.value), tone: 'primary' }
+])
+
+// 渠道映射：1 支付宝 / 2 微信 / 3 银行卡（icon 为 AppIcon 注册名）
 const CHANNEL_META = {
-  1: { icon: '💰', title: '提现到支付宝', bgColor: 'linear-gradient(135deg, #1677ff, #4096ff)' },
-  2: { icon: '💚', title: '提现到微信', bgColor: 'linear-gradient(135deg, #07c160, #10ad19)' },
-  3: { icon: '🏦', title: '提现到银行卡', bgColor: 'linear-gradient(135deg, #43e97b, #38f9d7)' }
+  1: { icon: 'coins', title: '提现到支付宝', bgColor: 'linear-gradient(135deg, #1677ff, #4096ff)' },
+  2: { icon: 'heart-filled', title: '提现到微信', bgColor: 'linear-gradient(135deg, #07c160, #10ad19)' },
+  3: { icon: 'landmark', title: '提现到银行卡', bgColor: 'linear-gradient(135deg, #43e97b, #38f9d7)' }
 }
 
 const maskAccount = (acc) => {
@@ -84,8 +94,23 @@ const maskAccount = (acc) => {
 // 提现记录 createTime 为秒级时间戳，统一归一后再格式化
 const formatTime = (ts) => formatDateTime(ts)
 
+// 提现单状态双口径兼容：后端 xn_withdraw 用数字（0 待审核 / 1 已通过 / 2 已拒绝），
+// walletService.normalizeWithdraw 也可能回传 pending/approved/rejected 字符串。
+// 只认字符串会导致「已通过」的单子显示成「处理中」，这里统一归一成三种展示态。
+const normalizeStatus = (raw) => {
+  if (typeof raw === 'number') {
+    if (raw === 1 || raw === 3) return 'success'
+    if (raw === 2) return 'rejected'
+    return 'pending'
+  }
+  const value = String(raw ?? '').trim().toLowerCase()
+  if (['1', 'approved', 'success', 'paid', 'finished', 'done'].includes(value)) return 'success'
+  if (['2', 'rejected', 'refused', 'failed', 'fail'].includes(value)) return 'rejected'
+  return 'pending'
+}
+
 const mapRecord = (r) => {
-  const meta = CHANNEL_META[r.type] || { icon: '💸', title: '钱包提现', bgColor: 'linear-gradient(135deg, #fa709a, #fee140)' }
+  const meta = CHANNEL_META[r.type] || { icon: 'banknote', title: '钱包提现', bgColor: 'linear-gradient(135deg, #fa709a, #fee140)' }
   return {
     id: r.id,
     icon: meta.icon,
@@ -93,30 +118,30 @@ const mapRecord = (r) => {
     desc: maskAccount(r.account) || '钱包提现',
     time: formatTime(r.createTime),
     amount: Number(r.amount || 0),
-    // 后端状态：pending / approved / rejected；此前 rejected 被映射成 pending（显示"处理中"）
-    status: r.status === 'success' || r.status === 'approved'
-      ? 'success'
-      : (r.status === 'rejected' ? 'rejected' : 'pending'),
+    status: normalizeStatus(r.status ?? r.isCheck ?? r.is_check),
     bgColor: meta.bgColor
   }
 }
 
-const formatAmount = (val) => {
-  return Number(val || 0).toFixed(2)
-}
+const formatAmount = (val) => Number(val || 0).toFixed(2)
 
 const fetchRecords = async () => {
+  loading.value = true
   try {
     const res = await walletService.getWithdrawRecords()
     const list = res.data || res || []
     records.value = (Array.isArray(list) ? list : []).map(mapRecord)
   } catch (err) {
     console.error('获取提现记录失败:', err)
+  } finally {
+    loading.value = false
   }
   try {
     const res = await walletService.getOverview()
     const data = res.data || res
-    balance.value = data.totalAssets || 0
+    // getOverview 的 totalAssets 是总资产（含不可提现部分），这里展示的是「可提现」，
+    // 优先取 balance；老接口没有 balance 时才退回总资产，避免把不可提现的钱算进去。
+    balance.value = Number(data.balance ?? data.totalAssets ?? 0)
   } catch (err) {
     console.error('获取可提现余额失败:', err)
   }
@@ -144,159 +169,66 @@ onShow(() => {
   }
   refreshOnShow()
 })
-
-const goBack = () => {
-  router.back()
-}
 </script>
 
 <style scoped>
-.back-btn {
-  font-size: 24px;
-  color: #fff;
-  cursor: pointer;
-}
-
-.nav-title {
-  flex: 1;
-  text-align: center;
-  font-size: 18px;
-  font-weight: bold;
-  color: white;
-}
-
-.total {
-  font-size: 15px;
-  color: rgba(255, 255, 255, 0.9);
-  font-weight: 600;
-}
-
-.summary-card {
+.content {
   display: flex;
-  align-items: center;
-  background: #fff;
-  margin: 12px 0 0;
-  padding: 20px;
-  border-radius: 0px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
-}
-
-.summary-item {
-  flex: 1;
-  text-align: center;
-}
-
-.summary-label {
-  font-size: 12px;
-  color: #999;
-  display: block;
-  margin-bottom: 6px;
-}
-
-.summary-value {
-  font-size: 20px;
-  font-weight: 700;
-  color: #333;
-}
-
-.summary-value.withdraw {
-  color: var(--color-primary);
-}
-
-.summary-divider {
-  width: 1px;
-  height: 40px;
-  background: #f0f0f0;
-  margin: 0 12px;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--page-gutter) 0;
 }
 
 .records-list {
-  padding: 0 12px;
-}
-
-.record-card {
   display: flex;
-  align-items: center;
-  background: #fff;
-  border-radius: 0px;
-  padding: 16px 20px;
-  margin: 12px 20px 0;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
-}
-
-.record-icon-wrap {
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-right: 14px;
-  flex-shrink: 0;
-}
-
-.record-icon {
-  font-size: 22px;
-}
-
-.record-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.record-title {
-  font-size: 15px;
-  font-weight: 600;
-  color: #333;
-  display: block;
-  margin-bottom: 2px;
-}
-
-.record-desc {
-  font-size: 12px;
-  color: #999;
-  display: block;
-  margin-bottom: 2px;
-}
-
-.record-time {
-  font-size: 11px;
-  color: #ccc;
+  flex-direction: column;
+  gap: var(--space-sm);
 }
 
 .record-status-wrap {
   text-align: right;
-  margin-left: 12px;
-  flex-shrink: 0;
+  flex: none;
 }
 
 .record-amount {
-  font-size: 18px;
+  font-size: var(--font-xl);
   font-weight: 700;
-  color: #333;
+  color: var(--text-primary);
   display: block;
 }
 
 .record-status {
-  font-size: 11px;
-  padding: 2px 8px;
-  border-radius: 8px;
   display: inline-block;
-  margin-top: 4px;
+  margin-top: var(--space-2xs);
+  font-size: var(--font-xs);
+  padding: 2px var(--space-xs);
+  border-radius: var(--radius-sm);
 }
 
 .record-status.success {
-  color: #10b981;
-  background: rgba(16, 185, 129, 0.1);
+  color: var(--color-success);
+  background: var(--color-success-soft);
 }
 
 .record-status.rejected {
-  color: #e74c3c;
-  background: #fdecea;
+  color: var(--color-danger);
+  background: var(--color-danger-soft);
 }
 
 .record-status.pending {
-  color: #f59e0b;
-  background: rgba(245, 158, 11, 0.1);
+  color: var(--color-warning);
+  background: var(--color-warning-soft);
+}
+
+.total {
+  font-size: var(--font-sm);
+  font-weight: 600;
+}
+
+/* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+@media (min-width: 768px) {
+  .content {
+    padding: var(--space-sm) 0 0;
+  }
 }
 </style>

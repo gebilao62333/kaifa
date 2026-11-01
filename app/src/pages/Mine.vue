@@ -1,144 +1,88 @@
 <template>
-  <PageLayout>
+  <PageLayout class="mine-page">
     <template #nav>
       <view class="user-info">
-        <view class="avatar-frame" :style="avatarFrameStyle">
-          <image mode="aspectFill" class="avatar" :src="userInfo.avatar" alt="头像" @click="goEditProfile" />
+        <view
+          class="avatar-frame"
+          :style="avatarFrameStyle"
+          role="button"
+          tabindex="0"
+          aria-label="编辑资料"
+          @click="goEditProfile"
+          @keydown.enter.prevent="goEditProfile"
+        >
+          <SafeImage
+            mode="aspectFill"
+            class="avatar"
+            :src="userInfo.avatar"
+            :fallback="userInfo.nickName || '用户'"
+          />
         </view>
         <view class="info">
           <view class="name-row">
             <text class="nickname">{{ userInfo.nickName }}</text>
-            <text class="level-tag" v-if="userInfo.level">Lv.{{ userInfo.level }}</text>
-            <text class="vip-tag" v-if="userInfo.vip">VIP{{ userInfo.vipLevel }}</text>
-            <text class="badge-tag" v-if="selectedBadge" :style="selectedBadge.style">
-              <text class="badge-icon">{{ selectedBadge.icon }}</text>
-              {{ selectedBadge.label }}
-            </text>
+            <text class="vip-tag" v-if="userInfo.vip">VIP</text>
           </view>
           <text class="user-id">ID: {{ userInfo.userId }}</text>
         </view>
-        <text class="edit-btn" @click="goEditProfile">
-          <text class="edit-icon">✏️</text>
+        <text
+          class="edit-btn"
+          role="button"
+          tabindex="0"
+          aria-label="资料编辑"
+          @click="goEditProfile"
+          @keydown.enter.prevent="goEditProfile"
+        >
+          <AppIcon name="edit" :size="16" />
           资料编辑
         </text>
       </view>
     </template>
 
-    <view class="content-container">
-      <view class="stats-section">
-        <view class="stat-item" @click="goFollows">
-          <text class="stat-num">{{ userInfo.followCount }}</text>
-          <text class="stat-label">关注</text>
+    <view class="page-content">
+      <section class="panel stats-panel">
+        <view class="stats-row">
+          <StatTile :value="userInfo.followCount" label="关注" @click="goFollows" />
+          <StatTile :value="userInfo.fansCount" label="粉丝" @click="goFans" />
+          <StatTile :value="userInfo.likeCount" label="获赞" @click="goLikes" />
+          <StatTile :value="userInfo.visitorCount" label="访客" @click="goVisitors" />
         </view>
-        <view class="stat-divider"></view>
-        <view class="stat-item" @click="goFans">
-          <text class="stat-num">{{ userInfo.fansCount }}</text>
-          <text class="stat-label">粉丝</text>
-        </view>
-        <view class="stat-divider"></view>
-        <view class="stat-item" @click="goLikes">
-          <text class="stat-num">{{ userInfo.likeCount }}</text>
-          <text class="stat-label">获赞</text>
-        </view>
-        <view class="stat-divider"></view>
-        <view class="stat-item" @click="goVisitors">
-          <text class="stat-num">{{ userInfo.visitorCount }}</text>
-          <text class="stat-label">访客</text>
-        </view>
-      </view>
+      </section>
 
-      <view class="menu-section">
+      <section class="panel menu-panel">
         <view class="menu-grid">
-          <view class="menu-item" @click="goWallet">
-            <text class="menu-icon">💰</text>
-            <text class="menu-text">我的钱包</text>
-            <text class="menu-arrow">›</text>
-          </view>
-          <view class="menu-item" @click="goMyOrder">
-            <text class="menu-icon">📋</text>
-            <text class="menu-text">我的订单</text>
-            <text class="menu-arrow">›</text>
-          </view>
-          <view class="menu-item" @click="goMyDemand">
-            <text class="menu-icon">📌</text>
-            <text class="menu-text">我的需求</text>
-            <text class="menu-arrow">›</text>
-          </view>
-          <view class="menu-item" @click="goMyService">
-            <text class="menu-icon">⭐</text>
-            <text class="menu-text">我的服务</text>
-            <text class="menu-arrow">›</text>
-          </view>
-          <view class="menu-item" @click="goApplyCompanion">
-            <text class="menu-icon">🎯</text>
-            <text class="menu-text">申请服务</text>
-            <text class="menu-arrow">›</text>
-          </view>
-          <view class="menu-item" @click="goMyPosts">
-            <text class="menu-icon">📝</text>
-            <text class="menu-text">我的动态</text>
-            <text class="menu-arrow">›</text>
-          </view>
-          <view class="menu-item" @click="goMyAlbum">
-            <text class="menu-icon">📷</text>
-            <text class="menu-text">我的相册</text>
-            <text class="menu-arrow">›</text>
-          </view>
-          <view class="menu-item" @click="goMyReserve">
-            <text class="menu-icon">📅</text>
-            <text class="menu-text">我的预约</text>
-            <text class="menu-arrow">›</text>
-          </view>
-          <view class="menu-item" @click="goMyReports">
-            <text class="menu-icon">🚨</text>
-            <text class="menu-text">我的举报</text>
-            <text class="menu-arrow">›</text>
-          </view>
-          <view class="menu-item" @click="goVip">
-            <text class="menu-icon">👑</text>
-            <text class="menu-text">VIP会员</text>
-            <text class="vip-badge" v-if="!userInfo.vip">开通</text>
-            <text class="menu-arrow">›</text>
-          </view>
-          <view class="menu-item" @click="goRecords">
-            <text class="menu-icon">📚</text>
-            <text class="menu-text">我的记录</text>
-            <text class="menu-arrow">›</text>
-          </view>
-          <view class="menu-item" @click="goAiChat">
-            <text class="menu-icon">🤖</text>
-            <text class="menu-text">AI陪聊</text>
-            <text class="menu-arrow">›</text>
-          </view>
-          <view class="menu-item" @click="goTagManager">
-            <text class="menu-icon">🏷️</text>
-            <text class="menu-text">标签管理</text>
-            <text class="menu-arrow">›</text>
-          </view>
-          <view class="menu-item" @click="goSettings">
-            <text class="menu-icon">⚙️</text>
-            <text class="menu-text">设置</text>
-            <text class="menu-arrow">›</text>
-          </view>
+          <MenuTile
+            v-for="item in menuItems"
+            :key="item.text"
+            :icon="item.icon"
+            :text="item.text"
+            :badge="item.badge ? item.badge() : ''"
+            :gold="!!item.gold"
+            @click="onMenuClick(item)"
+          />
         </view>
-      </view>
+      </section>
 
-      <view class="service-section">
-        <view class="service-item" @click="goCustomerService">
-          <text class="service-icon">🎧</text>
+      <section class="panel service-panel">
+        <view class="service-item" role="button" @click="goCustomerService">
+          <view class="service-icon">
+            <AppIcon name="headphones" :size="22" />
+          </view>
           <view class="service-info">
             <view class="service-name">在线客服</view>
             <view class="service-desc">为您解答各类问题</view>
           </view>
-          <text class="service-arrow">›</text>
+          <AppIcon name="chevron-right" :size="18" class="service-arrow" />
         </view>
-      </view>
+      </section>
     </view>
+
+    <PrivacySettingsModal v-model="showPrivacy" />
   </PageLayout>
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { onHide, onPageScroll, onShow, onUnload } from '@dcloudio/uni-app'
 import { useRouter } from '@/common/route'
 import {
@@ -150,6 +94,11 @@ import {
   setTabStateOwner
 } from '../common/tabState'
 import PageLayout from '../components/PageLayout.vue'
+import AppIcon from '@/components/AppIcon.vue'
+import SafeImage from '@/components/SafeImage.vue'
+import StatTile from '../components/ui/StatTile.vue'
+import MenuTile from '../components/ui/MenuTile.vue'
+import PrivacySettingsModal from '@/components/PrivacySettingsModal.vue'
 import { useUserStore } from '../store/user-info'
 import authService from '../services/authService'
 import { DEFAULT_AVATAR } from '@/common/constants'
@@ -158,27 +107,56 @@ const router = useRouter()
 const userStore = useUserStore()
 
 const stats = ref({})
+// 并发守卫：阻止 onMounted 首载与 onShow 静默刷新同时发起
+const statsRequesting = ref(false)
+// 刷新节流：H5 下窗口可见性每次变化都会触发 onShow，30s 内的静默刷新直接跳过，
+// 避免短时间内重复打 stats 接口（首载不受此限制）
+const STATS_REFRESH_MIN_INTERVAL = 30 * 1000
+let lastStatsLoadedAt = 0
 
 const userInfo = computed(() => ({
   userId: userStore.profile?.userId || 100001,
   nickName: userStore.profile?.nickName || '多客用户',
   avatar: userStore.profile?.avatar || DEFAULT_AVATAR,
-  level: userStore.profile?.level || 0,
-  vip: userStore.profile?.vip || 0,
-  vipLevel: userStore.profile?.vipLevel || 0,
+  vip: userStore.isVip,
   balance: userStore.profile?.balance || 0,
   followCount: stats.value.followCount ?? userStore.profile?.followCount ?? 0,
   fansCount: stats.value.fansCount ?? userStore.profile?.fansCount ?? 0,
   likeCount: stats.value.likeCount ?? userStore.profile?.likeCount ?? 0,
-  visitorCount: stats.value.visitorCount ?? 0,
-  todayIncome: 0,
-  todayExpense: 0,
-  totalWithdraw: 0
+  visitorCount: stats.value.visitorCount ?? 0
 }))
 
 const isCompanion = ref(false)
-const selectedBadge = ref(null)
 const avatarFrameStyle = ref({})
+// 九宫格「隐私设置」入口：弹窗与持久化逻辑内聚在 PrivacySettingsModal 组件
+const showPrivacy = ref(false)
+
+// 九宫格配置：新增/改名/调序只改这里；
+// to = 路由地址，action = 自定义行为（如打开隐私弹窗），badge = 右上角徽标文案
+const menuItems = [
+  { text: '我的钱包', icon: 'coins', to: '/wallet' },
+  { text: '邀请有礼', icon: 'gift', to: '/invite-reward' },
+  { text: '我的订单', icon: 'clipboard', to: '/my-order' },
+  { text: '我的需求', icon: 'pin', to: '/my-demand' },
+  { text: '我的服务', icon: 'star-filled', to: '/my-services' },
+  { text: '申请服务', icon: 'target', to: '/companion-apply' },
+  { text: '我的动态', icon: 'file-text', to: '/my-dynamic' },
+  { text: '我的相册', icon: 'camera', to: '/my-album' },
+  { text: '我的预约', icon: 'calendar', to: '/my-reserve' },
+  { text: '我的举报', icon: 'alert', to: '/my-reports' },
+  { text: 'VIP会员', icon: 'crown', to: '/vip-center', gold: true, badge: () => (userInfo.value.vip ? '' : '开通') },
+  { text: '我的记录', icon: 'book', to: '/records-center' },
+  { text: '隐私设置', icon: 'eye-off', action: () => { showPrivacy.value = true } },
+  { text: '设置', icon: 'settings', to: '/settings' }
+]
+
+const onMenuClick = (item) => {
+  if (typeof item.action === 'function') {
+    item.action()
+    return
+  }
+  if (item.to) router.push(item.to)
+}
 
 const TAB_STATE_PATH = '/mine'
 const tabOwnerId = () => userStore.profile?.userId || ''
@@ -187,7 +165,6 @@ const tabOwnerId = () => userStore.profile?.userId || ''
 // 快照超过 30s 视为过期，恢复后仍静默刷新一次统计（见 tabState.TAB_STATE_FRESH_MS）。
 const tabRestore = restoreTabState(TAB_STATE_PATH, tabOwnerId(), (snapshot) => {
   if (snapshot.stats && typeof snapshot.stats === 'object') stats.value = snapshot.stats
-  if (snapshot.selectedBadge) selectedBadge.value = snapshot.selectedBadge
   if (snapshot.avatarFrameStyle && typeof snapshot.avatarFrameStyle === 'object') {
     avatarFrameStyle.value = snapshot.avatarFrameStyle
   }
@@ -206,7 +183,6 @@ const saveTabSnapshot = () => {
   tabStateSaved = true
   saveTabState(TAB_STATE_PATH, {
     stats: stats.value,
-    selectedBadge: selectedBadge.value,
     avatarFrameStyle: avatarFrameStyle.value,
     isCompanion: isCompanion.value
   })
@@ -217,10 +193,6 @@ onUnload(saveTabSnapshot)
 
 const loadVipItems = () => {
   try {
-    const savedBadge = localStorage.getItem('selectedBadge')
-    if (savedBadge) {
-      selectedBadge.value = JSON.parse(savedBadge)
-    }
     const savedFrame = localStorage.getItem('selectedAvatarFrame')
     if (savedFrame) {
       const frame = JSON.parse(savedFrame)
@@ -229,121 +201,26 @@ const loadVipItems = () => {
   } catch {}
 }
 
-const formatBalance = (balance) => {
-  return balance?.toFixed(2) || '0.00'
-}
-
 const goEditProfile = () => {
-  if (import.meta.env.DEV) console.log('编辑资料')
   router.push('/edit-profile')
 }
 
-const goFollows = () => {
-  router.push('/follows')
-}
-
-const goFans = () => {
-  router.push('/fans')
-}
-
-const goLikes = () => {
-  router.push('/likes-records')
-}
-
-const goVisitors = () => {
-  router.push('/visitors-records')
-}
-
-const goIncomeRecords = () => {
-  router.push('/income-records')
-}
-
-const goExpenseRecords = () => {
-  router.push('/expense-records')
-}
-
-const goWithdrawRecords = () => {
-  router.push('/withdraw-records')
-}
-
-const goRecharge = () => {
-  if (import.meta.env.DEV) console.log('进入充值页面')
-  router.push('/recharge')
-}
-
-const goWithdraw = () => {
-  router.push('/withdraw')
-}
-
-const goWallet = () => {
-  router.push('/wallet')
-}
-
-const goMyOrder = () => {
-  if (import.meta.env.DEV) console.log('查看我的订单')
-  router.push('/my-order')
-}
-
-// P1-12：发布需求后的管理入口（列表/详情/取消）
-const goMyDemand = () => {
-  router.push('/my-demand')
-}
-
-const goMyService = () => {
-  if (import.meta.env.DEV) console.log('查看我的服务')
-  router.push('/my-services')
-}
-
-const goApplyCompanion = () => {
-  if (import.meta.env.DEV) console.log('申请服务')
-  router.push('/companion-apply')
-}
-
-const goMyPosts = () => {
-  router.push('/my-dynamic')
-}
-
-const goMyAlbum = () => {
-  router.push('/my-album')
-}
-
-const goMyReserve = () => {
-  router.push('/my-reserve')
-}
-
-const goMyReports = () => {
-  router.push('/my-reports')
-}
-
-const goVip = () => {
-  if (import.meta.env.DEV) console.log('查看VIP会员')
-  router.push('/vip-center')
-}
-
-const goRecords = () => {
-  router.push('/records-center')
-}
-
-const goAiChat = () => {
-  router.push('/ai-chat')
-}
-
-const goTagManager = () => {
-  router.push('/tag-manager')
-}
-
-const goSettings = () => {
-  router.push('/settings')
-}
-
-const goCustomerService = () => {
-  router.push('/customer-service')
-}
+const goFollows = () => router.push('/follows')
+const goFans = () => router.push('/fans')
+const goLikes = () => router.push('/likes-records')
+const goVisitors = () => router.push('/visitors-records')
+const goCustomerService = () => router.push('/customer-service')
 
 const loadStats = async () => {
+  if (statsRequesting.value) return
+  statsRequesting.value = true
   try {
     const res = await authService.getUserStats()
-    const data = res?.data || res || {}
+    // getUserStats 走 silentAbort：超时 / 页面跳转中止时返回 null，
+    // 此时必须保留上一次统计，不能把关注/粉丝/获赞/访客当成空数据清零
+    if (!res) return
+    const data = res.data || res
+    lastStatsLoadedAt = Date.now()
     stats.value = {
       followCount: Number(data.followCount) || 0,
       fansCount: Number(data.fansCount) || 0,
@@ -352,12 +229,16 @@ const loadStats = async () => {
     }
   } catch (error) {
     console.error('加载个人统计失败:', error)
+  } finally {
+    statsRequesting.value = false
   }
 }
 
 // 返回个人中心时静默刷新统计与本地装扮（关注/粉丝等可能在其它页面变化）
 const refreshOnShow = () => {
   loadVipItems()
+  // 30s 节流：只节流统计请求，本地装扮读取无成本仍每次执行
+  if (Date.now() - lastStatsLoadedAt < STATS_REFRESH_MIN_INTERVAL) return
   loadStats()
 }
 
@@ -372,6 +253,7 @@ onMounted(() => {
   loadVipItems()
   loadStats()
 })
+
 // 首次 onShow 由 onMounted 首载，后续 onShow（返回本页）才静默刷新
 let __firstShow = true
 onShow(() => {
@@ -387,441 +269,271 @@ onShow(() => {
 </script>
 
 <style scoped>
-.content-container {
-  background: #fff;
-  margin: 12px 0 0;
-  padding: 20px;
-  border-radius: 0px;
+/* 内容壳口径（留白 / 模块间距）统一由 global.css 的 .page-content 提供 */
+
+/* 仅「我的」页：顶部导航行高单独 55px，不联动其他页面（其他页仍走 PageLayout 的 56px） */
+@media (max-width: 767px) {
+  .mine-page :deep(.page-nav-inner) {
+    height: 55px;
+    min-height: 55px;
+  }
+}
+
+.panel {
+  background: var(--card-bg, #fff);
+  border-radius: var(--card-radius, 12px);
+  border: var(--card-border, 1px solid var(--border));
   overflow: hidden;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
 }
 
 .user-info {
   display: flex;
   align-items: center;
+  /* 撑满导航行宽度，edit-btn 的 margin-left:auto 才能贴到最右 */
+  flex: 1;
+  min-width: 0;
+  gap: var(--space-md);
+}
+
+.avatar-frame {
+  width: 56px;
+  height: 56px;
+  border-radius: var(--radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  transition: transform var(--duration-slow) var(--ease-standard);
 }
 
 .avatar {
-  width: 80px;
-  height: 80px;
-  border-radius: 10px;
+  width: 52px;
+  height: 52px;
+  border-radius: var(--radius-md);
   object-fit: cover;
   cursor: pointer;
 }
 
-.avatar-frame {
-  width: 80px;
-  height: 80px;
-  border-radius: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-right: 16px;
-  flex-shrink: 0;
-  transition: all 0.3s;
-}
-
-.avatar-frame .avatar {
-  width: 74px;
-  height: 74px;
-  border-radius: 8px;
-  margin-right: 0;
-  border: none;
-}
-
 .info {
   flex: 1;
+  /* 允许收窄：昵称截断而不是挤压右侧编辑按钮 */
+  min-width: 0;
 }
 
 .name-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 6px;
+  gap: var(--space-xs);
+  margin-bottom: var(--space-2xs);
+  min-width: 0;
 }
 
 .nickname {
-  font-size: 20px;
-  font-weight: bold;
-  color: #fff;
+  font-size: var(--font-2xl);
+  font-weight: 700;
   max-width: 180px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.level-tag {
-  background-color: rgba(255, 255, 255, 0.3);
-  color: #fff;
-  font-size: 11px;
-  padding: 3px 8px;
-  border-radius: 12px;
+  flex-shrink: 1;
+  min-width: 0;
 }
 
 .vip-tag {
-  background: linear-gradient(135deg, #ffd700, #ff8c00);
+  flex: none;
+  background: var(--gradient-gold);
   color: #fff;
-  font-size: 11px;
-  padding: 3px 8px;
-  border-radius: 12px;
-}
-
-.badge-tag {
-  font-size: 11px;
+  font-size: var(--font-xs);
+  padding: 2px var(--space-xs);
+  border-radius: var(--radius-pill);
   font-weight: 600;
-  padding: 3px 10px;
-  border-radius: 10px;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  line-height: 1.4;
-}
-
-.badge-icon {
-  font-size: 12px;
 }
 
 .user-id {
-  font-size: 14px;
-  color: rgba(255,255,255,0.8);
+  font-size: var(--font-sm);
+  /* 导航标题文字色由 global.css 统一覆盖，这里只控制层级色 */
+  color: var(--text-muted);
+  opacity: 0.9;
 }
 
 .edit-btn {
-  background: linear-gradient(135deg, #fff 0%, #f0f0f0 100%);
-  color: var(--color-primary);
-  font-size: 14px;
-  font-weight: 500;
-  padding: 10px 20px;
-  border-radius: 10px;
-  cursor: pointer;
+  /* 胶囊统一缩小 20%（视觉与占位同步） */
+  zoom: var(--ui-scale);
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-left: 20px;
-  margin-right: 20px;
-  box-shadow: 0 4px 15px rgba(0,0,0,0.1);
-  transition: all 0.3s ease;
+  gap: var(--space-2xs);
+  flex: none;
+  white-space: nowrap;
+  margin-left: auto;
+  cursor: pointer;
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-pill);
+  /* 次级按钮：主色浅底，与渐变主按钮区分层级 */
+  background: var(--bg-primary-soft);
+  color: var(--color-primary);
+  font-size: var(--font-sm);
+  font-weight: 500;
+  transition: transform var(--duration-base) var(--ease-standard),
+    opacity var(--duration-fast) var(--ease-standard);
 }
 
-.edit-btn:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 6px 20px rgba(0,0,0,0.15);
+/* 抵消父级 zoom：图标自身缩放还原为 1，净效果随胶囊一起 0.8，与文字同比例 */
+.edit-btn .app-icon {
+  zoom: 1;
 }
 
 .edit-btn:active {
-  transform: translateY(0);
+  transform: scale(0.97);
 }
 
-.edit-icon {
-  font-size: 16px;
+.stats-panel {
+  /* 按检查器口径收紧：高度基准 50px、左右 4px、上下 0、上下 -2px 外边距。
+     用 min-height 而非固定 height：四格内容实际约 54px，固定高度会让
+     hover/active 背景被 .panel 的 overflow:hidden 裁掉底部几个像素。 */
+  min-height: 50px;
+  padding: 0 4px;
+  margin: -2px 0;
 }
 
-.stats-section {
+.stats-row {
   display: flex;
-  justify-content: space-around;
-  padding: 24px 0;
-  margin-top: 24px;
-  margin-bottom: 24px;
-  border-bottom: 1px solid #f0f0f0;
+  align-items: stretch;
 }
 
-.stat-item {
-  text-align: center;
-  cursor: pointer;
-}
-
-.stat-num {
-  display: block;
-  font-size: 20px;
-  font-weight: bold;
-  color: #333;
-  margin-bottom: 4px;
-}
-
-.stat-label {
-  font-size: 13px;
-  color: #999;
-}
-
-.stat-divider {
-  width: 1px;
-  height: 40px;
-  background-color: #f0f0f0;
-}
-
-.wallet-card {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  margin: 10px 0px;
-  padding: 10px 0px;
-  background: var(--gradient-primary);
-  border-radius: 16px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
-  cursor: pointer;
-  height: 70px;
-}
-
-.wallet-icon {
-  font-size: 40px;
-}
-
-.wallet-info {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.wallet-label {
+/* 「我的」页统计数字：14px / 400（只作用于本页，
+   RecordsCenter 等其他使用 StatTile 的页面保持原口径） */
+.stats-row :deep(.stat-num) {
   font-size: 14px;
-  color: rgba(255, 255, 255, 0.8);
+  font-weight: 400;
 }
 
-.wallet-balance {
-  font-size: 28px;
-  font-weight: bold;
-  color: #fff;
+/* 分隔线：由容器统一控制，StatTile 自身不关心在哪个位置 */
+.stats-row > *:not(:first-child) {
+  border-left: 1px solid var(--divider);
 }
 
-.wallet-unit {
-  font-size: 14px;
-  color: rgba(255, 255, 255, 0.7);
-}
-
-.wallet-arrow {
-  font-size: 24px;
-  color: rgba(255, 255, 255, 0.5);
-}
-
-.menu-section {
-  margin-top: -12px;
-  margin-bottom: -12px;
+.menu-panel {
+  padding: var(--space-2xs) 0;
 }
 
 .menu-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  grid-template-rows: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: 100%;
+  /* 最小高度 480px：5 行内容实际约 484px，固定 height 会让最后一行
+     底部内边距与 hover 背景被卡片 overflow:hidden 裁掉；改为随内容自适应 */
+  min-height: 480px;
+  box-sizing: border-box;
 }
 
-.menu-group {
-  background-color: #fff;
-  border-radius: 16px;
-  margin-bottom: 16px;
-  overflow: hidden;
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-}
-
-.menu-title {
-  padding: 16px 20px 12px;
-  font-size: 15px;
-  color: #333;
-  font-weight: bold;
-  border-bottom: 1px solid #f5f5f5;
-}
-
-.menu-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 16px 8px;
-  border-right: 1px solid #f5f5f5;
-  border-bottom: 1px solid #f5f5f5;
-  cursor: pointer;
-  transition: background-color 0.2s;
-  min-height: 100px;
-  gap: 8px;
-}
-
-.menu-item:nth-child(3n) {
-  border-right: none;
-}
-
-.menu-item:nth-last-child(-n+3) {
-  border-bottom: none;
-}
-
-.menu-item:last-child,
-.menu-item:nth-last-child(-n+2) {
-  border-bottom: none;
-}
-
-.menu-item:hover {
-  background-color: #fafafa;
-}
-
-.menu-icon {
-  font-size: 28px;
-}
-
-.menu-text {
-  font-size: 14px;
-  color: #333;
-}
-
-.menu-arrow {
-  display: none;
-}
-
-.tag.new {
-  background-color: #ff6b6b;
-  color: #fff;
-  font-size: 10px;
-  padding: 3px 8px;
-  border-radius: 6px;
-  margin-left: 8px;
-}
-
-.vip-badge {
-  background: linear-gradient(135deg, #ffd700, #ff8c00);
-  color: #fff;
-  font-size: 11px;
-  padding: 3px 10px;
-  border-radius: 12px;
-  margin-left: 8px;
-}
-
-.service-section {
-  padding-top: 16px;
+.service-panel {
+  height: 60px;
+  padding: 0 var(--space-md);
 }
 
 .service-item {
   display: flex;
   align-items: center;
-  padding: 16px;
+  gap: var(--space-sm);
+  height: 60px;
+  padding: var(--space-xs) 0;
   cursor: pointer;
-  transition: background-color 0.2s;
-  border-top: 1px solid #f0f0f0;
+  transition: opacity var(--duration-fast) var(--ease-standard);
 }
 
 .service-item:active {
-  background-color: #f9f9f9;
+  opacity: 0.7;
 }
 
 .service-icon {
-  font-size: 28px;
   width: 44px;
   height: 44px;
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, #667eea15, #764ba215);
-  border-radius: 12px;
-  margin-right: 14px;
+  background: var(--gradient-primary-soft);
+  color: var(--color-primary);
+  border-radius: var(--radius-md);
 }
 
 .service-info {
   flex: 1;
+  min-width: 0;
 }
 
 .service-name {
-  font-size: 15px;
-  font-weight: 500;
-  color: #333;
+  font-size: var(--font-base);
+  font-weight: 600;
+  color: var(--text-primary);
   margin-bottom: 2px;
 }
 
 .service-desc {
-  font-size: 13px;
-  color: #999;
+  font-size: var(--font-sm);
+  color: var(--text-muted);
 }
 
 .service-arrow {
-  font-size: 20px;
-  color: #ccc;
+  flex: none;
+  color: var(--text-hint);
 }
 
-/* PC 端我的页面优化（居中由 PageLayout 统一处理） */
 @media (min-width: 768px) {
-  .content-container {
-    padding: 20px 24px;
-  }
-
-  .user-info {
-    gap: 16px;
-  }
-
-  .avatar {
-    width: 72px;
-    height: 72px;
-  }
-
-  .avatar-frame {
-    width: 72px;
-    height: 72px;
-  }
-
-  .avatar-frame .avatar {
-    width: 66px;
-    height: 66px;
+  /* 桌面端三个面板通栏铺满：去掉圆角/阴影/边框，
+     与 Wallet.vue 的 balance-card 桌面端通栏基准保持一致 */
+  .panel {
+    border-radius: 0;
+    box-shadow: none;
+    border: none;
   }
 
   .nickname {
-    font-size: 18px;
+    font-size: var(--font-xl);
   }
 
   .edit-btn {
-    margin-left: auto;
-    margin-right: 0;
-    padding: 8px 16px;
-    font-size: 13px;
-  }
-
-  .stats-section {
-    padding: 20px 0;
-    gap: 16px;
-  }
-
-  .stat-num {
-    font-size: 18px;
-  }
-
-  .stat-label {
-    font-size: 12px;
-  }
-
-  .wallet-card {
-    margin: 0;
-    padding: 16px 20px;
-    margin-top: 16px;
-    height: auto;
-    min-height: 70px;
-  }
-
-  .wallet-balance {
-    font-size: 24px;
-  }
-
-  .menu-section {
-    padding: 0;
-  }
-
-  .menu-item {
-    padding: 14px 8px;
-    min-height: 90px;
-  }
-
-  .menu-icon {
-    font-size: 26px;
-  }
-
-  .menu-text {
-    font-size: 13px;
-  }
-
-  .service-section {
-    padding: 0;
-    padding-top: 16px;
-  }
-
-  .service-item {
-    padding: 14px 16px;
+    padding: var(--space-2xs) var(--space-sm);
   }
 }
 
-@media (min-width: 1024px) {
+/* 320 窄屏：昵称与 VIP/编辑按钮同排时宽度不足，改为 18px 两行展示，避免名字被截断 */
+@media (max-width: 359px) {
+  .nickname {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 18px;
+    line-height: 1.25;
+    max-width: 100%;
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+}
+
+/* 移动端昵称字号 14px（桌面端 18px）；放在窄屏规则之后，保持全移动端口径一致 */
+@media (max-width: 767px) {
+  .nickname {
+    font-size: var(--font-base);
+  }
+
+  .service-name {
+    font-size: var(--font-xs);
+  }
+
+  /* 统计格固定 80px 宽并整体居中（仅「我的」页，RecordsCenter 等其他 StatTile 页面不受影响） */
+  .stats-row {
+    justify-content: center;
+  }
+
+  .stats-row :deep(.stat-item) {
+    /* 基准 80px，窄屏（如 320）可等比收窄，避免 4×80 超出面板产生挤压/重叠 */
+    flex: 0 1 80px;
+    width: 80px;
+    min-width: 0;
+    /* 去掉圆角：分隔线改为直线上/下贯穿，避免相邻格圆角描边看起来相互叠压 */
+    border-radius: 0;
+  }
 }
 </style>

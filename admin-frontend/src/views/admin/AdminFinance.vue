@@ -49,12 +49,14 @@
         <button :class="['tab-btn', { active: activeTab === 'recharges' }]" @click="activeTab = 'recharges'">充值记录</button>
         <button :class="['tab-btn', { active: activeTab === 'withdraws' }]" @click="activeTab = 'withdraws'">提现记录</button>
         <button :class="['tab-btn', { active: activeTab === 'gifts' }]" @click="activeTab = 'gifts'">礼物记录</button>
+        <button :class="['tab-btn', { active: activeTab === 'redPackets' }]" @click="activeTab = 'redPackets'">红包记录</button>
         <button :class="['tab-btn', { active: activeTab === 'vip' }]" @click="activeTab = 'vip'">VIP套餐管理</button>
         <button :class="['tab-btn', { active: activeTab === 'recharge' }]" @click="activeTab = 'recharge'">充值金额</button>
       </div>
       <AdminRecharges v-show="activeTab === 'recharges'" />
       <AdminWithdraws v-show="activeTab === 'withdraws'" />
       <AdminGiftLogs v-show="activeTab === 'gifts'" />
+      <AdminRedPackets v-show="activeTab === 'redPackets'" />
       <AdminVipPackages v-show="activeTab === 'vip'" />
       <AdminRechargePackages v-show="activeTab === 'recharge'" />
     </template>
@@ -68,6 +70,7 @@ import { useToast } from '../../composables/useToast'
 import AdminRecharges from './AdminRecharges.vue'
 import AdminWithdraws from './AdminWithdraws.vue'
 import AdminGiftLogs from './AdminGiftLogs.vue'
+import AdminRedPackets from './AdminRedPackets.vue'
 import AdminVipPackages from './AdminVipPackages.vue'
 import AdminRechargePackages from './AdminRechargePackages.vue'
 const toast = useToast()

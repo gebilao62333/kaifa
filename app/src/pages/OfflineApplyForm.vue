@@ -14,13 +14,13 @@
         <text class="label-hint">（一句话介绍自己有助于展示）</text>
         <text class="select-btn" @click="emit('openPicker', 'skill')">选择常用 ›</text>
       </view>
-      <textarea class="form-textarea" v-model="modelValue.skillIntro" placeholder="声音特点/擅长位置/KD,技术特点/娱乐/技术陪/聊天/唱歌等"></textarea>
+      <textarea class="form-textarea" v-model="modelValue.skillIntro" placeholder="声音特点、擅长位置、KD、技术特点、娱乐、技术陪、聊天、唱歌等"></textarea>
     </view>
 
     <view class="form-item">
-      <label class="form-label">设置价格(币/次)</label>
+      <label class="form-label">设置价格（金币/次）</label>
       <view class="form-input-wrap">
-        <input type="number" class="form-input" v-model="modelValue.price" placeholder="输入你的价格" />
+        <input type="number" class="form-input" v-model.number="modelValue.price" placeholder="输入你的价格" min="1" max="9999" />
       </view>
     </view>
 
@@ -28,8 +28,8 @@
       <label class="form-label">语音介绍</label>
       <view class="audio-container">
         <view v-show="!modelValue.audioUrl" :class="['record-area', { recording: isRecording }]" @click="emit('toggleRecording')">
-          <view class="record-icon">🎤</view>
-          <view class="record-text">{{ isRecording ? '录音中...' : '点击录音' }}</view>
+          <view class="record-icon"><AppIcon name="mic" :size="40" style="color:var(--color-primary)" /></view>
+          <view class="record-text">{{ isRecording ? '录音中…' : '点击录音' }}</view>
           <view class="record-hint">{{ isRecording ? recordDuration + '秒' : '录制一段自我介绍' }}</view>
           <view class="record-wave" v-show="isRecording">
             <text></text><text></text><text></text><text></text><text></text>
@@ -38,7 +38,7 @@
         <view v-show="modelValue.audioUrl" class="audio-preview">
           <audio v-if="!isApp" :src="modelValue.audioUrl" controls class="audio-player"></audio>
           <view v-else class="audio-player app-audio-player" @click="emit('toggleAudioPlay')">
-            {{ audioPlaying ? '⏸️ 播放中' : '🔊 点击试听' }}
+            <AppIcon :name="audioPlaying ? 'pause' : 'volume-2'" :size="16" style="vertical-align:-2px" /> {{ audioPlaying ? '播放中' : '点击试听' }}
           </view>
           <button class="delete-audio-btn" @click="emit('deleteAudio')">删除重录</button>
         </view>
@@ -47,31 +47,14 @@
 
     <view class="form-item">
       <label class="form-label">上传图片（禁止盗用他人图片，发现将封号）</label>
-      <input type="file" ref="cameraInput" accept="image/*" capture="environment" style="display: none" @change="onImageChange" />
-      <input type="file" ref="galleryInput" accept="image/*" style="display: none" @change="onImageChange" />
       <view class="upload-area" @click="showImageSourceMenu">
         <image mode="aspectFit" v-if="modelValue.imageUrl" :src="modelValue.imageUrl" class="upload-preview" />
         <template v-else>
-          <view class="upload-icon">📷</view>
+          <view class="upload-icon"><AppIcon name="camera" :size="48" style="color:#999" /></view>
           <view class="upload-text">请上传与你技能等级相符的截图</view>
         </template>
       </view>
-      <view class="image-source-menu" v-if="showSourceMenu">
-        <view class="menu-mask" @click="showSourceMenu = false"></view>
-        <view class="menu-content">
-          <view class="menu-item" @click="selectCamera">
-            <text class="menu-icon">📷</text>
-            <text>拍照</text>
-          </view>
-          <view class="menu-item" @click="selectGallery">
-            <text class="menu-icon">🖼️</text>
-            <text>从相册选择</text>
-          </view>
-          <view class="menu-item cancel" @click="showSourceMenu = false">
-            <text>取消</text>
-          </view>
-        </view>
-      </view>
+      <ImageSourceSheet v-model="showSourceMenu" @camera="selectCamera" @gallery="selectGallery" />
     </view>
 
     <view class="form-actions">
@@ -79,64 +62,28 @@
     </view>
   </view>
   
-  <view class="permission-guide-container">
-    <view class="permission-guide-overlay" v-if="showPermissionGuide">
-      <view class="permission-guide-modal">
-        <view class="guide-header">
-          <text class="guide-icon">📷</text>
-          <h3 class="guide-title">相机权限</h3>
-        </view>
-        
-        <view class="guide-content">
-          <view class="guide-message">{{ permissionError.message }}</view>
-          
-          <view class="guide-steps" v-if="permissionError.errorType === 'denied'">
-            <view class="steps-title">如何开启权限：</view>
-            <view 
-              v-for="(step, index) in getPermissionGuideSteps('camera')" 
-              :key="index" 
-              class="step-item"
-            >
-              <text class="step-number">{{ step.step }}</text>
-              <text class="step-icon">{{ step.icon }}</text>
-              <text class="step-text">{{ step.text }}</text>
-            </view>
-          </view>
-          
-          <view class="guide-alternative">
-            <view class="alternative-title">或者您也可以：</view>
-            <view class="alternative-actions">
-              <button 
-                class="alternative-btn"
-                @click="handlePermissionAlternative"
-              >
-                从相册选择图片
-              </button>
-              <button 
-                class="continue-btn"
-                @click="handlePermissionContinue"
-              >
-                不使用相机继续
-              </button>
-            </view>
-          </view>
-        </view>
-        
-        <view class="guide-footer">
-          <button class="close-btn" @click="showPermissionGuide = false">关闭</button>
-        </view>
-      </view>
-    </view>
-  </view>
+  <PermissionGuide
+    v-model="showPermissionGuide"
+    type="camera"
+    :message="permissionError.message"
+    :error-type="permissionError.errorType"
+    :steps="getPermissionGuideSteps('camera')"
+    alternative-text="从相册选择图片"
+    @alternative="handlePermissionAlternative"
+  />
 </template>
 
 <script setup>
 import { ref, onMounted } from 'vue'
 import { usePermissions } from '../composables/usePermissions'
+import PermissionGuide from '../components/ui/PermissionGuide.vue'
+import ImageSourceSheet from '../components/ui/ImageSourceSheet.vue'
+import AppIcon from '@/components/AppIcon.vue'
 import regionService from '../services/regionService'
 import { uploadFile } from '../services/uploadService'
 import { chooseImages } from '../services/mediaPicker'
 import { isApp } from '../common/platform'
+import { openFilePicker } from '../utils/filePicker'
 import { toast } from '../composables/useToast'
 
 const props = defineProps({
@@ -154,8 +101,6 @@ const {
   getPermissionGuideSteps 
 } = usePermissions()
 
-const cameraInput = ref(null)
-const galleryInput = ref(null)
 const imageUploading = ref(false)
 const showSourceMenu = ref(false)
 const showPermissionGuide = ref(false)
@@ -245,7 +190,7 @@ const selectCamera = async () => {
   const result = await requestCameraPermission()
   
   if (result.granted) {
-    cameraInput.value?.click()
+    openFilePicker({ accept: 'image/*', capture: 'environment' }, onImageChange)
   } else {
     permissionError.value = {
       type: 'camera',
@@ -259,12 +204,12 @@ const selectCamera = async () => {
 const selectGallery = () => {
   showSourceMenu.value = false
   if (isApp) { pickImageFromApp(); return }
-  galleryInput.value?.click()
+  openFilePicker({ accept: 'image/*' }, onImageChange)
 }
 
 const handlePermissionAlternative = () => {
   showPermissionGuide.value = false
-  galleryInput.value?.click()
+  openFilePicker({ accept: 'image/*' }, onImageChange)
 }
 
 const handlePermissionContinue = () => {
@@ -274,7 +219,8 @@ const handlePermissionContinue = () => {
 
 <style scoped>
 .apply-body {
-  padding: 16px;
+  /* 水平方向跟随全站内边距口径：与上方 .service-tabs / .apply-status-bar 对齐 */
+  padding: 16px var(--page-gutter);
 }
 
 .form-item {
@@ -283,7 +229,7 @@ const handlePermissionContinue = () => {
 
 .form-label {
   font-size: 14px;
-  color: #333;
+  color: var(--text-primary);
   font-weight: 500;
   margin-bottom: 10px;
   display: block;
@@ -304,7 +250,7 @@ const handlePermissionContinue = () => {
 
 .label-hint {
   font-size: 12px;
-  color: #999;
+  color: var(--text-muted);
 }
 
 .select-btn {
@@ -319,27 +265,28 @@ const handlePermissionContinue = () => {
   justify-content: space-between;
   align-items: center;
   padding: 12px 16px;
-  background: #f8f9fa;
+  background: var(--surface-sunken, #f8f9fa);
   border-radius: 12px;
   font-size: 14px;
-  color: #333;
+  color: var(--text-primary);
   cursor: pointer;
 }
 
 .select-arrow {
-  font-size: 20px;
-  color: #999;
+  font-size: var(--font-xl);
+  color: var(--text-muted);
 }
 
 .form-input-wrap {
-  background: #f8f9fa;
+  background: var(--surface-sunken, #f8f9fa);
   border-radius: 12px;
   padding: 0 16px;
 }
 
 .form-input {
   width: 100%;
-  padding: 12px 0;
+  height: 44px;
+  padding: 0;
   background: transparent;
   border: none;
   font-size: 14px;
@@ -349,7 +296,7 @@ const handlePermissionContinue = () => {
 .form-textarea {
   width: 100%;
   padding: 12px 16px;
-  background: #f8f9fa;
+  background: var(--surface-sunken, #f8f9fa);
   border: none;
   border-radius: 12px;
   font-size: 14px;
@@ -365,9 +312,9 @@ const handlePermissionContinue = () => {
   align-items: center;
   justify-content: center;
   padding: 40px;
-  background: #f8f9fa;
+  background: var(--surface-sunken, #f8f9fa);
   border-radius: 12px;
-  border: 2px dashed #ddd;
+  border: 2px dashed var(--border-strong);
   cursor: pointer;
   position: relative;
   overflow: hidden;
@@ -381,13 +328,12 @@ const handlePermissionContinue = () => {
 }
 
 .upload-icon {
-  font-size: 48px;
   margin-bottom: 12px;
 }
 
 .upload-text {
   font-size: 14px;
-  color: #666;
+  color: var(--text-secondary);
 }
 
 .audio-container {
@@ -427,7 +373,7 @@ const handlePermissionContinue = () => {
 .record-wave text {
   width: 4px;
   height: 24px;
-  background: white;
+  background: var(--surface, #fff);
   border-radius: 2px;
   animation: wave 0.5s ease-in-out infinite;
   transform-origin: center bottom;
@@ -448,7 +394,7 @@ const handlePermissionContinue = () => {
   flex-direction: column;
   gap: 12px;
   padding: 16px;
-  background: #f8f9fa;
+  background: var(--surface-sunken, #f8f9fa);
   border-radius: 12px;
 }
 
@@ -460,8 +406,8 @@ const handlePermissionContinue = () => {
 .app-audio-player {
   padding: 10px;
   text-align: center;
-  background: #fff;
-  border: 1px solid #e5e5e5;
+  background: var(--surface, #fff);
+  border: 1px solid var(--border-strong);
   border-radius: 8px;
   font-size: 14px;
   color: #f5576c;
@@ -478,7 +424,6 @@ const handlePermissionContinue = () => {
 }
 
 .record-icon {
-  font-size: 40px;
   margin-bottom: 8px;
 }
 
@@ -497,7 +442,7 @@ const handlePermissionContinue = () => {
 .form-actions {
   margin-top: 24px;
   padding-top: 16px;
-  border-top: 1px solid #f0f0f0;
+  border-top: 1px solid var(--divider);
 }
 
 .submit-btn {
@@ -512,256 +457,18 @@ const handlePermissionContinue = () => {
   cursor: pointer;
 }
 
-.image-source-menu {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 1000;
-}
-
-.menu-mask {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
-}
-
-.menu-content {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  background: white;
-  border-radius: 16px 16px 0 0;
-  padding: 8px 0 24px;
-  animation: slideUp 0.3s ease;
-}
-
-@keyframes slideUp {
-  from {
-    transform: translateY(100%);
-  }
-  to {
-    transform: translateY(0);
+/* 移动端表单标签统一 13px */
+@media (max-width: 767px) {
+  .form-label {
+    font-size: var(--font-sm);
   }
 }
 
-.menu-item {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 16px 24px;
-  font-size: 16px;
-  color: #333;
-  cursor: pointer;
-  transition: background 0.2s;
-}
-
-.menu-item:active {
-  background: #f5f5f5;
-}
-
-.menu-item.cancel {
-  margin-top: 8px;
-  border-top: 1px solid #f0f0f0;
-  color: #999;
-}
-
-.menu-icon {
-  font-size: 24px;
-}
-
-.permission-guide-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.6);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 2000;
-  padding: 20px;
-}
-
-.permission-guide-modal {
-  background: white;
-  border-radius: 16px;
-  width: 100%;
-  max-width: 400px;
-  overflow: hidden;
-  animation: modalSlideUp 0.3s ease;
-}
-
-@keyframes modalSlideUp {
-  from {
-    opacity: 0;
-    transform: translateY(20px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
+/* 桌面端跟随首页通栏基准：横向留白归零 */
+@media (min-width: 768px) {
+  .apply-body {
+    padding: 16px 0;
   }
 }
 
-.guide-header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 20px;
-  background: var(--gradient-primary);
-  color: white;
-}
-
-.guide-icon {
-  font-size: 32px;
-}
-
-.guide-title {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 600;
-}
-
-.guide-content {
-  padding: 20px;
-}
-
-.guide-message {
-  margin: 0 0 16px;
-  font-size: 14px;
-  color: #666;
-  line-height: 1.6;
-}
-
-.guide-steps {
-  background: #f8f9fa;
-  border-radius: 12px;
-  padding: 16px;
-  margin-bottom: 16px;
-}
-
-.steps-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: #333;
-  margin-bottom: 12px;
-}
-
-.step-item {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  margin-bottom: 12px;
-}
-
-.step-item:last-child {
-  margin-bottom: 0;
-}
-
-.step-number {
-  width: 20px;
-  height: 20px;
-  background: var(--color-primary);
-  color: white;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 12px;
-  font-weight: 600;
-  flex-shrink: 0;
-}
-
-.step-icon {
-  font-size: 16px;
-  flex-shrink: 0;
-}
-
-.step-text {
-  font-size: 13px;
-  color: #666;
-  line-height: 1.5;
-}
-
-.guide-alternative {
-  border-top: 1px solid #f0f0f0;
-  padding-top: 16px;
-}
-
-.alternative-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: #333;
-  margin-bottom: 12px;
-}
-
-.alternative-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.alternative-btn {
-  width: 100%;
-  padding: 12px;
-  background: var(--gradient-primary);
-  color: white;
-  border: none;
-  border-radius: 10px;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: opacity 0.2s;
-}
-
-.alternative-btn:active {
-  opacity: 0.8;
-}
-
-.continue-btn {
-  width: 100%;
-  padding: 12px;
-  background: #f8f9fa;
-  color: #666;
-  border: none;
-  border-radius: 10px;
-  font-size: 14px;
-  cursor: pointer;
-  transition: background 0.2s;
-}
-
-.continue-btn:active {
-  background: #f0f0f0;
-}
-
-.guide-footer {
-  display: flex;
-  gap: 12px;
-  padding: 16px 20px;
-  background: #f8f9fa;
-  border-top: 1px solid #f0f0f0;
-}
-
-.close-btn {
-  flex: 1;
-  padding: 12px;
-  background: white;
-  color: #666;
-  border: 1px solid #ddd;
-  border-radius: 10px;
-  font-size: 14px;
-  cursor: pointer;
-  transition: background 0.2s;
-}
-
-.close-btn:active {
-  background: #f5f5f5;
-}
 </style>

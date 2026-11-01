@@ -72,6 +72,27 @@ describe('common/route - uni-app 路由兼容层', () => {
     expect(route.router.resolve('/chat-room/3')).toMatchObject({ route: { name: 'ChatRoom' }, params: { id: '3' } })
   })
 
+  it('resolve 兼容不带前导斜杠的旧路径（Home 快捷入口 companion-list?type=offline）', () => {
+    expect(route.router.resolve('companion-list?type=offline')).toMatchObject({
+      route: { name: 'CompanionList' },
+      query: { type: 'offline' }
+    })
+    expect(route.router.resolve('companion-list?type=online')).toMatchObject({
+      route: { name: 'CompanionList' },
+      query: { type: 'online' }
+    })
+    // 对象形式同样补斜杠，避免未知调用方继续踩坑
+    expect(route.router.resolve({ path: 'settings' })).toMatchObject({ route: { name: 'Settings' } })
+  })
+
+  it('push 不带前导斜杠的旧路径（含 query）时跳到正确页面而不是相对路径 404', () => {
+    localStorage.setItem('token', 'abc')
+    route.router.push('companion-list?type=online')
+    expect(global.uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/CompanionList?type=online' })
+    expect(route.useRoute().name).toBe('CompanionList')
+    expect(route.useRoute().query.type).toBe('online')
+  })
+
   it('router.options.history.state.back：按页面栈深度判断能否返回（通话页 safeBack 依赖）', () => {
     global.getCurrentPages = vi.fn(() => [{ route: 'pages/Home', options: {} }])
     expect(route.router.options.history.state.back).toBe(false)

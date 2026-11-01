@@ -4,9 +4,13 @@ jest.mock('../../../src/services', () => ({
   gamesService: {
     getCategories: jest.fn(),
     getCompanions: jest.fn(),
+    getHotRecommendCompanions: jest.fn(),
+    getHomeRecommendCompanions: jest.fn(),
     searchCompanions: jest.fn(),
-    createOrder: jest.fn(),
+    getPool: jest.fn(),
     grabOrder: jest.fn(),
+    acceptOrder: jest.fn(),
+    rejectOrder: jest.fn(),
     startOrder: jest.fn(),
     completeOrder: jest.fn(),
     cancelOrder: jest.fn(),
@@ -103,6 +107,49 @@ describe('Controller - Games', () => {
 
       expect(gamesService.getCompanions).toHaveBeenCalledWith(1, 1, 10, { serviceType: undefined, sort: undefined });
     });
+
+    it('scene=hot 走交友热榜（口号用户∪审核搭子 Top15），不进分类浏览分支', async () => {
+      gamesService.getHotRecommendCompanions.mockResolvedValue({ list: [{ userId: 5 }], total: 1 });
+
+      const req = mockReq({ query: { scene: 'hot', page: '1', pageSize: '15' } });
+      const res = mockRes();
+
+      await gamesController.getCompanions(req, res);
+
+      expect(gamesService.getHotRecommendCompanions).toHaveBeenCalled();
+      expect(gamesService.getCompanions).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(200);
+    });
+
+    it('scene=recommend 已配置运营推荐位时按配置下发，不进分类浏览分支', async () => {
+      gamesService.getHomeRecommendCompanions.mockResolvedValue({ configured: true, list: [{ userId: 7 }], total: 1 });
+
+      const req = mockReq({ query: { scene: 'recommend', page: '1', pageSize: '6' } });
+      const res = mockRes();
+
+      await gamesController.getCompanions(req, res);
+
+      expect(gamesService.getHomeRecommendCompanions).toHaveBeenCalledWith(1, 6);
+      expect(gamesService.getCompanions).not.toHaveBeenCalled();
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({ code: 200, data: expect.objectContaining({ configured: true }) })
+      );
+    });
+
+    it('scene=recommend 未配置时回落默认列表并带 configured=false 标记', async () => {
+      gamesService.getHomeRecommendCompanions.mockResolvedValue({ configured: false, list: [], total: 0 });
+      gamesService.getCompanions.mockResolvedValue({ list: [{ userId: 9 }], total: 1 });
+
+      const req = mockReq({ query: { scene: 'recommend', page: '2', pageSize: '6' } });
+      const res = mockRes();
+
+      await gamesController.getCompanions(req, res);
+
+      expect(gamesService.getCompanions).toHaveBeenCalledWith(null, 2, 6, {});
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({ code: 200, data: expect.objectContaining({ configured: false }) })
+      );
+    });
   });
 
   // ==================== searchCompanions ====================
@@ -129,56 +176,6 @@ describe('Controller - Games', () => {
       await gamesController.searchCompanions(req, res);
 
       expect(gamesService.searchCompanions).toHaveBeenCalledWith('大神', 2, 1, 20);
-    });
-  });
-
-  // ==================== createOrder ====================
-  describe('createOrder', () => {
-    it('should reject empty targetUserId or gameId', async () => {
-      const req = mockReq({ body: { gameId: 1 } });
-      const res = mockRes();
-
-      await gamesController.createOrder(req, res);
-
-      expect(res.status).toHaveBeenCalledWith(400);
-    });
-
-    it('should create order successfully', async () => {
-      const mockOrder = { id: 1, orderNo: 'DD20240101001', totalPrice: 60 };
-      gamesService.createOrder.mockResolvedValue(mockOrder);
-
-      const req = mockReq({ body: { targetUserId: 2, gameId: 1, num: 2 } });
-      const res = mockRes();
-
-      await gamesController.createOrder(req, res);
-
-      expect(gamesService.createOrder).toHaveBeenCalledWith(100001, 2, 1, 2, undefined);
-      expect(res.status).toHaveBeenCalledWith(200);
-      expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({ message: '下单成功' })
-      );
-    });
-
-    it('should default num to 1', async () => {
-      gamesService.createOrder.mockResolvedValue({ id: 1 });
-      const req = mockReq({ body: { targetUserId: 2, gameId: 1 } });
-      const res = mockRes();
-
-      await gamesController.createOrder(req, res);
-
-      expect(gamesService.createOrder).toHaveBeenCalledWith(100001, 2, 1, 1, undefined);
-    });
-
-    it('should create an open bounty order when targetUserId is absent but price is given', async () => {
-      gamesService.createOrder.mockResolvedValue({ id: 9 });
-      const req = mockReq({ body: { gameId: 1, price: 30, num: 2 } });
-      const res = mockRes();
-
-      await gamesController.createOrder(req, res);
-
-      // 悬赏单：targetUserId 传 0，进入派单池等待抢单
-      expect(gamesService.createOrder).toHaveBeenCalledWith(100001, 0, 1, 2, 30);
-      expect(res.status).toHaveBeenCalledWith(200);
     });
   });
 
@@ -217,6 +214,41 @@ describe('Controller - Games', () => {
     });
   });
 
+  // ==================== acceptOrder / rejectOrder ====================
+  describe('acceptOrder / rejectOrder', () => {
+    it('acceptOrder rejects empty orderId', async () => {
+      const res = mockRes();
+      await gamesController.acceptOrder(mockReq({ body: {} }), res);
+      expect(res.status).toHaveBeenCalledWith(400);
+    });
+
+    it('acceptOrder succeeds and maps errors to 422', async () => {
+      gamesService.acceptOrder.mockResolvedValue(true);
+      const ok = mockRes();
+      await gamesController.acceptOrder(mockReq({ body: { orderId: '9' } }), ok);
+      expect(gamesService.acceptOrder).toHaveBeenCalledWith(100001, 9);
+      expect(ok.status).toHaveBeenCalledWith(200);
+
+      gamesService.acceptOrder.mockRejectedValue(new Error('订单状态不正确'));
+      const err = mockRes();
+      await gamesController.acceptOrder(mockReq({ body: { orderId: 9 } }), err);
+      expect(err.status).toHaveBeenCalledWith(422);
+    });
+
+    it('rejectOrder validates, passes reason and returns refundAmount', async () => {
+      gamesService.rejectOrder.mockResolvedValue({ refundAmount: 60 });
+      const res = mockRes();
+      await gamesController.rejectOrder(mockReq({ body: { orderId: '9', reason: '临时有事' } }), res);
+      expect(gamesService.rejectOrder).toHaveBeenCalledWith(100001, 9, '临时有事');
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ data: { refundAmount: 60 } }));
+
+      const missing = mockRes();
+      await gamesController.rejectOrder(mockReq({ body: {} }), missing);
+      expect(missing.status).toHaveBeenCalledWith(400);
+    });
+  });
+
   // ==================== startOrder ====================
   describe('startOrder', () => {
     it('should reject empty orderId', async () => {
@@ -239,7 +271,7 @@ describe('Controller - Games', () => {
       expect(gamesService.startOrder).toHaveBeenCalledWith(100001, 1);
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({ message: '已开始陪玩' })
+        expect.objectContaining({ message: '已开始搭子' })
       );
     });
   });
@@ -257,7 +289,7 @@ describe('Controller - Games', () => {
       expect(gamesService.completeOrder).toHaveBeenCalledWith(100001, 1);
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({ message: '已完成陪玩' })
+        expect.objectContaining({ message: '已完成搭子' })
       );
     });
   });
@@ -384,7 +416,8 @@ describe('Controller - Games', () => {
 
       await gamesController.getApplyStatus(req, res);
 
-      expect(gamesService.getApplyStatus).toHaveBeenCalledWith(100001);
+      // 控制器固定透传 (userId, serviceType)；未带 query 时第二参为 undefined
+      expect(gamesService.getApplyStatus).toHaveBeenCalledWith(100001, undefined);
       expect(res.status).toHaveBeenCalledWith(200);
     });
 

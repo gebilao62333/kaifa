@@ -82,8 +82,13 @@ function collectConfigRisks() {
     warnings.push(`SMS_APP_ID 已配置但缺少 ${missing}：验证码/通知短信将无法下发`);
   }
   if (config.sms && config.sms.testMode) {
-  warnings.push('SMS_TEST_MODE=true：验证码会直接回传给调用方，仅限内测/演示；正式上线请关闭并配置短信通道');
-}
+    warnings.push('SMS_TEST_MODE=true：验证码直接回传（内测/演示模式），上线关闭并接入短信通道');
+  }
+  // 生产未配置完整短信凭据：sendSMS 会回传验证码兜底，属刻意设计（正式短信凭据就绪后自动切换），
+  // 但必须在启动时显式告警，避免运维误以为已在发真实短信。
+  if (config.nodeEnv === 'production' && config.sms && !(config.sms.appId && config.sms.secretId && config.sms.secretKey)) {
+    warnings.push('生产环境未配置完整短信通道（SMS_APP_ID/SMS_SECRET_ID/SMS_SECRET_KEY），验证码将由后端回传（存在账号接管风险，配置真实短信后自动切换）');
+  }
 
 if (config.admin && config.admin.emergencyLogin) {
     warnings.push('ADMIN_EMERGENCY_LOGIN=true：环境变量应急管理员登录已开启，创建正式管理员后请立即改为 false');
@@ -336,7 +341,7 @@ app.get('/api/test', (req, res) => {
     message: 'API测试成功',
     data: {
       service: 'eu搭子',
-      features: ['聊天', '礼物', '游戏陪玩', '派对', '社交圈子'],
+      features: ['聊天', '礼物', '游戏搭子', '派对', '社交圈子'],
       mode: config.useMockDb ? 'mock' : 'production'
     }
   });
@@ -380,6 +385,23 @@ app.use((req, res) => {
 
 // 错误处理
 app.use((err, req, res, next) => {
+  // BUG-02：请求体解析失败（非法 JSON/超出大小限制）是客户端问题，
+  // 此前被兜底成 500「服务器内部错误」，既误导调用方也掩盖真实原因。
+  if (err && (err.type === 'entity.parse.failed'
+    || (err instanceof SyntaxError && err.status === 400 && 'body' in err))) {
+    if (logger && logger.warn) logger.warn('请求体解析失败', { method: req.method, url: req.url });
+    return res.status(400).json({
+      code: 400,
+      message: '请求体格式不正确'
+    });
+  }
+  if (err && err.type === 'entity.too.large') {
+    return res.status(413).json({
+      code: 413,
+      message: '请求体过大'
+    });
+  }
+
   const errorMsg = '服务器错误';
   if (logger && logger.error) {
     logger.error(errorMsg, err);
@@ -502,6 +524,14 @@ const startServer = async () => {
       } catch (e) {
         console.log('⚠️  聊天自动撤回清理器启动失败:', e.message);
       }
+
+      // 待接单订单/待确认预约超时清理器（超时自动取消并全额退款）
+      try {
+        const pendingExpiryCleanup = require('./src/services/pendingExpiryCleanup');
+        pendingExpiryCleanup.startPendingExpiryCleanup();
+      } catch (e) {
+        console.log('⚠️  待处理超时清理器启动失败:', e.message);
+      }
     });
 
   } catch (error) {
@@ -543,6 +573,8 @@ process.on('SIGTERM', async () => {
     callCleanup.stopCallRecordCleanup();
     const chatRecallCleanup = require('./src/services/chatAutoRecallCleanup');
     chatRecallCleanup.stopChatAutoRecallCleanup();
+    const pendingExpiryCleanup = require('./src/services/pendingExpiryCleanup');
+    pendingExpiryCleanup.stopPendingExpiryCleanup();
   } catch (e) { /* ignore */ }
   server.close(() => {
     const closeMsg = '服务器已关闭';
