@@ -33,10 +33,18 @@ pnpm task:context    # 查看上下文使用量（70% 阈值）
 - `DEPLOY-H5.md`：替换 nginx 旧 H5 的说明
 - `PACKAGING.md`：HBuilderX Android 打包说明
 
-## 线上环境（2026-10-20 已部署）
+## 线上环境（2026-10-20 已部署；2026-12-19 入口更正）
 
-- H5 / 管理后台 / API：`https://fazwhznenrqo.sealoshzh.site`；线上镜像 `kaifa-app:v1.0.11`
+- H5 / 管理后台 / API：`https://fazwhznenrqo.sealoshzh.site`；线上镜像 `kaifa-app:v1.0.11`（**均为 2026-10 杭州首署时点记录**，该旧环境当前是否仍对外无法从本机终判）
+- **【2026-12-19 更正】当前实测准生产入口**：`https://obopxgormcoo.sealosbja.site`（管理端 `/admin/`；北京 devbox 沙箱 `devbox-reufebykdrqt` → `:8080` `server-web.mjs` → 后端 `:3000`，数据面为 `ns-i1sb3p61` 托管 test-db1 / test-db / test-db2）。该入口经 `/api/health` 三依赖 up、管理员登录 200 与只读库计数（49 表 / 55 用户）证实；拓扑、口令处置与应急 / `ADMIN_TOKEN` 终态见根目录《Sealos部署核对清单.md》§九
 - 部署事实记录：`deploy/sealos/DEPLOYED-2026-10-20.md`；唯一上线核对表：根目录 `Sealos部署核对清单.md`
+
+## 响应式与跨浏览器口径（2026-12-20 更新）
+
+- **手机/平板一律流体布局**：`<768px` 走移动端流体；`≥768px` 的桌面 800×1200 画布缩放模式**额外要求** `(hover: hover) and (pointer: fine)`（[global.css](src/styles/global.css) 的 `#ifdef H5` 块与 [main.js](src/main.js) 的 `--app-scale` 计算同口径）。这样手机开启浏览器「PC 标识 / 请求桌面版」时视口虽被报成 ≥768px，也不会被压成小画布（夸克实测缺陷，见《前端功能差异清单》§11.16）。
+- **高度单位一律 `vh` + `dvh` 双写**：`dvh` 在不支持的内核里整条规则失效会导致高度链塌陷（底栏错位、底部空白），新增全屏容器时先写 `100vh` 再写 `100dvh`。
+- **禁止硬编码固定宽度**：内容行/卡片用 `width: 100%` 或 `min()`/`calc()`，避免「固定 px + 容器 padding」在 320~360 视口溢出。
+- 卡片列数断点为设计行为：搭子卡片 `≥375px` 3 列、`<375px` 2 列（[CompanionCard.vue](src/components/ui/CompanionCard.vue)），不同机型列数不同属预期。
 
 ## 迁移完整性（2026-10-21 复核；结构层已 1:1，功能层缺口已收口）
 

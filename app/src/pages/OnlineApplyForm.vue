@@ -311,8 +311,8 @@ const handlePermissionContinue = () => {
 
 <style scoped>
 .apply-body {
-  /* 水平方向跟随全站内边距口径：与上方 .service-tabs / .apply-status-bar 对齐 */
-  padding: 16px var(--page-gutter);
+  /* 与全站二级页同口径：内容通栏铺满，卡片贴边 */
+  padding: 16px 0;
 }
 
 .form-item {
@@ -462,7 +462,9 @@ const handlePermissionContinue = () => {
   will-change: transform;
 }
 
-.record-wave text {
+/* H5 把 <text> 编译成 <uni-text>，只写 text 标签选择器匹配数为 0（波形柱会塌成 0 尺寸） */
+.record-wave text,
+.record-wave uni-text {
   width: 4px;
   height: 24px;
   background: var(--surface, #fff);
@@ -471,10 +473,10 @@ const handlePermissionContinue = () => {
   transform-origin: center bottom;
 }
 
-.record-wave text:nth-child(2) { animation-delay: 0.1s; }
-.record-wave text:nth-child(3) { animation-delay: 0.2s; }
-.record-wave text:nth-child(4) { animation-delay: 0.3s; }
-.record-wave text:nth-child(5) { animation-delay: 0.4s; }
+.record-wave text:nth-child(2), .record-wave uni-text:nth-child(2) { animation-delay: 0.1s; }
+.record-wave text:nth-child(3), .record-wave uni-text:nth-child(3) { animation-delay: 0.2s; }
+.record-wave text:nth-child(4), .record-wave uni-text:nth-child(4) { animation-delay: 0.3s; }
+.record-wave text:nth-child(5), .record-wave uni-text:nth-child(5) { animation-delay: 0.4s; }
 
 @keyframes wave {
   0%, 100% { transform: scaleY(0.4); }
@@ -557,10 +559,12 @@ const handlePermissionContinue = () => {
 }
 
 /* 桌面端跟随首页通栏基准：横向留白归零 */
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .apply-body {
     padding: 16px 0;
   }
 }
+/* #endif */
 
 </style>

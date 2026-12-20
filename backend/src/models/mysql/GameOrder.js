@@ -75,6 +75,12 @@ const GameOrder = sequelize.define('xn_game_order', {
     allowNull: true,
     field: 'appeal_reason'
   },
+  // §8.8-③：搭子拒单原因（此前只进通知，订单表无列）
+  reject_reason: {
+    type: DataTypes.STRING(255),
+    allowNull: true,
+    field: 'reject_reason'
+  },
   appeal_time: {
     type: DataTypes.INTEGER(10),
     defaultValue: 0,

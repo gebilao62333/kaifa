@@ -73,8 +73,10 @@ import { callService } from '../services/callService';
 import { webrtcCallService } from '../services/webrtcCallService';
 import { socketService } from '../services/socketService';
 import { trtcRoomService } from '../services/trtcRoomService';
-import { isNativeCallAvailable } from '../services/nativeCallAdapter';
+import { isNativeCallAvailable, nativeSwitchCamera } from '../services/nativeCallAdapter';
 import AppIcon from '../components/AppIcon.vue';
+// U-30：通话页统一走 common/storage（App 端 uni.storage 与 localStorage 双写双读）
+import storage from '@/common/storage';
 
 const route = useRoute();
 const router = useRouter();
@@ -155,9 +157,9 @@ const bindStream = (el, stream) => {
 
 const initCall = async () => {
   callerId.value = route.params.id;
-  callerName.value = localStorage.getItem('callTargetName') || `用户${callerId.value}`;
+  callerName.value = storage.getItem('callTargetName') || `用户${callerId.value}`;
 
-  const saved = localStorage.getItem('callSettings');
+  const saved = storage.getItem('callSettings');
   if (saved) {
     const settings = JSON.parse(saved);
     // video 开关关闭时为免费通话，单价为 0
@@ -227,7 +229,7 @@ const initCall = async () => {
       const modeFromQuery = route.query.mode;
       const useWebRTC = modeFromQuery
         ? modeFromQuery === 'webrtc'
-        : (callService.currentMode === 'webrtc' || localStorage.getItem('_pendingCallMode') === 'webrtc');
+        : (callService.currentMode === 'webrtc' || storage.getItem('_pendingCallMode') === 'webrtc');
       callMode.value = useWebRTC ? 'webrtc' : 'trtc';
 
       if (useWebRTC) {
@@ -313,7 +315,8 @@ const toggleVideo = () => {
 };
 
 const switchCamera = () => {
-  callService.switchCamera();
+  // 「切换」按钮仅在 App 原生通话通道显示，由原生 SDK 切换前后摄像头
+  nativeSwitchCamera();
 };
 
 const hangup = async () => {
@@ -364,6 +367,7 @@ onUnmounted(() => {
 
 <style scoped>
 .call-page {
+  min-height: 100vh;
   min-height: 100dvh;
   background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
   display: flex;
@@ -371,12 +375,14 @@ onUnmounted(() => {
 }
 
 /* 桌面端 uni-app 壳固定 1200px，100dvh 只等于浏览器视口高度，底部会留空 */
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .call-page {
     min-height: 100%;
     height: 100%;
   }
 }
+/* #endif */
 
 .call-header {
   padding: 60px 20px 30px;

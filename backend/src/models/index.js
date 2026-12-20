@@ -30,6 +30,8 @@ const Banner = require('./mysql/Banner');
 const SplashScreen = require('./mysql/SplashScreen');
 const RechargePackage = require('./mysql/RechargePackage');
 const Card = require('./mysql/Card');
+// 卡密核销流水（B-18：谁/何时/哪张卡/多少金币）
+const CardRedemptionLog = require('./mysql/CardRedemptionLog');
 const Withdraw = require('./mysql/Withdraw');
 const VirtualUser = require('./mysql/VirtualUser');
 const VirtualChatHistory = require('./mysql/VirtualChatHistory');
@@ -50,6 +52,8 @@ const Notice = require('./mysql/Notice');
 const AdminOperationLog = require('./mysql/AdminOperationLog');
 // 钱包资金流水（提现扣款/退款账本，T-3 对账依据）
 const WalletLog = require('./mysql/WalletLog');
+// 推荐热门（上热门）购买记录：场景 × 1~12 小时置顶展示
+const RecommendBoost = require('./mysql/RecommendBoost');
 
 // ==================== MongoDB 模型 ====================
 const ChatMessage = require('./mongo/ChatMessage');
@@ -88,6 +92,7 @@ module.exports = {
   SplashScreen,
   RechargePackage,
   Card,
+  CardRedemptionLog,
   Withdraw,
   VirtualUser,
   VirtualChatHistory,
@@ -101,6 +106,7 @@ module.exports = {
   Notice,
   AdminOperationLog,
   WalletLog,
+  RecommendBoost,
   VipPackage,
   VipOrder,
   Admin,

@@ -225,19 +225,11 @@ onShow(() => {
 </script>
 
 <style scoped>
-/* 记录中心页返回按钮单独设为 30×30，不影响其他页面 */
-:deep(.back-btn) {
-  width: 30px !important;
-  height: 30px !important;
-  min-width: 30px !important;
-  min-height: 30px !important;
-}
-
 .content {
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
-  padding: var(--space-sm) var(--page-gutter) 0;
+  padding: var(--space-sm) 0 0;
 }
 
 .record-list {
@@ -287,9 +279,11 @@ onShow(() => {
 }
 
 /* 桌面端标签组居中，移动端保持横滑（避免居中后左侧标签被裁） */
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .content {
     padding: var(--space-sm) 0 0;
   }
 }
+/* #endif */
 </style>

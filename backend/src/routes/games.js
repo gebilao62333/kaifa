@@ -1,7 +1,16 @@
 const express = require('express');
 const router = express.Router();
 const gamesController = require('../controllers/games');
-const { authMiddleware, optionalAuth, validate, LIMITS } = require('../middlewares');
+const recommendBoostController = require('../controllers/recommendBoost');
+const { authMiddleware, optionalAuth, validate, validateQuery, LIMITS } = require('../middlewares');
+
+// P3-01：公开搜索原先对 keyword 无长度上限，2000 字符也会直接进 LIKE 查询并落日志。
+// 在入口按 50 字符拦截（正常搜索词远小于该值），避免超长输入放大查询与日志开销。
+const searchCompanionsQuerySchema = {
+  fields: {
+    keyword: { type: 'string', maxLength: 50 }
+  }
+};
 
 // 《未完成事项清单》B-13：搭子订单/服务写接口统一入参校验
 const orderIdSchema = {
@@ -61,6 +70,14 @@ const serviceIdSchema = {
   required: ['serviceId'],
   fields: { serviceId: { type: 'integer', min: 1, max: LIMITS.ID_MAX } }
 };
+// 推荐热门：场景只接受四个固定值，时长只接受 1~12 小时整数
+const recommendBoostSchema = {
+  required: ['scene', 'hours'],
+  fields: {
+    scene: { type: 'string', enum: ['recommend', 'friend', 'offline', 'online'], maxLength: 16 },
+    hours: { type: 'integer', min: 1, max: 12 }
+  }
+};
 
 router.get('/categories', gamesController.getCategories);
 // U-18：线下服务目录（真实 gameId）
@@ -68,7 +85,7 @@ router.get('/offline-services', gamesController.getOfflineServices);
 // 首页公开搭子列表（不依赖登录态，供未登录用户浏览）
 router.get('/companions', gamesController.getCompanions);
 // 公开搜索：未登录可搜搭子，服务层仍按隐私开关过滤
-router.get('/search', optionalAuth, gamesController.searchCompanions);
+router.get('/search', optionalAuth, validateQuery(searchCompanionsQuerySchema), gamesController.searchCompanions);
 // 派单大厅：待抢悬赏单
 router.get('/pool', authMiddleware, gamesController.getPool);
 router.post('/grab', authMiddleware, validate(orderIdSchema), gamesController.grabOrder);
@@ -90,5 +107,8 @@ router.post('/evaluate', authMiddleware, validate(evaluateOrderSchema), gamesCon
 router.post('/appeal', authMiddleware, validate(appealOrderSchema), gamesController.appealOrder);
 router.get('/order-detail', authMiddleware, gamesController.getOrderDetail);
 router.get('/statistics', authMiddleware, gamesController.getStatistics);
+// 推荐热门（上热门）：购买页价格与进行中记录 / 确认购买扣金币
+router.get('/recommend-boost/options', authMiddleware, recommendBoostController.getOptions);
+router.post('/recommend-boost', authMiddleware, validate(recommendBoostSchema), recommendBoostController.create);
 
 module.exports = router;

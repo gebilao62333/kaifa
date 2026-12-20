@@ -45,7 +45,7 @@
             placeholder="说说你的想法"
             maxlength="200"
             rows="3"
-            ref="repostTextarea"
+            :focus="repostFocus"
           ></textarea>
           <view class="repost-footer">
             <text class="repost-count">{{ repostComment.length }}/200</text>
@@ -85,7 +85,8 @@ const showRepostInput = ref(false)
 // 当前选中的分享方式，用于给选项行加选中态配色
 const selectedOption = ref('')
 const repostComment = ref('')
-const repostTextarea = ref(null)
+// 转发输入框自动聚焦：走 textarea 的 focus 属性（H5 下 ref 是组件实例，没有 focus 方法）
+const repostFocus = ref(false)
 const submitting = ref(false)
 
 // 内嵌浏览器/未授权剪贴板时 navigator.clipboard 会直接抛错，
@@ -172,6 +173,7 @@ const shareWithSystem = (shareData) => new Promise((resolve) => {
 
 const close = () => {
   showRepostInput.value = false
+  repostFocus.value = false
   repostComment.value = ''
   selectedOption.value = ''
   emit('close')
@@ -234,13 +236,15 @@ const shareExternal = async () => {
 const startRepost = () => {
   selectedOption.value = 'repost'
   showRepostInput.value = true
-  nextTick(() => {
-    repostTextarea.value?.focus()
-  })
+  // H5 下 ref 指向 uni-textarea 组件，直接调 focus() 会抛 TypeError；
+  // 改用组件支持的 focus 属性，由 uni-app 运行时完成聚焦
+  repostFocus.value = false
+  nextTick(() => { repostFocus.value = true })
 }
 
 const cancelRepost = () => {
   showRepostInput.value = false
+  repostFocus.value = false
   repostComment.value = ''
   selectedOption.value = ''
 }
@@ -516,7 +520,9 @@ const confirmRepost = async () => {
   border: none;
 }
 
-.btn-confirm:disabled {
+/* H5 下 <button> 编译成 uni-button，:disabled 不生效，补 [disabled="true"] 属性选择器 */
+.btn-confirm:disabled,
+.btn-confirm[disabled="true"] {
   opacity: 0.5;
 }
 

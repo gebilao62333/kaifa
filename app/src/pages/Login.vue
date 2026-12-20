@@ -656,7 +656,9 @@ onMounted(() => {
 
 <style scoped>
 .login-page {
+  min-height: 100vh;
   min-height: 100dvh;
+  height: 100vh;
   height: 100dvh;
   background: var(--gradient-primary);
   display: flex;
@@ -696,6 +698,7 @@ onMounted(() => {
 .login-container {
   width: 100%;
   max-width: none;
+  min-height: 100vh;
   min-height: 100dvh;
   background-color: var(--surface, #fff);
   border-radius: 0;
@@ -789,7 +792,9 @@ onMounted(() => {
   transition: transform var(--duration-fast) var(--ease-standard);
 }
 
-.login-btn:disabled {
+/* H5 下 <button> 编译成 uni-button，:disabled 不生效，补 [disabled="true"] 属性选择器 */
+.login-btn:disabled,
+.login-btn[disabled="true"] {
   opacity: 0.5;
   cursor: not-allowed;
   box-shadow: none;
@@ -842,11 +847,12 @@ onMounted(() => {
   transition: all 0.2s;
 }
 
-.code-btn:hover:not(:disabled) {
+.code-btn:hover:not(:disabled):not([disabled="true"]) {
   background: #e8e8e8;
 }
 
-.code-btn:disabled {
+.code-btn:disabled,
+.code-btn[disabled="true"] {
   opacity: 0.5;
   cursor: not-allowed;
 }
@@ -856,14 +862,19 @@ onMounted(() => {
 
 
 .submit-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 100%;
   height: 48px;
+  padding: 0;
   background: var(--gradient-primary);
   color: #fff;
   border: none;
   border-radius: 12px;
   font-size: 16px;
   font-weight: 600;
+  line-height: 48px;
   cursor: pointer;
   transition: all 0.3s;
   margin-top: 4px;
@@ -875,6 +886,7 @@ onMounted(() => {
 }
 
 /* PC端登录页面优化 */
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .login-page {
     padding: 0 !important;
@@ -925,7 +937,9 @@ onMounted(() => {
     padding-top: 16px;
   }
 }
+/* #endif */
 
+/* #ifdef H5 */
 @media (min-width: 1024px) {
   .login-container {
     max-width: var(--layout-max-width-pc-lg, 800px);
@@ -935,6 +949,7 @@ onMounted(() => {
     right: calc(50% - var(--layout-max-width-pc-lg, 800px) / 2 + 16px);
   }
 }
+/* #endif */
 
 .login-tabs { display: flex; gap: var(--space-md); margin-bottom: var(--space-md); justify-content: center; }
 .login-tab { font-size: 12px; color: var(--text-muted); padding-bottom: 6px; cursor: pointer; border-bottom: 2px solid transparent; transition: all .2s; }
@@ -942,12 +957,15 @@ onMounted(() => {
 .third-login { margin-top: 20px; }
 .third-divider { display: flex; align-items: center; color: #bbb; font-size: 12px; margin: 12px 0; }
 .third-divider::before, .third-divider::after { content: ''; flex: 1; height: 1px; background: #eee; }
-.third-divider text { padding: 0 12px; }
+/* H5 把 <text> 编译成 <uni-text>，标签选择器需双写 */
+.third-divider text,
+.third-divider uni-text { padding: 0 12px; }
 .third-btns { display: flex; gap: 12px; }
 .third-btn { flex: 1; height: 44px; line-height: 44px; padding: 0; margin: 0; border-radius: 10px; border: 1px solid var(--divider); background: var(--surface, #fff); font-size: 14px; cursor: pointer; transition: all .2s; }
 .third-btn::after { border: none; }
 .third-btn:active { transform: scale(0.97); }
-.third-btn:disabled { opacity: 0.5; }
+.third-btn:disabled,
+.third-btn[disabled="true"] { opacity: 0.5; }
 .third-btn.wechat { color: #07c160; border-color: #07c160; }
 .third-btn.qq { color: #12b7f5; border-color: #12b7f5; }
 </style>

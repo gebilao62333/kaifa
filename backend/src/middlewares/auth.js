@@ -1,5 +1,5 @@
 const { verifyToken, TOKEN_TYPES } = require('../config/jwt');
-const { User, Admin, AdminRole } = require('../models');
+const { User, Admin, AdminRole, AdminOperationLog } = require('../models');
 const tokenRevocation = require('../services/tokenRevocation');
 const { resolvePermissions } = require('../utils/permissions');
 const { safeEqual } = require('../utils/secureCompare');
@@ -205,6 +205,25 @@ const adminAuth = async (req, res, next) => {
       req.admin = { id: 0, username: 'admin', role: 'admin', role_id: 1, permissions: ['all'] };
       req.adminToken = token;
       req.adminTokenKind = 'emergency';
+      // B-23：应急令牌不可吊销，每次使用都留审计（日志 + 操作日志表），
+      // 便于泄漏后按时间线定位；写库失败不阻断业务。
+      logger.warn(`[adminAuth] 使用 ADMIN_TOKEN 应急令牌: ${req.method} ${req.originalUrl || req.url} ip=${req.ip}`);
+      setImmediate(() => {
+        try {
+          if (!AdminOperationLog || typeof AdminOperationLog.create !== 'function') return;
+          AdminOperationLog.create({
+            admin_id: 0,
+            admin_name: 'admin',
+            action: 'emergency_token_access',
+            target: String(req.originalUrl || req.url || '').slice(0, 64),
+            detail: `${req.method} ${req.originalUrl || req.url || ''}（应急令牌，不可吊销）`.slice(0, 500),
+            ip: String(req.ip || '').slice(0, 45),
+            create_time: Math.floor(Date.now() / 1000)
+          }).catch((err) => logger.warn('[adminAuth] 应急令牌审计写入失败:', err.message));
+        } catch (err) {
+          logger.warn('[adminAuth] 应急令牌审计写入失败:', err.message);
+        }
+      });
       return next();
     }
 
@@ -290,10 +309,20 @@ const adminAuth = async (req, res, next) => {
     });
   }
 
-  // 只是令牌格式不对/用途不符 → 维持 403
-  return res.status(403).json({
-    code: 403,
-    message: '无管理员权限'
+  // P3-03：401 表示「未登录/令牌失效」，403 表示「身份已识别但无权访问」。
+  // 完全没带令牌，属于未登录。
+  if (candidates.length === 0) {
+    return res.status(401).json({
+      code: 401,
+      message: '未登录或登录已过期'
+    });
+  }
+
+  // 带了令牌但没有任何一枚可用（格式错误 / 用途不符 / 校验异常）：令牌失效，同样 401。
+  // 真正的权限不足由 requirePermission 返回 403，不在这里混用。
+  return res.status(401).json({
+    code: 401,
+    message: '令牌无效或已失效'
   });
 };
 

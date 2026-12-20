@@ -220,9 +220,11 @@ import StateBlock from '../components/ui/StateBlock.vue'
 import AppIcon from '@/components/AppIcon.vue'
 import SafeImage from '@/components/SafeImage.vue'
 import { toast } from '../composables/useToast'
+import { confirm } from '../composables/useConfirm'
 import { chooseImages } from '../services/mediaPicker'
 import { openFilePicker } from '../utils/filePicker'
 import { isApp } from '../common/platform'
+import { useFullscreenOverlay } from '../composables/useFullscreenOverlay'
 
 const router = useRouter()
 
@@ -234,6 +236,9 @@ const photos = ref([])
 const currentPage = ref(1)
 const hasMore = ref(false)
 const currentPhoto = ref(null)
+// 查看器是全屏黑色视图：BottomNav 在 uni-app 的 transform stacking context 之外，
+// z-index 压不过它，会在桌面端盖住底部操作条，打开期间改为隐藏底部导航
+useFullscreenOverlay(computed(() => !!currentPhoto.value))
 const showAdd = ref(false)
 const previewUrls = ref([])
 const photoDescription = ref('')
@@ -395,29 +400,10 @@ const toggleLike = async (photo) => {
   }
 }
 
-// App 原生端没有可靠的 window.confirm：统一用 uni.showModal 二次确认；H5 保持 confirm 原逻辑
-const confirmAction = (message) => new Promise((resolve) => {
-  if (isApp) {
-    if (typeof uni !== 'undefined' && typeof uni.showModal === 'function') {
-      uni.showModal({
-        title: '提示',
-        content: message,
-        success: (res) => resolve(!!res.confirm),
-        fail: () => resolve(false)
-      })
-    } else {
-      // 原生端拿不到 uni.showModal 时按「取消」处理，避免无法确认就执行破坏性操作
-      resolve(false)
-    }
-    return
-  }
-  resolve(confirm(message))
-})
-
 // 网格照片与查看器共用的删除逻辑：级联清理由后端负责，前端同步列表/总数/分组封面
 const doDeletePhoto = async (photo) => {
   if (!photo) return false
-  if (!(await confirmAction('确定要删除这张照片吗？'))) return false
+  if (!(await confirm({ content: '确定要删除这张照片吗？', danger: true }))) return false
   const result = await albumService.deletePhoto(photo.id)
   if (result.code === 0 || result.code === 200) {
     photos.value = photos.value.filter(p => p.id !== photo.id)
@@ -587,14 +573,6 @@ onShow(() => {
 </script>
 
 <style scoped>
-/* 我的相册页返回按钮单独设为 30×30，不影响其他页面 */
-:deep(.back-btn) {
-  width: 30px !important;
-  height: 30px !important;
-  min-width: 30px !important;
-  min-height: 30px !important;
-}
-
 /* 导航结构由 NavBar 提供，这里只保留右上角「+」的样式（SVG 图标天然居中） */
 .add-btn {
   display: flex;
@@ -607,7 +585,7 @@ onShow(() => {
 }
 
 .content {
-  padding: var(--space-sm) var(--page-gutter) 0;
+  padding: var(--space-sm) 0 0;
 }
 
 .album-info {
@@ -1083,7 +1061,9 @@ onShow(() => {
   transition: all 0.2s;
 }
 
-.privacy-option text {
+/* H5 把 <text> 编译成 <uni-text>，标签选择器需双写 */
+.privacy-option text,
+.privacy-option uni-text {
   font-size: 13px;
   color: var(--text-secondary);
 }
@@ -1092,7 +1072,8 @@ onShow(() => {
   background: var(--bg-primary-soft);
 }
 
-.privacy-option.active text {
+.privacy-option.active text,
+.privacy-option.active uni-text {
   color: var(--color-primary);
   font-weight: 500;
 }
@@ -1129,6 +1110,12 @@ onShow(() => {
 .modal-btn {
   flex: 1;
   height: 44px;
+  /* uni-button 默认 line-height 约 2.56em + 左右 padding，固定高度下文字会被顶到上沿 */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  padding: 0;
   font-size: var(--font-lg);
   font-weight: 600;
   border: none;
@@ -1147,7 +1134,9 @@ onShow(() => {
   background: #ff4d4f;
 }
 
-.modal-btn.danger:disabled {
+/* H5 下 <button> 编译成 uni-button，:disabled 不生效，补 [disabled="true"] 属性选择器 */
+.modal-btn.danger:disabled,
+.modal-btn.danger[disabled="true"] {
   opacity: 0.5;
 }
 
@@ -1157,20 +1146,31 @@ onShow(() => {
   box-shadow: var(--shadow-primary-btn);
 }
 
-.modal-btn.confirm:active:not(:disabled) {
+.modal-btn.confirm:active:not(:disabled):not([disabled="true"]) {
   opacity: 0.7;
 }
 
-.modal-btn.confirm:disabled {
+.modal-btn.confirm:disabled,
+.modal-btn.confirm[disabled="true"] {
   color: var(--text-hint);
   background: var(--surface-sunken, #f0f0f0);
   cursor: not-allowed;
   box-shadow: none;
 }
+
+/* 取消按钮本身是浅灰底，禁用时改成提示色 + 实心态，不再只靠半透明 */
+.modal-btn.cancel:disabled,
+.modal-btn.cancel[disabled="true"] {
+  color: var(--text-hint);
+  opacity: 1;
+  cursor: not-allowed;
+}
 /* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .content {
     padding: 20px 0;
   }
 }
+/* #endif */
 </style>

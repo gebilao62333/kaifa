@@ -219,9 +219,9 @@ import CenterModal from '../components/ui/CenterModal.vue'
 import AppIcon from '@/components/AppIcon.vue'
 import SafeImage from '@/components/SafeImage.vue'
 import { toast } from '../composables/useToast'
+import { confirm, promptConfirm } from '../composables/useConfirm'
 import orderService from '../services/orderService'
 import { getOrderStatusText as getStatusText, getOrderStatusClass as getStatusClass } from '../utils/orderStatus'
-import { isApp } from '../common/platform'
 
 const router = useRouter()
 const route = useRoute()
@@ -364,27 +364,8 @@ const switchRole = (next) => {
   loadOrders()
 }
 
-// App 原生端没有可靠的 window.confirm：统一用 uni.showModal 二次确认；H5 保持 confirm 原逻辑
-const confirmAction = (message) => new Promise((resolve) => {
-  if (isApp) {
-    if (typeof uni !== 'undefined' && typeof uni.showModal === 'function') {
-      uni.showModal({
-        title: '提示',
-        content: message,
-        success: (res) => resolve(!!res.confirm),
-        fail: () => resolve(false)
-      })
-    } else {
-      // 原生端拿不到 uni.showModal 时按「取消」处理，避免无法确认就执行破坏性操作
-      resolve(false)
-    }
-    return
-  }
-  resolve(confirm(message))
-})
-
 const cancelOrder = async (item) => {
-  if (!(await confirmAction('确定要取消这个订单吗？取消后将自动退款。'))) return
+  if (!(await confirm({ content: '确定要取消这个订单吗？取消后将自动退款。', danger: true }))) return
   try {
     await orderService.cancelOrder(item.orderId, '用户主动取消')
     toast.success('订单已取消，金币已退回')
@@ -399,7 +380,7 @@ const cancelOrder = async (item) => {
 // 游戏订单创建时已实时扣款，无“待付款”状态，因此不提供“立即付款”；
 // 后端 start 仅允许搭子（target_user_id）调用，用户端不提供“开始服务”。
 const completeOrder = async (item) => {
-  if (!(await confirmAction('确定服务已完成吗？完成后将结算给搭子。'))) return
+  if (!(await confirm({ content: '确定服务已完成吗？完成后将结算给搭子。' }))) return
   try {
     await orderService.completeService(item.orderId)
     toast.success('服务已结束')
@@ -410,28 +391,12 @@ const completeOrder = async (item) => {
   }
 }
 
-// App 原生端 window.prompt 不可用：用 uni.showModal 的 editable 收集输入（取 res.content）。
-// 运行时不支持 editable 时 res.content 为 undefined，按「空输入」返回交上层提示，不回退浏览器 prompt。
-const askAppealReason = () => new Promise((resolve) => {
-  if (isApp) {
-    if (typeof uni !== 'undefined' && typeof uni.showModal === 'function') {
-      uni.showModal({
-        title: '申诉原因',
-        editable: true,
-        placeholderText: '请输入申诉原因',
-        success: (res) => {
-          if (!res.confirm) { resolve(null); return }
-          resolve(typeof res.content === 'string' ? res.content : '')
-        },
-        fail: () => resolve(null)
-      })
-    } else {
-      // 原生端拿不到 uni.showModal 时按「空输入」返回，交给上层提示，不回退浏览器 prompt
-      resolve('')
-    }
-    return
-  }
-  resolve(window.prompt('请输入申诉原因'))
+// 取消返回 null；确认返回输入内容（可能为空，由上层提示补填）
+const askAppealReason = () => promptConfirm({
+  title: '申诉原因',
+  placeholder: '请描述具体问题，便于平台核实处理',
+  maxlength: 100,
+  confirmText: '提交申诉'
 })
 
 const appealOrder = async (item) => {
@@ -465,7 +430,7 @@ const contactUser = (item) => {
 // 此前直单没有任何接单入口，订单会永远停在待接单、用户余额被占用。
 const acceptOrder = async (item) => {
   if (!item || !item.orderId || busyOrderId.value) return
-  if (!(await confirmAction('确定接单吗？接单后请在服务开始前联系用户并按时履约。'))) return
+  if (!(await confirm({ content: '确定接单吗？接单后请在服务开始前联系用户并按时履约。' }))) return
   busyOrderId.value = item.orderId
   try {
     await orderService.acceptOrder(item.orderId)
@@ -482,7 +447,7 @@ const acceptOrder = async (item) => {
 const rejectOrder = async (item) => {
   if (!item || !item.orderId || busyOrderId.value) return
   const amount = Number(item.totalPrice) || 0
-  if (!(await confirmAction(`确定拒单吗？用户已支付 ${amount} 金币，拒单后将全额退回。`))) return
+  if (!(await confirm({ content: `确定拒单吗？用户已支付 ${amount} 金币，拒单后将全额退回。`, danger: true }))) return
   busyOrderId.value = item.orderId
   try {
     await orderService.rejectOrder(item.orderId, '搭子拒单')
@@ -500,7 +465,7 @@ const rejectOrder = async (item) => {
 // 之后用户才能「服务结束」触发分账——此前缺这个入口，订单永久停在已接单。
 const startService = async (item) => {
   if (!item || !item.orderId || busyOrderId.value) return
-  if (!(await confirmAction('确定开始服务吗？开始后订单进入进行中，等待用户确认完成。'))) return
+  if (!(await confirm({ content: '确定开始服务吗？开始后订单进入进行中，等待用户确认完成。' }))) return
   busyOrderId.value = item.orderId
   try {
     await orderService.startService(item.orderId)
@@ -549,19 +514,11 @@ const submitRating = async () => {
 </script>
 
 <style scoped>
-/* 我的订单页返回按钮单独设为 30×30，不影响其他页面 */
-:deep(.back-btn) {
-  width: 30px !important;
-  height: 30px !important;
-  min-width: 30px !important;
-  min-height: 30px !important;
-}
-
 .content {
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
-  padding: var(--space-sm) var(--page-gutter) 0;
+  padding: var(--space-sm) 0 0;
 }
 
 /* 状态 Tab 有 7 项，横滑胶囊比等分更稳（等分会把「申诉中」挤到换行） */
@@ -824,7 +781,9 @@ const submitRating = async () => {
   color: white;
 }
 
-.action-btn:disabled {
+/* H5 下 <button> 编译成 uni-button，:disabled 不生效，补 [disabled="true"] 属性选择器 */
+.action-btn:disabled,
+.action-btn[disabled="true"] {
   opacity: 0.5;
   cursor: not-allowed;
 }
@@ -911,6 +870,12 @@ const submitRating = async () => {
 .btn-submit {
   flex: 1;
   height: 44px;
+  /* uni-button 默认 line-height 约 2.56em + 左右 padding，固定高度下文字会被顶到上沿 */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  padding: 0;
   border-radius: var(--radius-md);
   font-size: var(--font-lg);
   font-weight: 600;
@@ -929,7 +894,8 @@ const submitRating = async () => {
   box-shadow: var(--shadow-primary-btn);
 }
 
-.btn-submit:disabled {
+.btn-submit:disabled,
+.btn-submit[disabled="true"] {
   opacity: 0.5;
   cursor: not-allowed;
   box-shadow: none;
@@ -1020,10 +986,12 @@ const submitRating = async () => {
   font-weight: bold;
 }
 /* 桌面端通栏对齐：横向留白归零，模块间距放宽到 16px 与全局内容壳一致 */
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .content {
     padding: var(--space-sm) 0 0;
     gap: var(--space-md);
   }
 }
+/* #endif */
 </style>

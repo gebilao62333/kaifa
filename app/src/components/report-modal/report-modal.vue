@@ -528,12 +528,14 @@ const confirmSuccess = () => {
   cursor: pointer;
 }
 
-.submit-btn:disabled {
+/* H5 下 <button> 编译成 uni-button，:disabled 不生效，补 [disabled="true"] 属性选择器 */
+.submit-btn:disabled,
+.submit-btn[disabled="true"] {
   opacity: 0.5;
   cursor: not-allowed;
 }
 
-.submit-btn:not(:disabled):hover {
+.submit-btn:not(:disabled):not([disabled="true"]):hover {
   transform: scale(1.02);
 }
 

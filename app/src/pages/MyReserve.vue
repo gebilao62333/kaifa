@@ -136,6 +136,7 @@ import CenterModal from '../components/ui/CenterModal.vue'
 import AppIcon from '@/components/AppIcon.vue'
 import reserveService from '../services/reserveService'
 import { toast } from '../composables/useToast'
+import { confirm, promptConfirm } from '../composables/useConfirm'
 import SafeImage from '../components/SafeImage.vue'
 
 const router = useRouter()
@@ -206,25 +207,6 @@ const switchTab = (value) => {
   loadOrders()
 }
 
-// C-2 接单方：接受 / 拒绝（后端 confirm、reject 均校验 target_user_id）
-// App 原生端没有可靠 window.confirm/prompt：统一封装为 uni.showModal（H5 也走同一实现）
-const confirmAction = (message) => new Promise((resolve) => {
-  if (typeof uni !== 'undefined' && uni.showModal) {
-    uni.showModal({
-      title: '提示',
-      content: message,
-      success: (res) => resolve(!!res.confirm),
-      fail: () => resolve(false)
-    })
-    return
-  }
-  if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
-    resolve(window.confirm(message))
-    return
-  }
-  resolve(false)
-})
-
 // 取消预约的退款口径与后端一致：≥24h 全退、≥12h 退 50%、<12h 不退
 const calcCancelRefund = (order) => {
   const price = Number(order && order.price) || 0
@@ -236,29 +218,25 @@ const calcCancelRefund = (order) => {
   return { rate, amount: Math.round(price * rate * 100) / 100, known: true }
 }
 
-const askRejectReason = (order) => new Promise((resolve) => {
+// 拒绝原因可留空：确认返回字符串（可能为空），取消返回 null
+const askRejectReason = (order) => {
   const amount = Number(order && order.price) || 0
   const hint = amount > 0
     ? `拒绝后将全额退回用户 ${amount} 金币。`
     : '拒绝后该预约将关闭。'
-  if (typeof window !== 'undefined' && typeof window.prompt === 'function') {
-    resolve(window.prompt(`${hint}\n请输入拒绝原因（可留空）`, ''))
-    return
-  }
-  if (typeof uni !== 'undefined' && uni.showModal) {
-    uni.showModal({
-      title: '拒绝预约',
-      content: `确定拒绝该预约吗？${hint}`,
-      success: (res) => resolve(res.confirm ? '' : null),
-      fail: () => resolve(null)
-    })
-    return
-  }
-  resolve(null)
-})
+  return promptConfirm({
+    title: '拒绝预约',
+    content: hint,
+    placeholder: '可留空，填写后便于对方了解原因',
+    maxlength: 60,
+    quickReasons: ['时间冲突', '临时有事', '不在接单范围'],
+    confirmText: '确认拒绝',
+    danger: true
+  })
+}
 
 const confirmOrder = async (order) => {
-  if (!(await confirmAction('确定接受该预约吗？'))) return
+  if (!(await confirm({ content: '确定接受该预约吗？' }))) return
   try {
     await reserveService.confirmReserve(order.reserveId)
     toast.success('已接受预约')
@@ -285,7 +263,7 @@ const rejectOrder = async (order) => {
 
 // C-2 用户侧：确认服务已完成后结算（后端 complete 仅允许 status=1）
 const completeOrder = async (order) => {
-  if (!(await confirmAction('确定服务已完成吗？完成后将结算给搭子。'))) return
+  if (!(await confirm({ content: '确定服务已完成吗？完成后将结算给搭子。' }))) return
   try {
     await reserveService.completeReserve(order.reserveId)
     toast.success('预约已完成')
@@ -303,7 +281,7 @@ const cancelOrder = async (order) => {
       ? `按规则本次可退 ${refund.amount} 金币（≥24h 全退，≥12h 退 50%，<12h 不退）。`
       : '距预约开始不足 12 小时，按规则不可退款。')
     : '退款金额以服务端结算为准。'
-  if (!(await confirmAction(`确定要取消这个预约吗？${refundText}`))) return
+  if (!(await confirm({ content: `确定要取消这个预约吗？${refundText}`, danger: true }))) return
   try {
     await reserveService.cancelReserve(order.reserveId)
     toast.success(refund.amount > 0 ? `预约已取消，${refund.amount} 金币已退回` : '预约已取消')
@@ -396,14 +374,6 @@ onShow(() => {
 </script>
 
 <style scoped>
-/* 我的预约页返回按钮单独设为 30×30，不影响其他页面 */
-:deep(.back-btn) {
-  width: 30px !important;
-  height: 30px !important;
-  min-width: 30px !important;
-  min-height: 30px !important;
-}
-
 /* 本页空态纵向留白收紧到 8px（仅作用于我的预约页的 StateBlock） */
 .state-block :deep(.empty-state) {
   padding-top: 8px;
@@ -414,7 +384,7 @@ onShow(() => {
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
-  padding: var(--space-sm) var(--page-gutter) 0;
+  padding: var(--space-sm) 0 0;
 }
 
 /* C-2：角色切换 + 可约时段管理 */
@@ -773,6 +743,7 @@ onShow(() => {
 
 
 /* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .page-body {
     padding: var(--space-sm) 0 0;
@@ -782,4 +753,5 @@ onShow(() => {
     padding: 12px 0;
   }
 }
+/* #endif */
 </style>

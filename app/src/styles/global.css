@@ -6,6 +6,9 @@
 
 html,
 body {
+  /* 先给 vh 兜底：夸克/UC/旧版火狐等内核不认识 dvh 时整条规则会失效，
+     页面高度链塌陷（底栏跑到内容中间、底部大片空白）。支持的浏览器会用下一行覆盖 */
+  min-height: 100vh;
   min-height: 100dvh;
 }
 
@@ -51,6 +54,7 @@ body {
 }
 
 uni-app {
+  min-height: 100vh;
   min-height: 100dvh;
   /* 最小宽度取主流最小机型宽度（320，iPhone SE 一代/小屏安卓）：
      低于此值只可能来自浏览器深度放大，此时宁可保留横向滚动也不压缩变形成幽灵布局。
@@ -67,11 +71,13 @@ uni-app {
 }
 
 /* 桌面端放大内容列内边距：与 --layout-max-width-pc 同断点，避免 650px 列里 12px 贴边 */
+/* #ifdef H5 */
 @media (min-width: 768px) {
   :root {
     --page-gutter: 24px;
   }
 }
+/* #endif */
 
 /* ===== 页面内容壳（唯一真源） =====
    所有 Tab 主页面共用同一套内容区口径，避免各页 12/16 两套左右留白导致切页时
@@ -88,12 +94,14 @@ uni-app {
   box-sizing: border-box;
 }
 
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .page-content {
     padding: var(--space-sm) 0 0;
     gap: var(--space-md);
   }
 }
+/* #endif */
 
 uni-app::-webkit-scrollbar {
   width: 0 !important;
@@ -230,6 +238,7 @@ html[data-nav-dir="right"] uni-page {
 }
 
 /* ===== PC 端通用样式（旧版 App.vue 全局样式补齐） ===== */
+/* #ifdef H5 */
 @media (min-width: 768px) {
   /* 已移除历史补丁：`.login-page/.search-page/.edit-profile-page/.settings-page/
      .service-list-page/.service-detail-page/.chat-room-page/.user-profile-page`
@@ -253,6 +262,7 @@ html[data-nav-dir="right"] uni-page {
     font-size: var(--font-base) !important;
   }
 }
+/* #endif */
 
 /* ===== 桌面端 fixed 元素收敛层（缩放稳定性） =====
    视口 ≥768px 时，全屏遮罩/弹层不再横跨整个浏览器窗口，而是收敛到与
@@ -263,6 +273,7 @@ html[data-nav-dir="right"] uni-page {
    - context-menu / image-source-menu / more-menu（内部 absolute 坐标按视口计算，收敛会错位）
    - image-preview / video-preview / MyAlbum .viewer（全屏媒体查看器，全屏即正确）
    - BottomNav（组件内已有同规则的桌面适配） */
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .global-error-mask,
   .splash-overlay,
@@ -305,7 +316,9 @@ html[data-nav-dir="right"] uni-page {
     margin-right: auto;
   }
 }
+/* #endif */
 
+/* #ifdef H5 */
 @media (min-width: 1024px) {
   .global-error-mask,
   .splash-overlay,
@@ -342,6 +355,19 @@ html[data-nav-dir="right"] uni-page {
     max-width: var(--layout-max-width-pc-lg, 800px);
   }
 }
+/* #endif */
+
+/* ===== 按钮禁用态兜底（H5） =====
+   <button> 在 H5 编译成 <uni-button> 自定义元素，原生 :disabled 伪类对它不匹配，
+   各页面写的 `.xxx:disabled` 因此全部失效：禁用中的按钮仍显示成可点击的渐变/高亮。
+   这里统一用属性选择器兜底（uni-app 在禁用时写 disabled="true"）；
+   页面如需自定义禁用配色，再补一份 `[disabled="true"]` 选择器即可。 */
+uni-button[disabled="true"] {
+  opacity: 0.55;
+  cursor: not-allowed;
+  box-shadow: none !important;
+  pointer-events: none;
+}
 
 /* ===== 键盘可达性 =====
    组件里用 role="button"/role="tab" 的可点元素统一焦点环，
@@ -356,8 +382,8 @@ html[data-nav-dir="right"] uni-page {
    全站 .back-btn 统一为主色渐变胶囊（同 Preferred 客服头像 .avatar-wrap.kefu 的
    --gradient-primary + 12px 圆角），白字白图标，active 透明度反馈。
    !important 覆盖各页面 scoped 的历史样式（字号 15-24px、40×40 热区、text-align 等不一）。
-   返回热区统一 44×44（iOS HIG / Material 触屏最小热区）：
-   文字节点已隐藏，视觉只保留左箭头，故胶囊本身直接做成 44px 方块，
+   尺寸全端统一 38×38：移动端与 800×1200 桌面预览画布同一口径，不再出现 30/36/44 混排；
+   文字节点已隐藏，视觉只保留左箭头，故胶囊本身直接做成方块，
    既能满足热区要求，也不会因 padding 把导航栏顶高（导航栏高 56px）。 */
 .back-btn {
   font-size: var(--font-base) !important;
@@ -368,10 +394,10 @@ html[data-nav-dir="right"] uni-page {
   border-radius: 12px !important;
   padding: 0 !important;
   line-height: 1 !important;
-  width: 44px !important;
-  height: 44px !important;
-  min-width: 44px !important;
-  min-height: 44px !important;
+  width: 38px !important;
+  height: 38px !important;
+  min-width: 38px !important;
+  min-height: 38px !important;
   text-align: center !important;
   cursor: pointer;
   flex-shrink: 0;
@@ -476,7 +502,10 @@ html.dark {
      弹窗/底栏/Toast 等均相对此区域定位，不再相对整个浏览器窗口
    - overflow-y: auto 让内容超出时在区域内滚动 */
 /* #ifdef H5 */
-@media (min-width: 768px) {
+/* 桌面画布模式只在「宽视口 + 精确指针（鼠标/触控板）」下启用：
+   手机/平板开了浏览器的「请求桌面版/PC 标识」后视口会被报成 ≥768px，
+   若只按宽度判断会被压成中间的 800×1200 小画布（夸克实测）。触屏设备一律走流体布局 */
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) {
   /* 画布缩放比例纯 CSS 计算，不依赖 JS 时机：
      scale = min((视口宽 - 40px)/800, (视口高 - 40px)/1200)，
      800×1200 画布完整居中且四周留 20px 边距，不贴住浏览器上下边缘 */

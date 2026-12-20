@@ -1,4 +1,4 @@
-const { OrderChong, RechargePackage, Card, User } = require('../models');
+const { OrderChong, RechargePackage, Card, CardRedemptionLog, User } = require('../models');
 const { getTimestamp, generateOrderNo } = require('../utils/helper');
 const { CURRENCY_UNIT, validateGoldCoins, convertToCoins } = require('../utils/currency');
 const logger = require('../utils/logger');
@@ -275,7 +275,7 @@ const validateCard = async (cardCode, cardPwd) => {
 // 同时通过 status===0 检查，各自执行一次 User.increment，同一张卡被重复入账（刷币漏洞）。
 // 这里把占用动作收敛成一条带 status=0 条件的原子 UPDATE，并检查影响行数：
 // 只有真正把 status 从 0 改成 1 的那个请求才会入账，其余请求 affected=0 直接失败。
-const consumeCardOnce = async (userId, card, usedMessage) => {
+const consumeCardOnce = async (userId, card, usedMessage, redeemType = 'card') => {
   const amount = resolveCardCoins(card);
   return User.sequelize.transaction(async (transaction) => {
     const [affected] = await Card.update(
@@ -286,6 +286,17 @@ const consumeCardOnce = async (userId, card, usedMessage) => {
     if (!affected) {
       throw new Error(usedMessage);
     }
+
+    // B-18：核销流水与状态更新、余额入账同事务；唯一键 card_id 保证一张卡只有一条
+    await CardRedemptionLog.create({
+      card_id: card.id,
+      card_no: card.card_no || '',
+      user_id: userId,
+      coin_amount: amount,
+      face_value: Number(card.value) || 0,
+      redeem_type: redeemType,
+      create_time: getTimestamp()
+    }, { transaction });
 
     await User.increment('money', {
       by: amount,
@@ -307,7 +318,7 @@ const useCard = async (userId, cardCode, cardPwd) => {
     throw new Error('该卡密已被使用或已禁用');
   }
 
-  return consumeCardOnce(userId, card, '该卡密已被使用或已禁用');
+  return consumeCardOnce(userId, card, '该卡密已被使用或已禁用', 'card');
 };
 
 // 通过 25 位密钥一键充值（不需要卡号+密码）
@@ -324,7 +335,7 @@ const redeemCardByKey = async (userId, key) => {
     throw new Error('该密钥已被使用');
   }
 
-  return consumeCardOnce(userId, card, '该密钥已被使用');
+  return consumeCardOnce(userId, card, '该密钥已被使用', 'key');
 };
 
 const getWalletBalance = async (userId) => {

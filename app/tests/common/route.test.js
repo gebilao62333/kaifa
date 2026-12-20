@@ -62,6 +62,19 @@ describe('common/route - uni-app 路由兼容层', () => {
     vi.useRealTimers()
   })
 
+  // 修复：页面自身守卫 replace('/login') 若走 redirectTo，uni-h5 会把地址落回 '/'，
+  // 且守卫状态已是 /login 导致 checkAuthRedirect 不再兜底。统一收敛到 goLogin。
+  it("replace('/login') 统一走 goLogin：写回跳地址并 reLaunch 登录页", () => {
+    vi.useFakeTimers()
+    route.router.replace('/login')
+    vi.advanceTimersByTime(200)
+    expect(global.uni.redirectTo).not.toHaveBeenCalled()
+    expect(global.uni.setStorageSync).toHaveBeenCalledWith('__kaifa_login_redirect__', '/home')
+    expect(global.uni.reLaunch).toHaveBeenCalledWith(expect.objectContaining({ url: '/pages/Login' }))
+    expect(route.useRoute().path).toBe('/login')
+    vi.useRealTimers()
+  })
+
   it('installRouteGuard 注册 4 个拦截器', () => {
     route.installRouteGuard()
     expect(global.uni.addInterceptor).toHaveBeenCalledTimes(4)

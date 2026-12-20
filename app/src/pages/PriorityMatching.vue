@@ -195,7 +195,7 @@ watch(settings, () => {
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
-  padding: var(--space-sm) var(--page-gutter) 0;
+  padding: var(--space-sm) 0 0;
 }
 
 .intro-card {
@@ -369,9 +369,11 @@ watch(settings, () => {
 }
 
 /* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .content {
     padding: var(--space-sm) 0 0;
   }
 }
+/* #endif */
 </style>

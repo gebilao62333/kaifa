@@ -73,6 +73,13 @@ describe('Controller - Chat', () => {
     expect(res.status).toHaveBeenCalledWith(400);
   });
 
+  it('OBS-01：不能给自己发送消息', async () => {
+    const res = mockRes();
+    await chatController.sendMessage(mockReq({ body: { targetUserId: '100001', content: 'hi' } }), res);
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(chatService.sendMessage).not.toHaveBeenCalled();
+  });
+
   it('sendMessage sends with defaults', async () => {
     chatService.sendMessage.mockResolvedValue({ id: 1 });
     const req = mockReq({ body: { targetUserId: '2', content: 'hello' } });

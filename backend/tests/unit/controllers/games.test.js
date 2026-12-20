@@ -6,6 +6,9 @@ jest.mock('../../../src/services', () => ({
     getCompanions: jest.fn(),
     getHotRecommendCompanions: jest.fn(),
     getHomeRecommendCompanions: jest.fn(),
+    getSceneRecommendCompanions: jest.fn(),
+    // 推荐位未配置时控制器会补插上热门卡片；默认无进行中的热门
+    getActiveBoostCompanions: jest.fn().mockResolvedValue([]),
     searchCompanions: jest.fn(),
     getPool: jest.fn(),
     grabOrder: jest.fn(),
@@ -122,14 +125,14 @@ describe('Controller - Games', () => {
     });
 
     it('scene=recommend 已配置运营推荐位时按配置下发，不进分类浏览分支', async () => {
-      gamesService.getHomeRecommendCompanions.mockResolvedValue({ configured: true, list: [{ userId: 7 }], total: 1 });
+      gamesService.getSceneRecommendCompanions.mockResolvedValue({ configured: true, list: [{ userId: 7 }], total: 1 });
 
       const req = mockReq({ query: { scene: 'recommend', page: '1', pageSize: '6' } });
       const res = mockRes();
 
       await gamesController.getCompanions(req, res);
 
-      expect(gamesService.getHomeRecommendCompanions).toHaveBeenCalledWith(1, 6);
+      expect(gamesService.getSceneRecommendCompanions).toHaveBeenCalledWith('recommend', 1, 6);
       expect(gamesService.getCompanions).not.toHaveBeenCalled();
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({ code: 200, data: expect.objectContaining({ configured: true }) })
@@ -137,7 +140,7 @@ describe('Controller - Games', () => {
     });
 
     it('scene=recommend 未配置时回落默认列表并带 configured=false 标记', async () => {
-      gamesService.getHomeRecommendCompanions.mockResolvedValue({ configured: false, list: [], total: 0 });
+      gamesService.getSceneRecommendCompanions.mockResolvedValue({ configured: false, list: [], total: 0 });
       gamesService.getCompanions.mockResolvedValue({ list: [{ userId: 9 }], total: 1 });
 
       const req = mockReq({ query: { scene: 'recommend', page: '2', pageSize: '6' } });
@@ -149,6 +152,50 @@ describe('Controller - Games', () => {
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({ code: 200, data: expect.objectContaining({ configured: false }) })
       );
+    });
+
+    it('scene=friend 未配置时回落交友热榜并带 configured=false 标记', async () => {
+      gamesService.getSceneRecommendCompanions.mockResolvedValue({ configured: false, list: [], total: 0 });
+      gamesService.getHotRecommendCompanions.mockResolvedValue({ list: [{ userId: 11 }], total: 1 });
+
+      const req = mockReq({ query: { scene: 'friend', page: '1', pageSize: '15' } });
+      const res = mockRes();
+
+      await gamesController.getCompanions(req, res);
+
+      expect(gamesService.getHotRecommendCompanions).toHaveBeenCalled();
+      expect(gamesService.getCompanions).not.toHaveBeenCalled();
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({ code: 200, data: expect.objectContaining({ configured: false }) })
+      );
+    });
+
+    it('scene=offline 未配置时按 serviceType=offline 回落默认列表', async () => {
+      gamesService.getSceneRecommendCompanions.mockResolvedValue({ configured: false, list: [], total: 0 });
+      gamesService.getCompanions.mockResolvedValue({ list: [], total: 0 });
+
+      const req = mockReq({ query: { scene: 'offline', page: '1', pageSize: '10' } });
+      const res = mockRes();
+
+      await gamesController.getCompanions(req, res);
+
+      expect(gamesService.getCompanions).toHaveBeenCalledWith(null, 1, 10, { serviceType: 'offline' });
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({ code: 200, data: expect.objectContaining({ configured: false }) })
+      );
+    });
+
+    it('scene=online 已配置时按配置下发', async () => {
+      gamesService.getSceneRecommendCompanions.mockResolvedValue({ configured: true, list: [{ userId: 21 }], total: 1 });
+
+      const req = mockReq({ query: { scene: 'online', page: '1', pageSize: '10' } });
+      const res = mockRes();
+
+      await gamesController.getCompanions(req, res);
+
+      expect(gamesService.getSceneRecommendCompanions).toHaveBeenCalledWith('online', 1, 10);
+      expect(gamesService.getCompanions).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(200);
     });
   });
 

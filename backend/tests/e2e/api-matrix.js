@@ -7,6 +7,10 @@
 require('dotenv').config({ path: require('path').resolve(__dirname, '../../.env') });
 process.env.NODE_ENV = 'development';
 process.env.AUTO_MIGRATE = 'false';
+// T-2：H-8 起开发环境不再自动豁免限流，矩阵会成片 429。
+// 必须在 require('../../src/config') 之前置位（config 在 require 期读环境变量）；
+// 该 env 也会被子进程 server.js 继承。
+process.env.RATE_LIMIT_DISABLED = 'true';
 
 const fs = require('fs');
 const path = require('path');

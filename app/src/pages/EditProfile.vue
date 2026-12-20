@@ -3,7 +3,7 @@
     <template #nav>
       <NavBar title="编辑资料">
         <template #right>
-          <text class="save-btn" role="button" @click="saveProfile">保存</text>
+          <text class="save-btn" role="button" data-testid="profile-save" @click="saveProfile">保存</text>
         </template>
       </NavBar>
     </template>
@@ -236,34 +236,38 @@
     </view>
 
     <view class="region-picker" v-if="showRegionPicker">
-      <view class="picker-mask" @click="showRegionPicker = false"></view>
-      <view class="picker-content">
+      <view class="picker-mask" :class="{ 'picker-mask--visible': regionVisible }" @click="closeRegionPicker"></view>
+      <view class="picker-content" :class="{ 'picker-content--visible': regionVisible }">
+        <!-- iOS 安全区占位 -->
+        <view class="picker-safe-top"></view>
         <view class="picker-header">
-          <text class="picker-cancel" @click="showRegionPicker = false">取消</text>
+          <text class="picker-cancel" @click="closeRegionPicker">取消</text>
           <text class="picker-title">选择地区</text>
           <text class="picker-confirm" @click="confirmRegion">确定</text>
         </view>
         <view class="picker-body">
-          <view class="picker-column">
+          <scroll-view class="picker-column" scroll-y :show-scrollbar="false">
             <view class="picker-item" :class="{ active: regionStep === 'province' && tempRegion.province === province.name }" v-for="province in regionData" :key="province.code" @click="selectProvince(province)">
               {{ province.name }}
             </view>
-          </view>
-          <view class="picker-column" v-if="regionStep === 'city' || regionStep === 'district'">
+          </scroll-view>
+          <scroll-view class="picker-column" scroll-y :show-scrollbar="false" v-if="regionStep === 'city' || regionStep === 'district'">
             <view class="picker-item" :class="{ active: tempRegion.city === city.name }" v-for="city in regionCities" :key="city.code" @click="selectCity(city)">
               {{ city.name }}
             </view>
-          </view>
-          <view class="picker-column" v-if="regionStep === 'district' || regionStep === 'detail'">
+          </scroll-view>
+          <scroll-view class="picker-column" scroll-y :show-scrollbar="false" v-if="regionStep === 'district' || regionStep === 'detail'">
             <view class="picker-item" :class="{ active: tempRegion.district === district.name }" v-for="district in regionDistricts" :key="district.code" @click="selectDistrict(district)">
               {{ district.name }}
             </view>
-          </view>
+          </scroll-view>
         </view>
         <!-- 第 4 级：选完区/县后手动补充详细地址（选填） -->
         <view class="picker-detail" v-if="regionStep === 'detail'">
           <input class="picker-detail-input" v-model="tempRegion.detail" maxlength="50" placeholder="请输入详细地址（选填），如街道、小区、门牌号" />
         </view>
+        <!-- iOS 底部安全区 -->
+        <view class="picker-safe-bottom"></view>
       </view>
     </view>
 
@@ -385,7 +389,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, nextTick } from 'vue'
 import { useRouter } from '@/common/route'
 import PageLayout from '../components/PageLayout.vue'
 import NavBar from '../components/ui/NavBar.vue'
@@ -732,6 +736,8 @@ const loadCustomTags = () => {
 loadCustomTags()
 
 const showRegionPicker = ref(false)
+/** 动画可见态：元素 DOM 就绪后再切 true 触发 CSS transition；关闭时先切 false，等过渡结束再卸载 DOM */
+const regionVisible = ref(false)
 const showPreview = ref(false)
 const regionStep = ref('province')
 const tempRegion = reactive({
@@ -1039,7 +1045,18 @@ const openRegionPicker = () => {
   tempRegion.district = ''
   tempRegion.detail = ''
   regionStep.value = 'province'
+  regionVisible.value = false
   showRegionPicker.value = true
+  // DOM 插入后下一帧再切 visible，触发 slide-up 过渡
+  nextTick(() => {
+    requestAnimationFrame(() => { regionVisible.value = true })
+  })
+}
+
+/** 关闭选择器：先撤 visible 触发 slide-down，等过渡结束再卸载 DOM */
+const closeRegionPicker = () => {
+  regionVisible.value = false
+  setTimeout(() => { showRegionPicker.value = false }, 300)
 }
 
 const selectProvince = async (province) => {
@@ -1054,6 +1071,19 @@ const selectProvince = async (province) => {
     const res = await regionService.getCities(province.code)
     if (res.code === 0 || res.code === 200) {
       regionCities.value = res.data || res.list || []
+      // 直辖市/特别行政区：province 和 city 同名（如"北京市"的 cities 只有一项"北京市"），
+      // 用户不需要再手动点一次"北京市"，直接自动选中并加载区县，跳过多余的一步
+      if (regionCities.value.length === 1) {
+        const onlyCity = regionCities.value[0]
+        if (onlyCity.name === province.name || /市|特别行政区|自治区/.test(province.name)) {
+          tempRegion.city = onlyCity.name
+          currentCity.value = onlyCity
+          regionStep.value = 'district'
+          const districtsRes = await regionService.getDistricts(onlyCity.code)
+          regionDistricts.value = (districtsRes.code === 0 || districtsRes.code === 200)
+            ? (districtsRes.data || districtsRes.list || []) : []
+        }
+      }
     }
   } finally {
     regionLoading.value = false
@@ -1084,10 +1114,15 @@ const selectDistrict = (district) => {
 }
 
 const confirmRegion = () => {
-  const base = tempRegion.province + (tempRegion.city || '') + (tempRegion.district || '')
+  const parts = []
+  // 直辖市/特别行政区：city 与 province 同名（如"北京市"+"北京市"），只保留一个
+  if (tempRegion.province) parts.push(tempRegion.province)
+  if (tempRegion.city && tempRegion.city !== tempRegion.province) parts.push(tempRegion.city)
+  if (tempRegion.district) parts.push(tempRegion.district)
+  const base = parts.join(' ')
   const detail = tempRegion.detail.trim()
   form.region = detail ? `${base} ${detail}` : base
-  showRegionPicker.value = false
+  closeRegionPicker()
 }
 
 const goRealName = () => { router.push('/real-name') }
@@ -1181,14 +1216,6 @@ const saveProfile = async () => {
 
 <style scoped>
 /* 导航结构由 NavBar 提供，这里只保留右上角「保存」的样式 */
-/* 编辑资料页返回按钮单独设为 30×30，不影响其他页面 */
-:deep(.back-btn) {
-  width: 30px !important;
-  height: 30px !important;
-  min-width: 30px !important;
-  min-height: 30px !important;
-}
-
 .save-btn {
   flex: none;
   margin-left: auto;
@@ -1201,7 +1228,7 @@ const saveProfile = async () => {
 .content {
   display: flex;
   flex-direction: column;
-  padding: var(--space-sm) var(--page-gutter) 0;
+  padding: var(--space-sm) 0 0;
 }
 
 .profile-completeness {
@@ -1777,10 +1804,52 @@ const saveProfile = async () => {
   gap: 8px;
 }
 
-/* 弹窗遮罩：固定在视口上，用 flex 双向居中。
-   不再依赖 top/left 百分比 + transform，内容高度变化时仍然精确居中，
-   40px 内边距保证贴边时不被裁切。 */
-.region-picker, .modal {
+/* ========== 地区选择器：底部弹出 (Bottom Sheet) ========== */
+
+/* 容器：铺满视口，作为遮罩 + 面板的定位基准 */
+.region-picker {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1000;
+}
+
+/* 遮罩：初始透明不可见，fade-in 动画 */
+.picker-mask {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0);
+  transition: background 0.25s ease-out;
+}
+.picker-mask--visible {
+  background: rgba(0, 0, 0, 0.5);
+}
+
+/* 面板：初始在屏幕下方 (translateY 100%)，slide-up 动画 */
+.picker-content {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface, #fff);
+  border-radius: 16px 16px 0 0;
+  max-height: 80vh;
+  transform: translateY(100%);
+  transition: transform 0.3s cubic-bezier(0.32, 0.72, 0, 1);
+}
+.picker-content--visible {
+  transform: translateY(0);
+}
+
+/* 居中弹窗 (.modal) 保持原有 flex 居中方式，不受上面底弹改动影响 */
+.modal {
   position: fixed;
   top: 0;
   left: 0;
@@ -1792,80 +1861,104 @@ const saveProfile = async () => {
   justify-content: center;
   padding: 20px;
   box-sizing: border-box;
-}
-
-/* 地区选择：遮罩铺满视口，面板在遮罩之上居中（absolute 不参与 flex 布局） */
-.picker-mask {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
   background: rgba(0,0,0,0.5);
 }
 
-.modal { background: rgba(0,0,0,0.5); }
+/* 顶部安全区（刘海屏适配，无需则 0 高度） */
+.picker-safe-top { height: 0; }
+/* 底部安全区（iPhone 底部横条适配） */
+.picker-safe-bottom { height: env(safe-area-inset-bottom, 0); }
 
-/* 居中面板：宽度随视口收缩，最大高度不超过视口（扣掉内边距），
-   内容超出时由内部区域滚动，避免高内容把弹窗顶出可视区 */
-.picker-content {
-  position: relative;
-  width: 100%;
-  max-width: 420px;
-  max-height: 100%;
-  display: flex;
-  flex-direction: column;
-  background: var(--surface, #fff);
-  border-radius: 20px;
-  overflow: hidden;
-}
-
+/* 头部：三栏布局（取消 | 标题 | 确定），增大可点击区域 */
 .picker-header, .modal-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 16px 20px;
+  padding: 14px 16px;
   border-bottom: 1px solid var(--divider);
+  flex-shrink: 0;
 }
 
-.picker-cancel { color: var(--text-muted); cursor: pointer; }
-.picker-confirm { color: var(--color-primary); font-weight: 500; cursor: pointer; }
-.picker-title { font-size: 16px; font-weight: bold; color: var(--text-primary); }
+.picker-cancel {
+  color: var(--text-muted);
+  font-size: 15px;
+  padding: 6px 8px;
+  cursor: pointer;
+  border-radius: 6px;
+  transition: background 0.15s;
+}
+.picker-cancel:active { background: var(--surface-sunken, #f2f2f2); opacity: 0.7; }
 
-/* 面板主体：跟随面板高度伸缩（min-height:0 让内部列可滚动），
-   不再写死 300px，短内容时面板自适应，长内容时在视口内滚动 */
+.picker-confirm {
+  color: var(--color-primary);
+  font-weight: 500;
+  font-size: 15px;
+  padding: 6px 8px;
+  cursor: pointer;
+  border-radius: 6px;
+  transition: background 0.15s;
+}
+.picker-confirm:active { background: rgba(102,126,234,0.1); opacity: 0.8; }
+
+.picker-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+/* 面板主体：flex:1 + min-height:0 让内部 scroll-view 稳定滚动 */
 .picker-body {
   display: flex;
   flex: 1 1 auto;
   min-height: 0;
 }
 
+/* 每一列独立滚动：scroll-view 跨端稳定 */
 .picker-column {
   flex: 1;
-  overflow-y: auto;
+  height: 100%;
+  /* scroll-view 必须有显式高度才能滚动 */
+  min-height: 0;
   border-right: 1px solid var(--divider);
 }
 
+/* 最后一列不要右边框 */
+.picker-column:last-child { border-right: none; }
+
 .picker-item {
-  padding: 14px 16px;
-  font-size: var(--font-base);
+  padding: 13px 16px;
+  font-size: 14px;
   color: var(--text-secondary);
-  cursor: pointer;
+  line-height: 1.4;
+  transition: background 0.12s, color 0.12s;
 }
 
-.picker-item:hover { background: var(--surface-sunken, #f9f9f9); }
-.picker-item.active { color: var(--color-primary); font-weight: 500; background: rgba(102,126,234,0.05); }
+/* 移动端 :active 轻量反馈（opacity + 微缩放） */
+.picker-item:active {
+  background: var(--surface-sunken, #f2f2f2);
+  opacity: 0.85;
+}
+.picker-item.active {
+  color: var(--color-primary);
+  font-weight: 500;
+  background: rgba(102,126,234,0.06);
+}
 
-/* 第 4 级详细地址输入：显式高度保证 uni-input 编译后可聚焦输入 */
-.picker-detail { padding: 12px 16px; border-top: 1px solid var(--divider); }
+/* 第 4 级详细地址输入 */
+.picker-detail {
+  padding: 12px 16px;
+  border-top: 1px solid var(--divider);
+  flex-shrink: 0;
+}
 .picker-detail-input {
   width: 100%;
-  height: 44px;
+  height: 42px;
   padding: 0 12px;
   border: 1px solid var(--border-strong);
   border-radius: 8px;
   font-size: 14px;
   box-sizing: border-box;
+  background: var(--surface, #fff);
 }
 
 .code { flex: 1; margin-bottom: 0; }
@@ -2271,9 +2364,11 @@ const saveProfile = async () => {
 }
 
 /* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .content {
     padding: 12px 0;
   }
 }
+/* #endif */
 </style>

@@ -1,5 +1,17 @@
 # eu搭子 - 后端 API 接口文档
 
+> 版本: v6.59.6
+> v6.59.6 变更（2026-11-10，E2E P3 修复批）: **3 处行为变更，路径与成功载荷字段均不破坏**。①**搜索关键词长度上限（P3-01）**：`GET /api/games/search` 挂 `validateQuery`，`keyword` 最长 50 字符，超限返回 **400**「keyword长度不能超过50个字符」（此前 2000 字符也直接进 LIKE 查询）；正常关键词搜索不受影响。②**refresh 失效统一 401（P3-02）**：`POST /api/user/refresh-token` 对无效/格式非法的 refresh 由 **422 改为 401**「登录状态已失效，请重新登录」，与 `POST /api/admin/refresh-token` 既有口径一致；C 端静默续期只判 `res.ok`，无前端改动。③**adminAuth 兜底 401/403 语义拆分（P3-03）**：未携带令牌 → **401**「未登录或登录已过期」；令牌格式错误/用途不符（含用户端 access、refresh、admin_refresh）→ **401**「令牌无效或已失效」（此前一律 403「无管理员权限」）；已吊销/主体已删/旧格式 → 401「令牌已失效」与禁用 → 403「账号已被禁用」口径不变；真正的权限不足仍由 `requirePermission` 返回 403。**无路径/请求体/成功载荷/库表/环境变量变更**。实跑：`tests/unit/middlewares/auth.test.js`、`tests/unit/middlewares/validation.test.js`、`tests/unit/controllers/user.test.js` 共 191 例全过，后端全量 `npm test` 120 套件 1912 例全过；E2E 复测 `.e2e-run/p3-fix-verify.js` 6/6 通过。遗留：无。详见《测试报告-端到端-2026-11-10.md》§7.2/§7.4
+> 版本: v6.59.5
+> v6.59.5 变更: 通话分成与付费内容分成后台可配置——新增系统设置键 `call_commission_rate`（通话搭子所得，默认 `0.7`）与 `media_income_rate`（付费图片/视频发送方所得，默认 `0.7`）；`callBillingService.createBilling` 与 `mediaPayService.unlockMediaMessage` 均在事务内读取比例后分账，`getMediaIncomeSummary` 的 `incomeRate` 改为读取当前设置。管理端「分账设置」由三项扩为五项。**接口路径、请求体、成功响应不变；无库表/迁移/环境变量变更**。新增/改写测试：`tests/unit/services/callBillingService.test.js`、`tests/unit/services/mediaPayService.test.js`、`tests/unit/controllers/admin.test.js`、`admin-frontend/tests/AdminSettings.test.js`，本机实跑全过。遗留：无（原硬编码常量保留为缺省值）。详见《后端开发文档》v6.61
+> 版本: v6.59.4
+> v6.59.4 变更: 礼物分成后台可配置——新增系统设置键 `gift_commission_rate`（0~1，默认 `0.7`），`services/giftService.js` 的 `sendGift` 在事务内读取该比例，收礼方入账 = 礼物金额 × 比例（其余归平台），与发送方扣款同快照；写入受 22.18 的 `ALLOWED_SETTING_KEYS` 白名单约束，缺失/非法值回退 `0.7`。**接口路径、请求体、成功响应不变；无库表/迁移/环境变量变更**。新增/改写测试：`tests/unit/services/giftService.test.js`、`tests/unit/controllers/admin.test.js`、`admin-frontend/tests/AdminSettings.test.js`，本机实跑全过。遗留：通话分成（`callBillingService` 的 `0.7`）与付费内容分成（`mediaPayService` 的 `0.7`）仍为代码常量。详见《后端开发文档》v6.60
+> 版本: v6.59.3
+> v6.59.3 变更（2026-11-06，P2 收口批）: **3 处行为变更 + 2 个迁移，路径与成功载荷字段均不破坏**。①**统一分页校验（B-12）**：`/api` 全局挂 `validateQuery`，`page` 需为 1~100000、`pageSize` 需为 1~100，非法值在控制器前返回 **400**；未携带则沿用各接口默认值；`GET /api/user/likes`、`GET /api/user/visitors` 响应新增 `page/pageSize/hasMore`，`total` 改为全量计数（不再等于当前页条数）。②**自操作拦截（OBS-01~03）**：`POST /api/chat/send` 给自己发消息、`POST /api/gift/send` 给自己送礼、`POST /api/gift/redpacket` 给自己发定向红包、`POST /api/trtc/start` 呼叫自己，均返回 **400**。③**refresh 单次有效（OBS-04）**：`POST /api/user/refresh-token` 成功签发后立即拉黑旧 refresh，旧令牌再次使用返回 **401**；生产 Redis 不可用无法确认吊销时返回 **503**（不再续签）。④**数据侧（无接口字段变更）**：`xn_card_redemption_log` 核销流水（B-18）、`xn_game_order.reject_reason`（§8.8-③ 拒单原因落库）；`ADMIN_TOKEN` 每次使用写操作日志 + 启动告警（B-23）。**无路径变更、无必填字段变更**。实跑：`paginationQuery`/`routeLoading`/资金与聊天控制器共 133 例、`user/payServiceCard/gamesService/payServiceSettle/payServiceCreateOrder` 共 106 例全过。
+> 版本: v6.59.2
+> v6.59.2 变更（2026-11-06，B-22 契约入档）: **新增可选请求头 `Idempotency-Key`（非破坏性，不携带时行为不变）**。新增 §1.8 幂等契约：11 条资金/订单写接口已挂载（gift send/withdraw、redpacket send、pay 6 条、vip order、wallet withdraw）；处理中重复 409、成功重复回放并带 `Idempotency-Replayed: true`、失败释放 key、成功缓存 24h、Redis 不可用 503。**无路径/请求体/成功载荷变更、无库表变更**。实跑：`fundsIdempotency` 11 例、`idempotency` 8 例、资金控制器 88 例全过；守卫 8 例全过。遗留：DOC-01 关闭，DOC-08~12 见清单。
+> 版本: v6.59.1
+> v6.59.1 变更（2026-11-06，文档体检修正）: **纯文档修正，无代码/接口契约/错误码变更**。①§1 限流「计数在进程内存、多实例各一份」改为**共享 Redis store + fail-closed 429**（对应已落代码的 B-19，2026-11-06）；②登记 2026-11-06 收口批（B-19 限流共享计数、B-20 与 B-21 条件状态更新/申诉冲正、B-22 幂等中间件 `Idempotency-Key`）的契约影响，完整版本行见 DOC-01 处理要求。**无库表/迁移/环境变量名变更**。未执行测试（文档批）。遗留：DOC-01~DOC-13，见《未完成事项清单》§1。
 > 版本: v6.59.0
 > v6.59.0 变更（2026-10-30）: **可约时段支持删除**——新增 `POST /api/reserve/slots/delete`（§8.4，body 仅 `slotId`）：仅本人时段可删；`status=1`（已成交）拒绝「该时间段已被预约，不可删除」；并发改动返回「时间槽状态已变更，请刷新后重试」（条件删除落败）。原 8.4–8.11 小节顺延为 8.5–8.12。无库表/迁移/环境变量变更。新增测试已执行：后端 `npx jest tests/unit/controllers/reserve.test.js tests/unit/services/reserveService.test.js`（76 全过，含 deleteSlot 6 条）；前端 `npx vitest run tests/views/my-reserve-slots.test.js`（3 条全过，另回归 tabs/detail 共 9 全过）。遗留：无。
 > 版本: v6.58.0
@@ -8,9 +20,9 @@
 > v6.57.0 变更（2026-10-27，VIP 套餐描述 + 权益文案下发 + 优先匹配门禁修正）: **路径、状态码、错误码体系均无变化**，改动集中在三处契约/判定。①`GET /api/vip/packages`：每个套餐对象**新增** `description`（管理端维护的 `xn_vip_package.description`，缺失为 `''`）与 `benefits`（VIP 权益文案数组，取自后端唯一真源 `src/utils/vipBenefits.js`）。此前权益文案硬编码在用户端 `VipCenter.vue`，与服务端无任何同步途径；现在改文案只改后端。前端已从服务端取值，仅在两项均缺失时兜底到内置常量。②**新增迁移** `20261028000001_add_vip_package_description.js`（已接入 `runMigrations`，幂等）：`xn_vip_package` 增列 `description VARCHAR(255) NOT NULL DEFAULT ''`，模型 `models/mysql/VipPackage.js` 同步声明。此前管理端 `POST/PUT /api/admin/vip-packages` 已在读写 `description`，但模型无该属性、库表无该列，创建时入参被 Sequelize 静默丢弃、读取恒为 `''`；管理端 `AdminVipPackages` 已补输入项与列表列，**请求体字段名未变**。③`POST /api/user/pref` 的 VIP 门禁由「body 里出现 `priorityMatchingSettings` 即要求 VIP」改为「`priorityMatchingSettings.priorityPush` 为真才要求 VIP」——普通用户此前无法关闭自己从未开启过的优先匹配（会撞 422），现在可以。开启门槛、隐身门槛、`SKIN_VIP_REQUIRED` 判定均无变化。回归：`npx jest` **111 suites / 1804 tests 全过**；用户端 `npx vitest run` **51 文件 / 375 例全过**；`admin-frontend vite build` 成功。**资金链路零变更**（VIP 下单/扣款/到期叠加逻辑不动）。
 > 版本: v6.56.0
 > v6.56.0 变更（2026-10-26，实名认证开关）: **新增两个系统设置键，实名相关接口行为扩展**。①`GET/PUT /api/admin/settings` 新增 `realNameEnabled`（默认 `true`）与 `realNameAutoApprove`（默认 `false`），写入按布尔值归一化；②`realNameEnabled=false` 时 `POST /api/user/real-name` 返回 **403「实名认证功能暂未开放」**（先于参数校验）；③`realNameAutoApprove=true` 时提交即写 `real_name_status=2`，响应 `{ status: 2, autoApproved: true }`，人工审核（`PUT /api/admin/real-names/:id/review` 的 approve/reject）仍然可用；④`GET /api/user/real-name` 响应新增 `enabled` / `autoApprove`，供用户端隐藏认证入口。**无迁移、无表结构变更**。
-> 版本: v6.55.0
 > v6.55.0 变更（2026-10-26，用户体系二元化：普通用户 / VIP）：**移除成长等级体系与 VIP 多级划分，全站只保留「普通用户 / VIP」两种身份**。①**接口删除**：`GET /api/user/level`、`POST /api/user/level/check-in` 下线（原 2.14/2.15 章节一并删除），签到、经验、等级升级/降级逻辑全部移除（`utils/level.js`、`utils/levelGate.js`、`services/levelService.js` 已删）；②**响应字段移除**：`GET /api/user/get` 不再返回 `level/vipLevel/score`，粉丝/关注列表、搭子卡片/详情/搜索结果、动态作者信息、用户搜索结果均不再携带 `level` 字段；③**门槛口径变更**：原 Lv. 等级门槛全部改为 VIP 二元门槛或全员开放——个性签名、发帖带图、免费装扮**全员开放**；隐身访问、优先匹配、VIP 专属装扮（目录项 `vipOnly=true`）、相册扩容（20→50 张）为**有效 VIP 专属**，非 VIP 触发返回 **422「开通 VIP 后可使用该权益」**（`errors` 见各接口）；④**VIP 判定唯一口径**：`utils/vipStatus.js` 的 `isVipActive`（`vip===1 && vip_expire_time > now`），不再有 `vipLevel` 多级概念；⑤**装扮商城**：`GET /api/user/skins` 响应不再含 `lv/vipLevel/needLevel/unlocked`，目录项以 `vipOnly` 布尔替代原 `vipLevel` 数值，`SKIN_VIP_REQUIRED` 文案改为「需要开通 VIP 才可购买」；⑥**实名审核**通过不再发放经验，响应为 `{ userId, status }`；⑦**数据库迁移** `20261026000001_simplify_vip_and_drop_level.js`（`runMigrations` 第 24 步）物理删除 `xn_user` 的 `vip_lv/lv/exp/score/last_check_in_time/level_backfill_time` 六列与 `xn_vip_package.level`、`xn_vip_order.level` 列。**资金链路零变更**（VIP 下单/扣款/到期叠加逻辑不动）。
 > 版本: v6.54.0
+> 版本: v6.55.0
 > v6.54.0 变更（2026-10-23，术语统一 + 全量回归）：**无接口路径、请求体、响应字段、错误码语义变更**。①后端返回给前端的提示语「陪玩/陪玩师」统一为「搭子」（`services/gamesService.js`、`controllers/games.js`、`controllers/admin.js`、`services/reserveService.js`/`walletService.js`/`settingsService.js` 等共 92 处），仅文案；②`server.js` 的 `/api/test` features 中 `游戏陪玩`→`游戏搭子`；③`scripts/seed-test-data.js`、`scripts/cleanup-test-data.js`、`sql/01_init_schema.sql`（表注释）、`sql/02_init_data.sql`（演示动态）同步，**仅新建库/重新灌数生效，存量数据不改**。回归：`npx jest` **109 suites / 1782 tests 全过**；用户端 `npm test` **52 文件 / 358 例全过**；`app build:h5` 与 `admin-frontend vite build` 均成功。**无迁移、无库表/契约/环境变量变更**。遗留：`src/migrations/` 与 `sql/archive/` 内历史文案未改（已执行/归档，不追溯）。
 > 版本: v6.53.0
 > v6.53.0 变更（2026-10-22，管理端红包清理入口 + 两处 500 卫生缺陷）: ①新增 `GET /api/admin/red-packets`、`GET /api/admin/red-packets/:id`（权限 `gift:read`）与 `DELETE /api/admin/red-packets/:id`（权限 `gift:write`，body/query 可选 `force`），用于管理端查看/清理红包记录；列表支持 `page/pageSize/packetNo/senderId/status`，`packetNo` 为精确匹配，`status` 支持数字或 `0/1/2` 及 `active/finished/expired`。删除在事务内先锁红包行、删 `xn_red_packet_log` 再删 `xn_red_packet`，**只清数据、不回补已扣资金**；红包仍有剩余名额与余额（`remain_num>0 && remain_amount>0`）时默认 **422**，需显式 `force=true`（body 或 `?force=1`）。红包不存在 → **404**。②`GET /api/user/get`：`userId` 指向不存在用户时由 500 改为 **404「用户不存在」**；③`GET /api/circle/comments`：`postId` 对应动态不存在时由 500 改为 **404「帖子不存在」**（先于“无权查看”的 403 判定）。**无既有成功响应字段变更**。
@@ -149,7 +161,7 @@
 - **键里放摘要不放原文**：原始 JWT 是可直接复用的凭据，放进键名就会出现在 `MONITOR` 输出、`KEYS` 结果与 RDB 备份里。
 - **触发吊销的接口**：`POST /api/user/logout`、`POST /api/admin/logout`、`POST /api/admin-manage/logout`、`POST /api/user/reset-password`（全端下线）、`PUT /api/admin-manage/admins/:id/password`、`DELETE /api/admin-manage/admins/:id`、`PUT /api/admin-manage/admins/:id`（仅 `status≠1`）、`PUT /api/admin/users/:id/status`（封号，尽力而为）。
 - **读取侧覆盖**：`authMiddleware`、`optionalAuth`、`adminAuth`、`POST /api/user/refresh-token`、Socket.IO 握手。
-- **响应码语义**：已吊销 → **401**「令牌已失效」（客户端据此清登录态并跳登录页）；用途不符/格式非法 → 403「无管理员权限」或 401「令牌无效或已过期」；**管理端实时回读（v6.20.0，M-2）**命中「管理员已删除 / 旧格式令牌（无 `adminScope`）」→ 401「令牌已失效」，「管理员被禁用」→ 403「账号已被禁用」，数据库回读失败且生产 fail-closed → 503；吊销状态**无法确认**（Redis 未连接、命令报错或超 2 秒）→ 生产 **503**「认证服务暂时不可用，请稍后重试」，非生产 fail-open 放行。`optionalAuth` 例外：无法确认时按**匿名**处理而不是 503，它守的是公开页面，拒绝整站可读性换不到安全收益。
+- **响应码语义**：已吊销 → **401**「令牌已失效」（客户端据此清登录态并跳登录页）；**v6.59.6（P3-03）起管理端口径统一为：未携带令牌 → 401「未登录或登录已过期」，用途不符/格式非法 → 401「令牌无效或已失效」**（此前用途不符在 `adminAuth` 兜底为 403「无管理员权限」，已废弃）；**管理端实时回读（v6.20.0，M-2）**命中「管理员已删除 / 旧格式令牌（无 `adminScope`）」→ 401「令牌已失效」，「管理员被禁用」→ 403「账号已被禁用」，数据库回读失败且生产 fail-closed → 503；吊销状态**无法确认**（Redis 未连接、命令报错或超 2 秒）→ 生产 **503**「认证服务暂时不可用，请稍后重试」，非生产 fail-open 放行。`optionalAuth` 例外：无法确认时按**匿名**处理而不是 503，它守的是公开页面，拒绝整站可读性换不到安全收益。
 - **fail 取向开关**：`AUTH_BLACKLIST_FAIL_MODE`（`closed` / `open`）可覆盖默认值，默认按 `NODE_ENV=production` 取 `closed`。⚠️ 生产环境这意味着 **Redis 不可达 = 所有需登录接口 503**，详见《部署文档》v6.7。
 - **写入侧同一取向**：登出与「改密/禁用/删号」在无法确认吊销时，生产返回 503 且**不改库**（不留下「密码已换、旧令牌照常能用」的中间态），非生产完成业务并用 `devicesRevoked`/`sessionsRevoked`/`serverRevoked` 如实回报。
 - **不可吊销的例外**：`ADMIN_TOKEN` 环境变量应急令牌是固定字符串，无 `exp` 无签名，吊销名单管不到它；用它登录时登出接口返回 `revocable: false`，只能清前端本地态。
@@ -173,7 +185,40 @@
 - **响应头**：六个限流器统一 `standardHeaders: true`（在 express-rate-limit 7.5.1 解析为 `draft-6`）/ `legacyHeaders: false` → 429 与正常响应都带 `RateLimit-Policy`、`RateLimit-Limit`、`RateLimit-Remaining`、`RateLimit-Reset`，429 另带 `Retry-After`（此前只有 `apiLimiter` 与 `adminLoginLimiter` 配了标准头，其余四个用的是废弃的 `X-RateLimit-*`）。客户端可据此提示「N 秒后重试」，后台登录锁定还额外给 `data.retryAfterSec`。
 - **IP 的可信度由 `TRUST_PROXY` 决定**（`src/config/trustProxy.js`，默认 `loopback`）：写死「信任一跳」时任何直连客户端都能用 `X-Forwarded-For` 每次换一个 `req.ip`，上表阈值等于不存在；默认只信任同机反向代理，配 nginx 的 `$proxy_add_x_forwarded_for` 正好取到真实客户端 IP。
 - **取值非法即拒绝启动**：`true`/`*`/`all`、`0.0.0.0/0`、跳数 >10、跳数与网段混写、八位组 >255、主机位非零的网段（如 `123.45.67.89/24`，proxy-addr 会静默掩成整段）都会让 `src/config` 在加载时抛错，不留下「配置写错但限流悄悄失效」的状态。跨机部署（docker-compose、K8s ingress）必须显式声明反代网段，启动日志会打印 `🔒 trust proxy = <取值>（来源：…）`。
-- **仍存在的边界**：①计数在进程内存，多实例部署时每实例各一份（需共享 store 才能全站一致，遗留）；②IP 维度只挡粗放爆破，换代理即可绕过，账号维度锁定（`adminLoginGuard`、验证码服务端计数）是必须叠加的第二层，见 22.1 与 2.2。
+- **计数存储（2026-11-06 更新，B-19）**：六个限流器统一使用共享 Redis store（`src/middlewares/rateLimitStore.js`，Lua 原子 `INCR+PEXPIRE`，每个限流器独立 key 前缀），多实例部署共享同一计数窗口；Redis 不可用或命令出错时 **fail-closed 返回 429**，不回退到进程内存。此前「计数在进程内存、多实例各一份」的遗留已收口。
+- **仍存在的边界**：IP 维度只挡粗放爆破，换代理即可绕过，账号维度锁定（`adminLoginGuard`、验证码服务端计数）是必须叠加的第二层，见 22.1 与 2.2。
+
+### 1.8 写接口幂等（`Idempotency-Key`，2026-11-06 / B-22）
+
+资金与订单类的关键写接口支持可选幂等请求头；**不携带时完全保持旧行为**，携带时同一 key 重复提交只生效一次。
+
+| 项 | 契约 |
+|---|---|
+| 请求头 | `Idempotency-Key: <客户端生成的唯一串>`（建议 UUID；长度按中间件校验为准，空/纯空白视为未携带） |
+| 作用域 | 每个接口独立 scope，同一 key 在 `gift.*` 与 `pay.*` 之间互不冲突 |
+| 处理中重复 | **409**，`message`「相同请求正在处理中，请勿重复提交」 |
+| 成功重复 | 返回首次结果（状态码与 body 一致），响应头 `Idempotency-Replayed: true` |
+| 失败释放 | 业务响应非 2xx 时删除 key，允许客户端用同一 key 重试 |
+| 结果缓存 | 成功结果缓存 **24 小时**（Redis `SETEX`） |
+| Redis 不可用 | **503**「服务暂不可用，请稍后重试」（fail-closed，不允许资金写失去幂等保护） |
+
+已挂载幂等保护的写接口（2026-11-06 复核，路由级回归测试见 `backend/tests/unit/routes/fundsIdempotency.test.js`）：
+
+| 模块 | 接口 | scope |
+|---|---|---|
+| 礼物 | `POST /api/gift/send` | `gift.send` |
+| 礼物 | `POST /api/gift/withdraw` | `gift.withdraw` |
+| 红包 | `POST /api/gift/redpacket/send` | `redpacket.send` |
+| 支付 | `POST /api/pay/create-order` | `pay.create-order` |
+| 支付 | `POST /api/pay/wx-order` | `pay.wx-order` |
+| 支付 | `POST /api/pay/alipay-order` | `pay.alipay-order` |
+| 支付 | `POST /api/pay/use-card` | `pay.use-card` |
+| 支付 | `POST /api/pay/redeem-key` | `pay.redeem-key` |
+| 支付 | `POST /api/pay/pay/create` | `pay.create` |
+| VIP | `POST /api/vip/order` | `vip.order` |
+| 钱包 | `POST /api/wallet/withdraw` | `wallet.withdraw` |
+
+> 读接口、登录、上传、通知等非资金写接口不在幂等范围内；新增资金/订单写接口必须同步挂载并补路由回归用例。
 
 ---
 
@@ -345,8 +390,9 @@
 - **接口**: `POST /api/user/refresh-token`
 - **认证**: 无需认证（使用 refresh_token 换取新 access_token）
 - **说明**: 旧 Token 即将过期时换取新 Token。
-- **用途限制**（H-4）: `refreshToken` 必须是 `type=refresh` 的令牌；把 access 令牌（`type=access`）塞进来同样报 422「无效的refresh token」。新签发的两枚分别携带 `access`/`refresh`，且 payload 只保留 `userId`。
+- **用途限制**（H-4）: `refreshToken` 必须是 `type=refresh` 的令牌；把 access 令牌（`type=access`）塞进来同样拒绝。新签发的两枚分别携带 `access`/`refresh`，且 payload 只保留 `userId`。**v6.59.6（P3-02）起，无效/格式非法/用途不符的 refresh 一律返回 401「登录状态已失效，请重新登录」（此前为 422「无效的refresh token」），与 `POST /api/admin/refresh-token` 口径统一。**
 - **吊销闸门**（v6.14.0，修复 H-5）: 重签之前会查吊销状态——该枚 refresh 已被登出、或本人已执行过「全端下线」（水位线晚于其 `iat`），返回 **401**「登录状态已失效，请重新登录」；生产环境 Redis 不可达导致无法确认时返回 **503**（不做「当作没登出」的降级），非生产 fail-open 照常续签。
+- **单次有效（v6.59.3 / OBS-04）**: 成功签发新对后立即把本次提交的 refresh 拉黑。同一枚 refresh 只能换一次，重复提交返回 **401**；生产 Redis 不可用导致无法确认旧 refresh 已作废时返回 **503**，不签发新令牌。客户端必须用响应里的新 `refreshToken` 覆盖本地旧值。
 
 ### 2.17 登出（服务端吊销令牌）
 
@@ -532,6 +578,7 @@
 
 - **接口**: `POST /api/chat/send`
 - **认证**: 需要
+- **自聊拦截（v6.59.3 / OBS-01）**: `targetUserId` 等于当前登录用户时返回 **400「不能给自己发送消息」**，不创建会话、不产生未读。
 - **请求体**:
 ```json
 {
@@ -730,6 +777,7 @@
 - **认证**: 需要
 - **请求体**: `{ "receiverId": 123, "giftId": 1, "count": 1 }`
 - **入参校验（v6.23.0，安全扫描 M-6）**: `receiverId`/`giftId` 必填整数、`roomId` 可选整数、`count` 可选整数 1~100000000；数组/对象/布尔冒充数字、负数、超范围一律回 400；礼物数量与余额的关系仍由服务层判定。
+- **自送礼拦截（v6.59.3 / OBS-02）**: `receiverId` 等于当前登录用户时返回 **400「不能给自己赠送礼物」**；`POST /api/gift/redpacket` 指定 `receiverId` 为本人同样返回 400「不能给自己发红包」。
 
 ### 4.3 获取礼物背包
 
@@ -900,6 +948,7 @@
 
 - **接口**: `GET /api/games/categories`
 - **认证**: 不需要
+- **响应字段（v6.54.0）**: 列表项新增 `serviceType`（`online`/`offline`，缺省 `online`）与 `icon`（取 `xn_game.image`）。C 端「选择游戏」（发需求页、预约弹窗）按 `serviceType` 分线上/线下渲染，管理端「服务分类」新增/停用后随本接口生效；接口为空或失败时前端回落内置列表。
 
 ### 6.2 获取游戏搭子
 
@@ -908,6 +957,7 @@
 - **响应字段（v6.49.0）**: 列表项新增 `sex`（0 保密/1 男/2 女），供交友页性别筛选；`GET /api/games/search` 同样返回。
 - **响应字段（2026-10-22）**: 列表项新增 `serviceType`（`online`/`offline`，缺省 `online`），C 端搭子卡片据此显示「线上搭子/线下搭子」；`?serviceType=online|offline` 过滤口径不变（仅这两个值生效）。
 - **响应字段（2026-10-23）**: 列表项新增 `online`（布尔），表示对他人可见的在线状态：存在 socket 会话且未关闭「显示在线」、未开启隐身/隐藏在线时才为 `true`；交友页卡片据此显示「在线（绿）/离线（黑灰）」。
+- **scene 运营推荐位（2026-11-10）**: `?scene=recommend|friend|offline|online` 走管理端「推荐管理」配置（按配置顺序分页）；未配置时带 `configured=false` 并回落默认数据源——`recommend` 回落默认搭子列表（首页「热门推荐」）、`friend` 回落热榜 Top15（交友页「推荐」）、`offline`/`online` 回落对应 `serviceType` 的默认搭子列表（线下/线上搭子页）；`scene=hot` 仍为热榜。管理端读写：`GET/PUT /api/admin/recommend?scene=xxx`（body 含 `scene`+`userIds`，缺省 `recommend`；存储键 `home/friend/offline/online_recommend_users`）。
 
 ### 6.3 游戏订单操作
 
@@ -946,8 +996,9 @@
 ### 6.6 搜索搭子
 
 - **接口**: `GET /api/games/search`
-- **认证**: 需要
+- **认证**: 可选（未登录也可搜索，`optionalAuth`；登录态下服务层按隐私开关过滤）
 - **参数**: `?keyword=xxx&page=1&pageSize=10`
+- **参数校验（v6.59.6，P3-01）**: `keyword` 最长 **50 字符**，超限返回 **400**「keyword长度不能超过50个字符」；`page`/`pageSize` 仍走全局分页口径（§22 注，1~100000 / 1~100）。此前 `keyword` 无长度上限，2000 字符也会直接进入 LIKE 查询。
 
 ### 6.7 订单详情
 
@@ -1253,7 +1304,7 @@
 | 接口 | 方法 | 认证 | 说明 |
 |------|------|------|------|
 | `/api/trtc/auth` | GET | 需要 | 获取TRTC进房票据（**必须带 `roomId`**，见 11.4） |
-| `/api/trtc/start` | POST | 需要 | 发起通话（同时分配不与他人通话冲突的 `trtcRoomId`） |
+| `/api/trtc/start` | POST | 需要 | 发起通话（同时分配不与他人通话冲突的 `trtcRoomId`）；`calleeId` 为本人时返回 400「不能给自己发起通话」（OBS-03） |
 | `/api/trtc/cancel` | POST | 需要 | 取消通话 |
 | `/api/trtc/reject` | POST | 需要 | 拒绝通话 |
 | `/api/trtc/accept` | POST | 需要 | 接受通话 |
@@ -1711,7 +1762,7 @@ npm run test:coverage
 >
 > 分页口径（v6.39.0，B-12）：所有列表 GET 统一校验 `page`（1~100000）与 `pageSize`（1~100），非整数/越界返回 400；各接口的业务过滤字段（`status`/`keyword`/`role` 等）仍按模块语义分别校验。
 >
-> **H-4 认证口径**：`adminAuth` 只接受 `type=admin` 的管理员令牌，或 `ADMIN_TOKEN` 配置的固定应急令牌（`x-admin-token` 或 `Authorization: Bearer` 两个候选位都可传）；用户端 `access`、`refresh` 以及管理员自己的 `admin_refresh` 令牌在此一律 403「无管理员权限」。v6.20.0（M-2）起，通过 `type=admin` 校验的令牌还会按 `adminScope` **实时回读** `xn_admin`/`xn_admin_role` 主体（删号 → 401、禁用 → 403、权限/角色取库内当前值），`ADMIN_TOKEN` 固定令牌走 `id=0` 超管口径、不进回读，详见 22.1「会话终止」。
+> **H-4 认证口径**：`adminAuth` 只接受 `type=admin` 的管理员令牌，或 `ADMIN_TOKEN` 配置的固定应急令牌（`x-admin-token` 或 `Authorization: Bearer` 两个候选位都可传）；**v6.59.6（P3-03）起**：未携带任何令牌 → 401「未登录或登录已过期」；用户端 `access`、`refresh` 以及管理员自己的 `admin_refresh` 令牌在此一律 401「令牌无效或已失效」（此前一律 403「无管理员权限」，已废弃）。v6.20.0（M-2）起，通过 `type=admin` 校验的令牌还会按 `adminScope` **实时回读** `xn_admin`/`xn_admin_role` 主体（删号 → 401、禁用 → 403、权限/角色取库内当前值），`ADMIN_TOKEN` 固定令牌走 `id=0` 超管口径、不进回读，详见 22.1「会话终止」。
 
 ### 22.1 管理员登录
 
@@ -1910,6 +1961,8 @@ npm run test:coverage
 | `/api/admin/games/:id/status` | PUT | game:write | 更新游戏状态 |
 | `/api/admin/games/:id` | DELETE | game:write | 删除游戏 |
 
+> **字段（v6.54.0）**：`xn_game` 无 `icon` 列，图标 URL 统一落 `image`，列表/详情以 `icon` 回传保持表单兼容；列表项新增 `serviceType`（`online`/`offline`），`GET /api/admin/games` 支持 `?serviceType=online|offline` 过滤；`POST`/`PUT` 接受 `serviceType`（非 `offline` 一律按 `online` 处理），`description` 当前无对应列、不落库。
+
 ### 22.15 搭子申请管理 `/api/admin/companion-applications`
 
 | 接口 | 方法 | 权限 | 说明 |
@@ -1949,12 +2002,15 @@ npm run test:coverage
 |------|------|------|------|
 | `/api/admin/settings` | GET | settings:read | 系统设置 |
 | `/api/admin/settings` | PUT | settings:write | 更新系统设置（键白名单见下） |
-| `/api/admin/dashboard` | GET | dashboard:read | 仪表盘统计 |
+| `/api/admin/dashboard` | GET | dashboard:read | 仪表盘统计（含 `todayIncome` / `totalIncome`） |
+| `/api/admin/dashboard/trend` | GET | dashboard:read | 控制台趋势：`?days=7`（1~30），返回 `dates` / `newUsers` / `income` |
 | `/api/admin/statistics` | GET | dashboard:read | 别名：统计 |
 | `/api/admin/finance/stats` | GET | finance:read | 财务统计 |
 
+- **控制台趋势口径（2026-11-10 新增）**：`/api/admin/dashboard/trend` 的 `newUsers` 按 `xn_user.create_time` 自然日统计新增注册；`income` 按 `xn_game_order.amount` 且 `status IN (1,2)`（已接单 / 进行中，视为已支付）汇总，缺失日期补 0；`todayIncome` / `totalIncome` 与趋势同口径。
 - **系统设置键（2026-10-22 新增）**：`wechatLoginEnabled` / `qqLoginEnabled`（布尔，默认 `true`）控制 C 端登录页第三方登录按钮与 `POST /api/user/login-third` 的放行；写入仍受 `ALLOWED_SETTING_KEYS` 白名单约束，非白名单键会被忽略并在响应 message 中提示（审计 B-09）。
 - **实名认证开关（v6.56.0）**：`realNameEnabled`（布尔，默认 `true`）为总开关，关闭后 `POST /api/user/real-name` 返回 403，`GET /api/user/real-name` 的 `enabled=false`；`realNameAutoApprove`（布尔，默认 `false`）开启后用户提交实名即置 `real_name_status=2`（`data.autoApproved=true`），人工审核入口 22.1b 不受影响。
+- **分账比例（v6.59.5）**：`order_commission_rate`（搭子订单，默认 `0.7`）、`reserve_commission_rate`（预约完成，默认 `1`）、`gift_commission_rate`（礼物收礼方，默认 `0.7`）、`call_commission_rate`（通话搭子，默认 `0.7`）、`media_income_rate`（付费图片/视频发送方，默认 `0.7`）均为 0~1 小数，管理端「系统设置 → 分账设置」按百分比展示并换算写入；礼物/通话/付费内容比例均在各自事务内读取，与扣款/入账同快照，缺失或非法值回退默认。
 
 ### 22.19 管理员账号管理 `/api/admin-manage`
 

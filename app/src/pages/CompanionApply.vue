@@ -1020,20 +1020,12 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-/* 搭子申请页返回按钮单独设为 30×30，不影响其他页面 */
-:deep(.back-btn) {
-  width: 30px !important;
-  height: 30px !important;
-  min-width: 30px !important;
-  min-height: 30px !important;
-}
-
 /* 顶部分类：两张等分卡片，选中态才用主色渐变（此前 74px 顶部补偿值是固定头遗留，已随导航栏归一）
    注意：service-tabs 的类名与 .tab-btn 结构被 companion-apply 测试依赖 */
 .service-tabs {
   display: flex;
   gap: var(--space-sm);
-  padding: var(--space-sm) var(--page-gutter) 0;
+  padding: var(--space-sm) 0 0;
 }
 
 .tab-btn {
@@ -1080,7 +1072,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: var(--space-xs);
-  margin: var(--space-sm) var(--page-gutter) 0;
+  margin: var(--space-sm) 0 0;
   padding: var(--space-xs) var(--space-md);
   background: var(--card-bg, #fff);
   border-radius: var(--radius-md);
@@ -1228,7 +1220,7 @@ onUnmounted(() => {
   background: var(--card-bg, #fff);
   border: var(--card-border, 1px solid var(--border));
   border-radius: 12px;
-  margin: 12px var(--page-gutter) 0;
+  margin: 12px 0 0;
 }
 
 .apply-summary {
@@ -1485,6 +1477,7 @@ onUnmounted(() => {
 
 
 /* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .service-tabs {
     padding: 74px 0 12px;
@@ -1506,4 +1499,5 @@ onUnmounted(() => {
     margin: 12px 0 0;
   }
 }
+/* #endif */
 </style>

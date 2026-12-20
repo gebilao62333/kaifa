@@ -1,4 +1,4 @@
-import { request, RequestError } from '../common/common'
+import { request, RequestError, newIdempotencyKey } from '../common/common'
 
 const payService = {
   async getPackages() {
@@ -10,16 +10,21 @@ const payService = {
     return request('/api/config/payment', 'GET')
   },
 
+  // 审计 B-22：三个「充值下单」入口均带 Idempotency-Key，双击/重试不会重复建单
   async createOrder(packageId, payMethod = 'wechat') {
     // payType 与后端 OrderChong.pay_type 对齐：1=支付宝 2=微信 3=密卡
     const payType = payMethod === 'alipay' ? 1 : payMethod === 'wechat' ? 2 : 1
-    return request('/api/pay/create-order', 'POST', { packageId, payType })
+    return request('/api/pay/create-order', 'POST', { packageId, payType }, {
+      'Idempotency-Key': newIdempotencyKey()
+    })
   },
 
   // 微信统一下单：返回 { orderId, orderNo, amount, tradeType, codeUrl, jsApiParams }
   // NATIVE（默认）用于扫码支付；JSAPI 需要 openid（微信内网页授权，当前未接入）
   async createWxOrder(packageId, options = {}) {
-    return request('/api/pay/wx-order', 'POST', { packageId, ...options })
+    return request('/api/pay/wx-order', 'POST', { packageId, ...options }, {
+      'Idempotency-Key': newIdempotencyKey()
+    })
   },
 
   // 支付宝 SDK 预留入口（后端未配置时 503）
@@ -27,7 +32,9 @@ const payService = {
   async createAlipayOrder(packageId, amount) {
     const body = { packageId }
     if (amount !== undefined && amount !== null) body.amount = amount
-    return request('/api/pay/alipay-order', 'POST', body)
+    return request('/api/pay/alipay-order', 'POST', body, {
+      'Idempotency-Key': newIdempotencyKey()
+    })
   },
 
   // 第三方支付成功回调入账（生产环境由支付渠道服务端回调触发）

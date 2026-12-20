@@ -3,7 +3,7 @@
     <template #nav>
       <NavBar title="访客记录">
         <template #right>
-          <text class="total">近30天 {{ visitorsList.length }} 人</text>
+          <text class="total">近30天 {{ totalVisitors }} 人</text>
         </template>
       </NavBar>
     </template>
@@ -27,6 +27,9 @@
           <text class="item-tag" v-if="item.isFollowed">已关注</text>
           <text class="item-tag follow" v-else role="button" @click.stop="followUser(item)">+ 关注</text>
         </view>
+        <view v-if="hasMore" class="load-more" role="button" @click="loadMore">
+          <text>{{ requesting ? '加载中...' : '加载更多' }}</text>
+        </view>
       </view>
 
       <StateBlock v-else state="empty" empty-icon="eye" empty-text="还没有访客记录" fill />
@@ -36,7 +39,7 @@
 
 <script setup>
 import { onMounted, ref } from 'vue'
-import { onShow } from '@dcloudio/uni-app'
+import { onShow, onReachBottom } from '@dcloudio/uni-app'
 import { useRouter } from '@/common/route'
 import PageLayout from '../components/PageLayout.vue'
 import NavBar from '../components/ui/NavBar.vue'
@@ -48,8 +51,13 @@ import SafeImage from '../components/SafeImage.vue'
 const router = useRouter()
 
 const visitorsList = ref([])
+const totalVisitors = ref(0)
 // 并发守卫：阻止 onMounted 首载与 onShow 静默刷新同时发起
 const requesting = ref(false)
+// C-11：分页游标与「是否还有下一页」
+const PAGE_SIZE = 20
+const page = ref(1)
+const hasMore = ref(true)
 
 const formatTime = (ts) => {
   if (!ts) return ''
@@ -58,25 +66,38 @@ const formatTime = (ts) => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-const loadVisitors = async () => {
+const loadVisitors = async (reset = true) => {
   if (requesting.value) return
+  if (!reset && !hasMore.value) return
   requesting.value = true
+  if (reset) page.value = 1
   try {
-    const res = await authService.getVisitors()
+    const res = await authService.getVisitors({ page: page.value, pageSize: PAGE_SIZE })
     const rows = res?.data?.list || []
-    visitorsList.value = rows.map(r => ({
+    const mapped = rows.map(r => ({
       id: r.userId,
       nickName: r.nickname || '用户',
       avatar: r.avatar || DEFAULT_AVATAR,
       time: formatTime(r.time),
       isFollowed: !!r.isFollowed
     }))
+    visitorsList.value = reset ? mapped : visitorsList.value.concat(mapped)
+    totalVisitors.value = res?.data?.total ?? visitorsList.value.length
+    hasMore.value = !!res?.data?.hasMore
+    page.value += 1
   } catch (e) {
     console.error('加载访客记录失败:', e)
   } finally {
     requesting.value = false
   }
 }
+
+// 触底加载下一页
+const loadMore = () => {
+  if (requesting.value || !hasMore.value) return
+  loadVisitors(false)
+}
+onReachBottom(loadMore)
 
 // 返回访客记录页时静默刷新，不重复首载
 const refreshOnShow = () => {
@@ -110,7 +131,7 @@ const viewProfile = (user) => {
 
 <style scoped>
 .content {
-  padding: var(--space-sm) var(--page-gutter) 0;
+  padding: var(--space-sm) 0 0;
 }
 
 .visitors-list {
@@ -194,10 +215,21 @@ const viewProfile = (user) => {
   font-weight: 600;
 }
 
+/* C-11：触底/点击加载下一页 */
+.load-more {
+  padding: var(--space-md) 0;
+  text-align: center;
+  font-size: var(--font-sm);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
 /* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .content {
     padding: var(--space-sm) 0 0;
   }
 }
+/* #endif */
 </style>

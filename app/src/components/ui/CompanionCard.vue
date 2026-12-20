@@ -325,6 +325,7 @@ html.dark .online-status.offline {
   }
 }
 
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .companion-card {
     /* PC/大屏：不限 190px 上限，三等分均分整行 */
@@ -335,4 +336,5 @@ html.dark .online-status.offline {
     max-height: 44px;
   }
 }
+/* #endif */
 </style>

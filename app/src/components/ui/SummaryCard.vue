@@ -72,11 +72,13 @@ defineProps({
   color: var(--color-primary);
 }
 
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .summary-divider {
     margin: 0 var(--space-sm);
   }
 }
+/* #endif */
 
 /* 手机端 3 项及以上：横向单排每项只剩 44–60px，金额会被省略号截断。
    改为两列网格，保证「1050.00 / +161.00 金币」等数值完整展示。 */

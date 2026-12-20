@@ -193,17 +193,21 @@ const onMaskClick = () => {
   transform: translateY(100%);
 }
 
-/* 桌面端：弹窗遮罩约束到 800×1200 画布内并等比缩放 */
+/* 桌面端：遮罩铺满整个视口（不再只覆盖 800×1200 画布，避免两侧露出未被压暗的空白） */
 /* #ifdef H5 */
 @media (min-width: 768px) {
   .modal-overlay {
-    inset: auto;
-    width: 800px;
-    height: 1200px;
-    left: 50%;
-    top: 50%;
-    transform: translate(-50%, -50%) scale(var(--app-scale, 1));
-    transform-origin: center center;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    left: 0;
+    top: 0;
+    /* 覆盖 global.css 桌面端 fixed 收敛层（max-width: var(--layout-max-width-pc)=100%、
+       margin-left/right: auto、right: 0 !important），否则 >1600px 视口会被 auto 外边距右移 */
+    right: 0 !important;
+    max-width: none;
+    margin: 0;
+    transform: none;
   }
 
   /* 非 teleport 弹窗已位于画布 DOM 内，画布本身已缩放，

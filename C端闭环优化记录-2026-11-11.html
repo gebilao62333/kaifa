@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>C 端闭环优化记录 · eu搭子 · 2026-11-11</title>
+<style>
+  :root{
+    --bg:#f5f6f8; --card:#fff; --ink:#1a1d23; --ink2:#4b5563; --ink3:#8b93a1;
+    --line:#e6e9ef; --brand:#2f6bff; --ok:#11875a; --okbg:#e8f7ef;
+    --warn:#a86a00; --warnbg:#fff6e5; --fail:#c02b2b; --failbg:#fdecec;
+    --gray:#5b5f6b; --graybg:#eef0f4;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-size:14px;line-height:1.7;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+  .page{max-width:1080px;margin:0 auto;padding:40px 28px 72px}
+  header.hero{background:linear-gradient(135deg,#16324a 0%,#1f7a5c 100%);color:#fff;border-radius:16px;
+    padding:34px 36px;margin-bottom:26px;box-shadow:0 10px 30px rgba(22,50,74,.16)}
+  header.hero .kicker{font-size:12px;letter-spacing:.16em;text-transform:uppercase;opacity:.72;margin-bottom:8px}
+  header.hero h1{margin:0 0 10px;font-size:28px;line-height:1.3;font-weight:700;letter-spacing:-.3px}
+  header.hero .meta{display:flex;flex-wrap:wrap;gap:8px 22px;font-size:12.5px;opacity:.92}
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:0 0 26px}
+  .kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+  .kpi .lab{font-size:11.5px;color:var(--ink3);letter-spacing:.04em}
+  .kpi .val{font-size:26px;font-weight:700;line-height:1.2;margin-top:4px;font-variant-numeric:tabular-nums}
+  .kpi.ok .val{color:var(--ok)} .kpi.gray .val{color:var(--gray)} .kpi.warn .val{color:var(--warn)}
+  section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:26px 28px;margin-bottom:20px}
+  h2{font-size:19px;margin:0 0 4px;letter-spacing:-.2px;display:flex;align-items:center;gap:10px}
+  h2 .no{display:inline-flex;width:26px;height:26px;border-radius:8px;background:#eaf0ff;color:var(--brand);
+    font-size:13px;font-weight:700;align-items:center;justify-content:center;flex:none}
+  h2+.lead{color:var(--ink2);font-size:13px;margin:0 0 18px}
+  h3{font-size:15px;margin:22px 0 8px}
+  p{margin:10px 0}
+  ul,ol{margin:8px 0;padding-left:22px}
+  li{margin:4px 0}
+  code{background:#f1f3f7;border:1px solid #e3e7ee;border-radius:5px;padding:1px 6px;font-size:12.5px;
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;word-break:break-all}
+  table{width:100%;border-collapse:collapse;margin:14px 0;font-size:13px}
+  th,td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+  th{background:#f8f9fc;color:var(--ink2);font-weight:600;font-size:12px;white-space:nowrap}
+  td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .tag{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11px;font-weight:600;white-space:nowrap}
+  .tag.ok{background:var(--okbg);color:var(--ok)}
+  .tag.warn{background:var(--warnbg);color:var(--warn)}
+  .tag.gray{background:var(--graybg);color:var(--gray)}
+  .tag.p1{background:#fff0ea;color:#b3491f}
+  .tag.p2{background:var(--warnbg);color:var(--warn)}
+  .callout{border-radius:10px;padding:14px 16px;font-size:13px;margin:14px 0}
+  .callout.info{background:#eff5ff;border:1px solid #d5e3ff;color:#1c3f8f}
+  .callout.ok{background:#eefaf4;border:1px solid #c8efdc;color:#0d6b48}
+  .callout.risk{background:#fff7ed;border:1px solid #ffe2bf;color:#8a4b00}
+  .item{border:1px solid var(--line);border-left:4px solid var(--ok);border-radius:10px;padding:16px 18px;margin:14px 0;background:#fdfefe}
+  .item .ih{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:6px}
+  .item .ih .t{font-weight:700;font-size:14.5px}
+  .item dl{display:grid;grid-template-columns:92px 1fr;gap:4px 12px;margin:8px 0 0;font-size:13px}
+  .item dt{color:var(--ink3);font-size:12.5px}
+  .item dd{margin:0}
+  .foot{color:var(--ink3);font-size:12px;text-align:center;margin-top:28px;line-height:1.8}
+  .muted{color:var(--ink3)}
+  @media (max-width:820px){.kpis{grid-template-columns:repeat(2,1fr)}}
+  @media print{body{background:#fff}.page{padding:0;max-width:none}section,.item,.kpi{break-inside:avoid;box-shadow:none}header.hero{box-shadow:none}}
+</style>
+</head>
+<body>
+<div class="page">
+
+<header class="hero">
+  <div class="kicker">Closure &amp; Optimization Log</div>
+  <h1>C 端问题修复清单与闭环优化记录</h1>
+  <div class="meta">
+    <span>项目：eu搭子 · kaifa</span>
+    <span>范围：<b>C 端 app/（uni-app H5）</b></span>
+    <span>日期：2026-11-11</span>
+    <span>验证：Edge headless 自动化 + Vitest + H5 构建</span>
+  </div>
+</header>
+
+<div class="kpis">
+  <div class="kpi ok"><div class="lab">C 端可闭环项</div><div class="val">7 / 7</div></div>
+  <div class="kpi ok"><div class="lab">回归通过率</div><div class="val">98.1%</div></div>
+  <div class="kpi gray"><div class="lab">外部依赖待办</div><div class="val">13</div></div>
+  <div class="kpi ok"><div class="lab">单元测试</div><div class="val">532</div></div>
+</div>
+
+<section id="summary">
+  <h2><span class="no">1</span>本轮结论</h2>
+  <p class="lead">按「业务流程断点 → 功能缺陷 → 体验问题」三层盘点，C 端可在本机闭环的 7 项已全部处理并验证；剩余 13 项均依赖真机、商户参数、生产库或线上运维，已明确责任方，不属于代码缺陷。</p>
+
+  <div class="callout ok">
+    <b>C 端回归结果：105 个用例，103 PASS / 2 WARN / 0 FAIL / 0 BLOCKED。</b>
+    两条 WARN 均为 headless 环境无摄像头/麦克风导致的通话页权限告警，页面本身正常渲染，需真机复核。
+    上一轮的 5 个 FAIL、1 个 BLOCKED 已全部清零。
+  </div>
+
+  <h3>盘点口径</h3>
+  <ul>
+    <li><b>业务流程断点</b>：异常分支无兜底、上下游数据缺失导致链路中断、深链/刷新等非点击路径断裂。</li>
+    <li><b>功能缺陷</b>：与预期结果不一致、接口边界未被前端拦截、状态与地址栏不同步。</li>
+    <li><b>体验与工程问题</b>：错误态不可读、失败无提示、自动化选择器脆弱、环境配置易误连。</li>
+  </ul>
+</section>
+
+<section id="inventory">
+  <h2><span class="no">2</span>未闭环项总览</h2>
+  <p class="lead">共盘点 23 项：代码可闭环 7 项（已全部完成），外部依赖 13 项（保持开放），非缺陷优化 3 项（保留为建议）。</p>
+
+  <table>
+    <thead><tr>
+      <th style="width:150px">类别</th><th>事项</th><th style="width:90px">优先级</th><th style="width:96px">状态</th>
+    </tr></thead>
+    <tbody>
+      <tr><td>深链路由</td><td><code>/recommend-hot</code>、<code>/invite-reward</code> 刷新直达 404</td><td><span class="tag p1">P1</span></td><td><span class="tag ok">已闭环</span></td></tr>
+      <tr><td>鉴权冷启动</td><td>未登录直达受保护页落到 <code>/</code>，目标地址丢失</td><td><span class="tag p1">P1</span></td><td><span class="tag ok">已闭环</span></td></tr>
+      <tr><td>异常分支</td><td>虚拟用户不存在时仍渲染可发送的假会话，发送后才报错</td><td><span class="tag p2">P2</span></td><td><span class="tag ok">已闭环</span></td></tr>
+      <tr><td>可观测性</td><td>404 兜底未记录原始路径，线上无法定位漏配深链</td><td><span class="tag p2">P2</span></td><td><span class="tag ok">已闭环</span></td></tr>
+      <tr><td>环境配置</td><td>dev 下 socket 地址固定 3000，与 API 不同源时清空 token 并踢回登录</td><td><span class="tag p2">P2</span></td><td><span class="tag ok">已闭环</span></td></tr>
+      <tr><td>自动化稳定性</td><td>D1/E2/G2/G3 依赖文本或层级选择器，用例易假失败</td><td><span class="tag p2">P2</span></td><td><span class="tag ok">已闭环</span></td></tr>
+      <tr><td>测试数据</td><td>AI 陪聊硬编码 <code>id=1</code> 导致 E4/E5 误判 BLOCKED</td><td><span class="tag p2">P2</span></td><td><span class="tag ok">已闭环</span></td></tr>
+      <tr><td colspan="4" style="background:#f8f9fc;font-weight:600;color:#4b5563">以下为依赖外部条件、无法在本机闭环的项（沿用项目既有编号）</td></tr>
+      <tr><td>真机验收</td><td>T-6 App 原生真机 10 项（冷启动/上传/IM/通话/支付/通知/分享/深链/深色/覆盖安装）</td><td><span class="tag p1">P0</span></td><td><span class="tag gray">待真机</span></td></tr>
+      <tr><td>支付商户</td><td>U-06 / T-2 支付宝、微信 JSAPI 真实商户参数与全链路验收</td><td><span class="tag p1">P1</span></td><td><span class="tag gray">待参数</span></td></tr>
+      <tr><td>对象存储</td><td>D-8 未配置 COS/七牛/OSS，上传落容器临时目录</td><td><span class="tag p1">P1</span></td><td><span class="tag gray">待凭据</span></td></tr>
+      <tr><td>部署</td><td>D-9 原 hzh 环境未按最近代码重建；D-10 原 hzh 库迁移状态无记录</td><td><span class="tag p1">P1</span></td><td><span class="tag gray">待运维</span></td></tr>
+      <tr><td>生产数据</td><td>D-11 生产测试数据清理（banner 3 张、外链图片 19 处）</td><td><span class="tag p1">P1</span></td><td><span class="tag gray">待确认</span></td></tr>
+      <tr><td>外部验证</td><td>T-1 / D-4 / D-5 Sealos 核对项、真实短信、TURN 双端通话</td><td><span class="tag p1">P1</span></td><td><span class="tag gray">待执行</span></td></tr>
+      <tr><td>运维加固</td><td>D-1~D-3 数据库 LTS、镜像浮动标签、lockfile <code>npm ci</code> 校验</td><td><span class="tag p2">P2</span></td><td><span class="tag gray">待窗口</span></td></tr>
+      <tr><td>安全残余</td><td>B-23 <code>ADMIN_TOKEN</code> 固定令牌不可吊销（已有审计与告警）</td><td><span class="tag p2">P2</span></td><td><span class="tag gray">跟踪</span></td></tr>
+      <tr><td>App 真机</td><td>T-10 tabState 冷启动/杀进程后滚动与筛选恢复</td><td><span class="tag p1">P1</span></td><td><span class="tag gray">待真机</span></td></tr>
+      <tr><td colspan="4" style="background:#f8f9fc;font-weight:600;color:#4b5563">非缺陷优化建议（不阻塞交付）</td></tr>
+      <tr><td>性能</td><td>首屏 151 个资源请求偏多，建议非关键资源懒加载/合并</td><td><span class="tag p2">P2</span></td><td><span class="tag gray">建议</span></td></tr>
+      <tr><td>可观测性</td><td>404 已有日志，建议再接埋点/告警聚合</td><td><span class="tag p2">P2</span></td><td><span class="tag gray">建议</span></td></tr>
+      <tr><td>防回归</td><td>映射一致性已有单测，建议补浏览器级全路由冒烟进 CI</td><td><span class="tag p2">P2</span></td><td><span class="tag gray">建议</span></td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="fixes">
+  <h2><span class="no">3</span>修复明细与验证</h2>
+  <p class="lead">每项均给出改动位置、处理方式与可复核证据。</p>
+
+  <div class="item">
+    <div class="ih"><span class="tag p1">P1</span><span class="t">RC-01　H5 深链 404（推荐热门 / 邀请有礼）</span><span class="tag ok">已闭环</span></div>
+    <dl>
+      <dt>问题</dt><dd>站内点击正常，但刷新、分享外链、浏览器直开时落到 <code>/pages/NotFound</code>，页面接口一个都不发。</dd>
+      <dt>根因</dt><dd><code>app/src/static/legacy-redirect.js</code> 的 <code>exact</code> 映射缺两条记录；<code>routes.js</code> 有 53 条路由，映射表未同步。</dd>
+      <dt>改动</dt><dd>补齐 <code>"/recommend-hot":"/pages/RecommendHot"</code>、<code>"/invite-reward":"/pages/InviteReward"</code>；新增 <code>tests/common/legacy-redirect.test.js</code>，逐条比对两份真源（缺配/错配/残留/动态规则）。</dd>
+      <dt>验证</dt><dd>浏览器直开两条路径均正常渲染（正文 297 / 412 字，接口 200）；映射单测 4 例通过。</dd>
+    </dl>
+  </div>
+
+  <div class="item">
+    <div class="ih"><span class="tag p1">P1</span><span class="t">RC-02　未登录冷启动落回首页、丢失回跳目标</span><span class="tag ok">已闭环</span></div>
+    <dl>
+      <dt>问题</dt><dd>清空登录态直达 <code>/wallet</code>，内容虽是登录页，但地址栏为 <code>/</code>，刷新回首页，登录后也无法回到钱包。</dd>
+      <dt>根因</dt><dd>页面自身守卫 <code>router.replace('/login')</code> 走 uni-h5 <code>redirectTo</code>，地址被改回 <code>/</code>；此时路由状态已是 <code>/login</code>，<code>checkAuthRedirect</code> 不再兜底修正。</dd>
+      <dt>改动</dt><dd><code>app/src/common/route.js</code>：登录页导航统一收敛到 <code>goLogin()</code>（写入回跳地址 + <code>reLaunch</code> + 地址栏修正），不再走 <code>redirectTo</code>。</dd>
+      <dt>验证</dt><dd><code>/wallet</code>、<code>/withdraw</code>、<code>/my-order</code>、<code>/real-name</code> 未登录直达均落 <code>/pages/Login</code>；登录后回跳原页；退出登录正常落登录页且清 token；新增路由单测 1 例。</dd>
+    </dl>
+  </div>
+
+  <div class="item">
+    <div class="ih"><span class="tag p2">P2</span><span class="t">RC-03　AI 陪聊异常分支缺页面级兜底</span><span class="tag ok">已闭环</span></div>
+    <dl>
+      <dt>问题</dt><dd>虚拟用户不存在时仍显示「虚拟人 / 在线」和输入框，用户输入并发送后才看到失败，属于流程断点。</dd>
+      <dt>改动</dt><dd><code>app/src/pages/AIChat.vue</code>：新增 <code>loadError</code> 状态，失败时渲染「无法打开该对话」+ 原因 + 重新加载/返回；错误态不再请求聊天记录、不再轮询在线状态、不渲染输入区；网络类错误支持重试。</dd>
+      <dt>验证</dt><dd>新增 <code>tests/views/ai-chat-error.test.js</code> 2 例（404 兜底、网络失败重试恢复）；浏览器用例 E4b 实测兜底文案出现且输入框数量为 0。</dd>
+    </dl>
+  </div>
+
+  <div class="item">
+    <div class="ih"><span class="tag p2">P2</span><span class="t">RC-04　404 兜底缺少原始路径记录</span><span class="tag ok">已闭环</span></div>
+    <dl>
+      <dt>问题</dt><dd><code>onPageNotFound</code> 只做 <code>reLaunch('/pages/NotFound')</code>，线上出现漏配深链时无任何线索。</dd>
+      <dt>改动</dt><dd><code>app/src/App.vue</code>：兜底前输出 <code>[route] 页面不存在，已回落到 404: &lt;原始路径&gt;</code>（App 端取 <code>res.route</code>，H5 取 <code>pathname + search</code>）。</dd>
+      <dt>验证</dt><dd>访问不存在的虚拟用户与未映射路径时日志可读到原始地址；不影响原有 404 跳转。</dd>
+    </dl>
+  </div>
+
+  <div class="item">
+    <div class="ih"><span class="tag p2">P2</span><span class="t">RC-05　开发环境 socket 与 API 不同源导致被踢登录</span><span class="tag ok">已闭环</span></div>
+    <dl>
+      <dt>问题</dt><dd><code>common/config.js</code> 在 dev 下固定 <code>http://localhost:3000</code>，当 API 指向其他端口时，socket 握手 UNAUTHORIZED 会清空本地 token，表现为「莫名退出登录」。</dd>
+      <dt>改动</dt><dd>dev 下优先读取 <code>VITE_SOCKET_URL</code>，未配置时保持原默认值，线上同源行为不变。</dd>
+      <dt>验证</dt><dd>本地 5174 + 3000 正常连接；代码路径与 <code>store/user-info.js</code> 既有的 <code>VITE_SOCKET_URL</code> 优先级对齐。</dd>
+    </dl>
+  </div>
+
+  <div class="item">
+    <div class="ih"><span class="tag p2">P2</span><span class="t">RC-06　关键交互控件选择器脆弱，自动化假失败</span><span class="tag ok">已闭环</span></div>
+    <dl>
+      <dt>问题</dt><dd>发布需求、聊天发送、资料保存、深色模式开关依赖可见文本或层级类名，uni 组件结构变化即超时，D1 长期 WARN。</dd>
+      <dt>改动</dt><dd>四个控件补 <code>data-testid</code>（<code>publish-demand-submit</code>、<code>chat-send</code>、<code>profile-save</code>、<code>dark-mode-switch</code>），自动化改用 testid 定位。</dd>
+      <dt>验证</dt><dd>D1/E2/G2/G3 全部 PASS；D1 改为断言「必填未填时按钮 disabled 且不发请求」。</dd>
+    </dl>
+  </div>
+
+  <div class="item">
+    <div class="ih"><span class="tag p2">P2</span><span class="t">RC-07　AI 陪聊测试数据与首屏时序误判</span><span class="tag ok">已闭环</span></div>
+    <dl>
+      <dt>问题</dt><dd>E4/E5 硬编码 <code>id=1</code>（本地虚拟用户实际 id 为 8~12）导致 BLOCKED；B5 在接口返回前取值导致假 FAIL。</dd>
+      <dt>改动</dt><dd>测试改为从 <code>/api/virtual-user</code> 列表取真实 id；B5 显式等待 <code>/api/games/companions</code> 响应后再断言；新增 E4b 非法 id 兜底用例。</dd>
+      <dt>验证</dt><dd>E4/E5/E4b/B5 全部 PASS，AI 聊天接口实测 200 并返回内容。</dd>
+    </dl>
+  </div>
+</section>
+
+<section id="verify">
+  <h2><span class="no">4</span>验证记录</h2>
+  <p class="lead">所有验证均在本地隔离环境执行：前端 <code>127.0.0.1:5174</code>、后端 <code>localhost:3000</code>、本机 MySQL/Mongo/Redis。</p>
+
+  <table>
+    <thead><tr><th style="width:190px">验证项</th><th>命令 / 方式</th><th style="width:250px">结果</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>单元测试（全量）</td>
+        <td><code>npx vitest run --config vitest.config.mjs</code></td>
+        <td><b>76 文件 / 532 用例全部通过</b></td>
+      </tr>
+      <tr>
+        <td>C 端浏览器回归</td>
+        <td><code>node .c-test/c-e2e.js</code>（Edge headless，53 路由 + 10 功能域）</td>
+        <td><b>105 例：103 PASS / 2 WARN / 0 FAIL / 0 BLOCKED</b></td>
+      </tr>
+      <tr>
+        <td>H5 生产构建</td>
+        <td><code>npm run build:h5</code></td>
+        <td>成功；产物含新增路由映射与错误态代码</td>
+      </tr>
+      <tr>
+        <td>兼容性</td>
+        <td>320 / 390 / 768 / 1280 四档视口</td>
+        <td>均无横向溢出，桌面画布缩放正常</td>
+      </tr>
+      <tr>
+        <td>首屏性能</td>
+        <td>首页冷加载采样</td>
+        <td>DCL 532ms / Load 538ms / 151 资源 / 0 裂图 / 9 个 API</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="callout info">
+    <b>回归对比：</b>修复前基线 95 PASS / 5 FAIL / 1 BLOCKED → 本轮 103 PASS / 0 FAIL / 0 BLOCKED。
+    剩余 2 个 WARN 均为 headless 无媒体设备导致，非代码缺陷。
+  </div>
+</section>
+
+<section id="open">
+  <h2><span class="no">5</span>仍未闭环事项与责任边界</h2>
+  <p class="lead">以下事项不是 C 端代码缺陷，无法在本地环境闭环，需对应责任方在具备条件后执行。</p>
+  <table>
+    <thead><tr><th style="width:150px">事项</th><th>阻塞原因</th><th style="width:110px">责任方</th></tr></thead>
+    <tbody>
+      <tr><td>T-6 真机验收</td><td>需真实 DCloud AppID、HBuilderX 自定义基座与 Android 真机；本机只能验证 H5</td><td>用户 / 测试</td></tr>
+      <tr><td>U-06 / T-2 支付</td><td>无商户参数，支付宝仍返回 503；不得生成假单</td><td>后端 / 部署</td></tr>
+      <tr><td>D-8 对象存储</td><td>无 COS/七牛/OSS 凭据，上传暂落容器临时目录</td><td>部署</td></tr>
+      <tr><td>D-9 / D-10 原 hzh 环境</td><td>需在 Sealos 重建镜像并备份后执行迁移核对</td><td>部署 / 运维</td></tr>
+      <tr><td>D-11 生产测试数据</td><td>需备份 + 运营确认后执行 <code>--apply</code></td><td>运营</td></tr>
+      <tr><td>T-1 / D-4 / D-5 外部验证</td><td>真实短信、TURN 双端通话、Sealos 逐项核对依赖外部环境</td><td>测试 / 用户</td></tr>
+      <tr><td>B-23 应急令牌</td><td>固定 env 令牌无 exp/签名，改造为短时签发需单独设计与上线窗口</td><td>后端 / 运维</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="risk">
+  <h2><span class="no">6</span>风险提示与后续动作</h2>
+  <ol>
+    <li><b>未在线上验证</b>：本轮所有结论基于本地环境；<code>app/dist/build/h5</code> 已重建，但 Sealos 尚未发版，需按「先后端后前端」重新部署后再做一次线上冒烟。</li>
+    <li><b>通话链路只到页面级</b>：无媒体设备的错误兜底已确认，双向通话、计费与挂断清理仍需真机回归（T-6）。</li>
+    <li><b>AI 陪聊依赖线上数据</b>：本地虚拟用户 id 与线上不同，验证脚本已改为动态取 id；上线后需确认线上至少存在 1 个 <code>status=1</code> 的虚拟用户。</li>
+    <li><b>选择器治理只覆盖 4 个控件</b>：建议后续新增页面统一使用 <code>data-testid</code>，逐步替换文本选择器。</li>
+    <li><b>首屏资源偏多</b>：151 个请求对弱网不友好，建议列入下一轮性能优化，不影响本轮交付。</li>
+  </ol>
+</section>
+
+<div class="foot">
+  <div>C 端问题修复清单与闭环优化记录 · eu搭子 kaifa · 2026-11-11</div>
+  <div>证据：<code>.c-test/c-e2e-results.json</code>、<code>.c-test/shots/</code>、<code>app/tests/</code>　基线报告：<code>C端功能测试报告-2026-11-10.html</code></div>
+</div>
+
+</div>
+</body>
+</html>

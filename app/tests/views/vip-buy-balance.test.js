@@ -21,6 +21,7 @@ vi.mock('@/common/route', () => ({ useRouter: () => router }))
 vi.mock('@/store/user-info', () => ({ useUserStore: () => userStore }))
 
 import VipCenter from '@/pages/VipCenter.vue'
+import { confirmState, settleConfirm } from '@/composables/useConfirm'
 
 // 服务端只下发一个高价套餐，便于用余额做二分（够 / 不够）
 const packagePayload = {
@@ -76,6 +77,12 @@ describe('VipCenter 开通 VIP 的余额校验', () => {
     await wrapper.find('.pkg-buy-btn').trigger('click')
     await flushPromises()
 
+    // 扣费前先走站内确认，确认前不创建订单
+    expect(confirmState.visible).toBe(true)
+    expect(vip.createVipOrder).not.toHaveBeenCalled()
+    settleConfirm(true)
+    await flushPromises()
+
     expect(vip.createVipOrder).toHaveBeenCalledWith(7)
     expect(vip.completeVipOrder).toHaveBeenCalledWith('VIP0007')
     expect(toast.success).toHaveBeenCalled()
@@ -89,6 +96,9 @@ describe('VipCenter 开通 VIP 的余额校验', () => {
     const wrapper = await mountPage()
 
     await wrapper.find('.pkg-buy-btn').trigger('click')
+    await flushPromises()
+    expect(confirmState.visible).toBe(true)
+    settleConfirm(true)
     await flushPromises()
 
     expect(toast.error).toHaveBeenCalledWith('金币不足，请先充值')

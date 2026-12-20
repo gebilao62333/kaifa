@@ -189,6 +189,7 @@ import { SLOGAN_TAGS, HOBBY_TAGS, GAME_TAGS } from '../common/constants'
 import { uploadFile } from '../services/uploadService'
 import regionService from '../services/regionService'
 import { openFilePicker } from '../utils/filePicker'
+import { useFullscreenOverlay } from '../composables/useFullscreenOverlay'
 import { chooseImages, chooseVideo } from '../services/mediaPicker'
 import { isApp } from '../common/platform'
 
@@ -206,6 +207,9 @@ const onPasswordInput = (e) => { viewPassword.value = e.detail?.value ?? e.targe
 const onPriceInput = (e) => { viewPrice.value = e.detail?.value ?? e.target?.value ?? '' }
 const showTopicModal = ref(false)
 const showLocationModal = ref(false)
+// 位置选择弹层贴在屏幕底边：BottomNav 在 transform stacking context 之外，
+// 桌面端 z-index 压不过它，会盖住弹层底部，打开期间隐藏底部导航
+useFullscreenOverlay(computed(() => showLocationModal.value))
 const locationSearch = ref('')
 const locationLoading = ref(false)
 
@@ -555,14 +559,6 @@ const publish = async () => {
 </script>
 
 <style scoped>
-/* 发布动态页返回按钮单独缩小为 30×30，不影响其他页面 */
-:deep(.back-btn) {
-  width: 30px !important;
-  height: 30px !important;
-  min-width: 30px !important;
-  min-height: 30px !important;
-}
-
 /* 发布按钮容器 */
 .publish-btn-wrapper {
   margin-top: 20px;
@@ -592,7 +588,7 @@ const publish = async () => {
 }
 
 .content {
-  padding: var(--space-sm) var(--page-gutter) 0;
+  padding: var(--space-sm) 0 0;
 }
 
 .text-input {
@@ -1094,9 +1090,11 @@ const publish = async () => {
 }
 
 /* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .content {
     padding: 12px 0;
   }
 }
+/* #endif */
 </style>

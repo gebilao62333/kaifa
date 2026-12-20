@@ -116,7 +116,9 @@ const emit = defineEmits(['click', 'action'])
   opacity: 0.7;
 }
 
-.action-btn:disabled {
+/* H5 下 <button> 编译成 uni-button，:disabled 不生效，补 [disabled="true"] 属性选择器 */
+.action-btn:disabled,
+.action-btn[disabled="true"] {
   opacity: 0.5;
   cursor: not-allowed;
 }

@@ -10,11 +10,20 @@ const connectRedis = async () => {
     const memoryStore = new Map();
     redisClient = {
       get: async (key) => memoryStore.get(key) || null,
-      set: async (key, value) => { memoryStore.set(key, value); return 'OK'; },
+      // B-22：幂等中间件依赖 SET NX 抢占语义，mock 模式同样按 NX 返回 null
+      set: async (key, value, options) => {
+        if (options && options.NX && memoryStore.has(key)) return null;
+        memoryStore.set(key, value);
+        return 'OK';
+      },
       setEx: async (key, seconds, value) => { memoryStore.set(key, value); return 'OK'; },
       del: async (key) => { memoryStore.delete(key); return 0; },
       exists: async () => 0,
       expire: async () => true,
+      // 限流共享 store（middlewares/rateLimitStore.js）在 mock 模式下的两步退化路径
+      incr: async (key) => { const v = (parseInt(memoryStore.get(key)) || 0) + 1; memoryStore.set(key, String(v)); return v; },
+      decr: async (key) => { const v = (parseInt(memoryStore.get(key)) || 0) - 1; memoryStore.set(key, String(v)); return v; },
+      pttl: async () => 60000,
       disconnect: async () => {}
     };
     return redisClient;

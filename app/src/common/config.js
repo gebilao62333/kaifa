@@ -7,6 +7,6 @@ const appOrigin = import.meta.env.VITE_API_ORIGIN || ''
 export const api = '/api'
 
 // socketUrl: Socket.IO 连接地址
-//   - 开发：直连本地后端
+//   - 开发：优先 VITE_SOCKET_URL（后端不在 3000 时避免连错端口导致 token 被清），否则 localhost:3000
 //   - 生产：空字符串表示同源连接（nginx 代理 /socket.io/ → backend）
-export const socketUrl = isDev ? 'http://localhost:3000' : (import.meta.env.VITE_SOCKET_URL || appOrigin)
+export const socketUrl = import.meta.env.VITE_SOCKET_URL || (isDev ? 'http://localhost:3000' : appOrigin)

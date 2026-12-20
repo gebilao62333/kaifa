@@ -22,6 +22,7 @@ vi.mock('@/common/route', () => ({ useRouter: () => router }))
 vi.mock('@/store/user-info', () => ({ useUserStore: () => ({ userId: 0 }) }))
 
 import MyReserve from '@/pages/MyReserve.vue'
+import { confirmState, settleConfirm } from '@/composables/useConfirm'
 
 const mountOptions = { global: { stubs: { SafeImage: true, picker: true } } }
 
@@ -50,7 +51,6 @@ describe('MyReserve 详情弹层', () => {
     reserve.rejectReserve.mockReset()
     toast.success.mockReset()
     toast.error.mockReset()
-    uni.showModal.mockReset()
   })
 
   it('点击订单先拉真实详情，弹层用详情数据覆盖列表行', async () => {
@@ -99,12 +99,16 @@ describe('MyReserve 详情弹层', () => {
   })
 
   it('详情改造不影响原有取消预约按钮逻辑', async () => {
-    uni.showModal.mockImplementation(({ success }) => success && success({ confirm: true }))
     const wrapper = mount(MyReserve, mountOptions)
     await flushPromises()
 
     const cancelBtn = wrapper.findAll('.action-btn').find(btn => btn.text() === '取消预约')
     await cancelBtn.trigger('click')
+    await flushPromises()
+
+    expect(confirmState.visible).toBe(true)
+    expect(reserve.cancelReserve).not.toHaveBeenCalled()
+    settleConfirm(true)
     await flushPromises()
 
     expect(reserve.cancelReserve).toHaveBeenCalledWith(1001)

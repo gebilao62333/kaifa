@@ -253,12 +253,12 @@ const authService = {
     return request('/api/user/real-name', 'GET')
   },
 
-  async getLikes() {
-    return request('/api/user/likes', 'GET')
+  async getLikes(params = {}) {
+    return request('/api/user/likes', 'GET', params)
   },
 
-  async getVisitors() {
-    return request('/api/user/visitors', 'GET')
+  async getVisitors(params = {}) {
+    return request('/api/user/visitors', 'GET', params)
   },
 
   async visitUser(targetUserId) {

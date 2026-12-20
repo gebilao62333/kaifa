@@ -362,14 +362,6 @@ const viewPhoto = (url, index) => {
 
 <style scoped>
 /* 导航结构由 NavBar 提供，本页无需额外导航样式 */
-/* 用户主页返回按钮单独缩小为 30×30，不影响其他页面的全局 44px 口径 */
-:deep(.back-btn) {
-  width: 30px !important;
-  height: 30px !important;
-  min-width: 30px !important;
-  min-height: 30px !important;
-}
-
 .profile-header {
   display: flex;
   flex-wrap: wrap;
@@ -742,6 +734,7 @@ const viewPhoto = (url, index) => {
 }
 
 /* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .profile-header {
     gap: 24px;
@@ -760,4 +753,5 @@ const viewPhoto = (url, index) => {
     padding: 12px 0 0;
   }
 }
+/* #endif */
 </style>

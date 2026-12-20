@@ -1,9 +1,12 @@
 <template>
   <BottomNav v-if="showNav" />
   <Toast v-bind="toast.state" />
+  <ConfirmDialog />
   <IncomingCall ref="incomingRef" />
   <NetworkStatus />
   <SplashPopup :splash="splash" @close="closeSplash" @navigate="navigateSplash" />
+  <!-- 安全锁模式：开启后覆盖全部界面（毛玻璃 + 密码解锁），必须放在最后以盖住其它全局弹层 -->
+  <PrivacyLock />
 
   <!-- 全局错误兜底（旧版 ErrorBoundary 的全屏页版本） -->
   <view class="global-error-mask" v-if="globalError">
@@ -26,9 +29,11 @@ import { useGlobalError, clearGlobalError } from '../composables/useGlobalError'
 import { overlayCount } from '../composables/useFullscreenOverlay'
 import BottomNav from './BottomNav.vue'
 import Toast from './Toast.vue'
+import ConfirmDialog from './ui/ConfirmDialog.vue'
 import IncomingCall from './IncomingCall.vue'
 import NetworkStatus from './NetworkStatus.vue'
 import SplashPopup from './SplashPopup.vue'
+import PrivacyLock from './PrivacyLock.vue'
 import AppIcon from '@/components/AppIcon.vue'
 
 const route = useRoute()
@@ -172,6 +177,12 @@ onUnmounted(() => {
 .global-error-retry {
   width: 100%;
   height: 42px;
+  /* uni-button 默认 line-height 约 2.56em + 左右 padding，固定高度下文字会被顶到上沿 */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  padding: 0;
   border: none;
   border-radius: 10px;
   background: var(--gradient-primary, #667eea);
@@ -189,6 +200,13 @@ onUnmounted(() => {
     height: 1200px;
     left: 50%;
     top: 50%;
+    /* 全局收敛层给 fixed 遮罩写了 right: var(--scrollbar-width) !important + margin auto，
+       和这里的 left:50% 叠加会触发过约束（引擎用负 margin 吸收），在部分视口下表现为整体右偏。
+       这里显式清掉 right/margin/max-width，让定位只由 left+top+translate 决定 */
+    right: auto !important;
+    bottom: auto !important;
+    margin: 0 !important;
+    max-width: none !important;
     transform: translate(-50%, -50%) scale(var(--app-scale, 1));
     transform-origin: center center;
   }

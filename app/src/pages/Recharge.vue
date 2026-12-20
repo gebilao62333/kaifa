@@ -297,9 +297,10 @@ const doRecharge = async () => {
   flex-direction: column;
   gap: var(--space-sm);
   /* 结算条约 76px + 抬高的底栏总高（导航 56 + 安全区 + 外壳 24）+ 8px 呼吸 */
-  padding: var(--space-sm) var(--page-gutter) calc(var(--bottom-nav-height) + var(--bottom-nav-safe) + 108px);
+  padding: var(--space-sm) 0 calc(var(--bottom-nav-height) + var(--bottom-nav-safe) + 108px);
 }
 
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .content {
     padding-left: 0;
@@ -308,6 +309,7 @@ const doRecharge = async () => {
     padding-bottom: calc(var(--bottom-nav-height-pc) + 40px + 108px);
   }
 }
+/* #endif */
 
 .balance-card {
   background: var(--card-bg, #fff);
@@ -606,7 +608,9 @@ const doRecharge = async () => {
   transition: opacity var(--duration-fast) var(--ease-standard);
 }
 
-.recharge-btn:disabled {
+/* H5 下 <button> 编译成 uni-button，:disabled 不生效，补 [disabled="true"] 属性选择器 */
+.recharge-btn:disabled,
+.recharge-btn[disabled="true"] {
   opacity: 0.5;
 }
 
@@ -616,12 +620,14 @@ const doRecharge = async () => {
 
 /* 桌面端抬高量必须写在这条基础规则之后：同特异性按出现顺序层叠，
    写在文件中部会被下方 .bottom-bar 的 bottom 覆盖回去（PC 重叠 8px 的根因） */
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .bottom-bar {
     /* 桌面端底栏外壳总高 = 64 + 24，再加 8px 呼吸 */
     bottom: calc(var(--bottom-nav-height-pc) + 32px);
   }
 }
+/* #endif */
 
 /* 移动端余额卡标签统一 13px */
 @media (max-width: 767px) {
@@ -630,9 +636,11 @@ const doRecharge = async () => {
   }
 }
 
+/* #ifdef H5 */
 @media (min-width: 1024px) {
   .bottom-bar {
     max-width: var(--layout-max-width-pc-lg, 800px);
   }
 }
+/* #endif */
 </style>

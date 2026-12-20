@@ -49,6 +49,22 @@ describe('VisitedRecords 关注状态', () => {
     expect(wrapper.find('.item-tag').text()).toBe('已关注')
   })
 
+  it('还有下一页时点击「加载更多」追加第二页', async () => {
+    auth.getVisitors
+      .mockResolvedValueOnce({ data: { list: [{ userId: 200010, nickname: '第一页', avatar: 'e', time: 1 }], total: 2, page: 1, pageSize: 20, hasMore: true } })
+      .mockResolvedValueOnce({ data: { list: [{ userId: 200011, nickname: '第二页', avatar: 'f', time: 2 }], total: 2, page: 2, pageSize: 20, hasMore: false } })
+    const wrapper = mount(VisitedRecords, mountOptions)
+    await flushPromises()
+
+    expect(auth.getVisitors).toHaveBeenCalledWith({ page: 1, pageSize: 20 })
+    await wrapper.find('.load-more').trigger('click')
+    await flushPromises()
+
+    expect(auth.getVisitors).toHaveBeenLastCalledWith({ page: 2, pageSize: 20 })
+    expect(wrapper.findAll('.visitor-item')).toHaveLength(2)
+    expect(wrapper.find('.load-more').exists()).toBe(false)
+  })
+
   it('缺少 userId 的行不会跳到假主页', async () => {
     auth.getVisitors.mockResolvedValue(rows([{ nickname: '无 ID', avatar: 'c', time: 1700000002 }]))
     const wrapper = mount(VisitedRecords, mountOptions)

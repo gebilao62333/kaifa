@@ -329,7 +329,14 @@ const refreshToken = async (refreshTokenStr) => {
   if (!user) {
     throw new Error('用户不存在');
   }
-  
+
+  // OBS-04：refresh 轮换——旧 refresh 换取新对后立即拉黑，避免同一枚长效令牌被反复复用。
+  // 与登出/管理端刷新同一取向：生产无法确认旧 refresh 已作废时不签发新令牌。
+  const revoked = await tokenRevocation.revokeToken(refreshTokenStr);
+  if (!revoked.verifiable && tokenRevocation.revocationFailMode() === 'closed') {
+    throw new Error('REVOCATION_UNAVAILABLE');
+  }
+
   return {
     ...newTokens,
     userId: user.id,

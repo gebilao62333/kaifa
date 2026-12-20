@@ -69,9 +69,9 @@ const onBack = () => {
 }
 
 /* 无右侧内容时占位，保证标题视觉居中：
-   宽度与返回热区（44px）对齐，避免标题左右的视觉配重失衡 */
+   宽度与返回热区（38px）对齐，避免标题左右的视觉配重失衡 */
 .nav-placeholder {
-  width: 44px;
+  width: 38px;
   flex: none;
 }
 

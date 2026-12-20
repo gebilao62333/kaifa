@@ -22,11 +22,17 @@
 </template>
 
 <script setup>
+import { computed } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
+import { useFullscreenOverlay } from '@/composables/useFullscreenOverlay'
 
-defineProps({
+const props = defineProps({
   modelValue: { type: Boolean, default: false }
 })
+
+// 底部弹出层贴屏幕底边：BottomNav 在 uni-app 的 transform stacking context 之外，
+// 桌面端 z-index 压不过它，会盖住「取消 / 从相册选择」，打开期间隐藏底部导航
+useFullscreenOverlay(computed(() => !!props.modelValue))
 
 const emit = defineEmits(['update:modelValue', 'camera', 'gallery'])
 

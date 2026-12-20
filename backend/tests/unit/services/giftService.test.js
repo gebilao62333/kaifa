@@ -9,10 +9,12 @@ jest.mock('../../../src/models', () => {
   };
 });
 jest.mock('../../../src/config/mysql', () => ({ transaction: jest.fn(), literal: jest.fn((s) => s) }));
+jest.mock('../../../src/services/settingsService', () => ({ getCommissionRate: jest.fn() }));
 
 const giftService = require('../../../src/services/giftService');
 const { User, Gift, GiftLog, GiftBag, RedPacket, RedPacketLog, Withdraw } = require('../../../src/models');
 const sequelize = require('../../../src/config/mysql');
+const { getCommissionRate } = require('../../../src/services/settingsService');
 
 const txn = () => ({ commit: jest.fn().mockResolvedValue(true), rollback: jest.fn().mockResolvedValue(true), finished: false, LOCK: { UPDATE: 'UPDATE' } });
 const gift = { id: 1, title: '爱心', image: 'i.png', svga: 'a.svga', money: 10, type: 0, is_vip: 0, tian: 0, status: 1 };
@@ -21,6 +23,7 @@ describe('Service - GiftService', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     sequelize.transaction.mockResolvedValue(txn());
+    getCommissionRate.mockResolvedValue(0.7);
   });
 
   describe('sendGift', () => {
@@ -61,6 +64,25 @@ describe('Service - GiftService', () => {
       expect(result.goldCoins).toBe(30);
       expect(result.num).toBe(3);
       expect(User.increment).toHaveBeenCalledTimes(3);
+      expect(getCommissionRate).toHaveBeenCalledWith('gift_commission_rate', 0.7, tx);
+      expect(User.increment).toHaveBeenCalledWith('money', { by: 21, where: { id: 2 }, transaction: tx });
+      expect(tx.commit).toHaveBeenCalled();
+    });
+
+    it('uses gift_commission_rate from system settings', async () => {
+      Gift.findByPk.mockResolvedValue(gift);
+      User.findByPk.mockResolvedValue({ id: 1, nickname: 'n', avatar: 'a' });
+      User.update.mockResolvedValue([1]);
+      User.increment.mockResolvedValue([1]);
+      GiftLog.create.mockResolvedValue({ id: 1 });
+      getCommissionRate.mockResolvedValue(0.5);
+      const tx = txn();
+      sequelize.transaction.mockResolvedValue(tx);
+
+      await giftService.sendGift(1, 2, 1);
+      expect(getCommissionRate).toHaveBeenCalledWith('gift_commission_rate', 0.7, tx);
+      expect(User.increment).toHaveBeenCalledWith('money', { by: 5, where: { id: 2 }, transaction: tx });
+      expect(User.increment).toHaveBeenCalledWith('gift_money', { by: 5, where: { id: 2 }, transaction: tx });
       expect(tx.commit).toHaveBeenCalled();
     });
 

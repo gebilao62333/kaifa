@@ -1,5 +1,6 @@
 jest.mock('../../../src/models', () => ({
   Card: { findOne: jest.fn(), update: jest.fn() },
+  CardRedemptionLog: { create: jest.fn() },
   User: {
     sequelize: { transaction: jest.fn() },
     increment: jest.fn(),
@@ -17,7 +18,7 @@ jest.mock('../../../src/utils/pii', () => ({
   isConfigured: jest.fn(() => false)
 }));
 
-const { Card, User } = require('../../../src/models');
+const { Card, CardRedemptionLog, User } = require('../../../src/models');
 const pii = require('../../../src/utils/pii');
 const payService = require('../../../src/services/payService');
 
@@ -44,6 +45,9 @@ describe('Service - payService 卡密充值（25 位密钥链路回归）', () =
     Card.findOne.mockReset();
     Card.update.mockReset();
     Card.update.mockResolvedValue([1]); // 默认：原子占用成功（影响 1 行）
+    // B-18：核销流水默认写成功
+    CardRedemptionLog.create.mockReset();
+    CardRedemptionLog.create.mockResolvedValue({ id: 1 });
   });
 
   it('validateCard 校验卡号+密码后返回金币数而非面值', async () => {

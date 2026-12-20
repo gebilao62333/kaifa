@@ -196,11 +196,12 @@
               />
             </view>
           </view>
-          <button class="submit-btn" :disabled="!canSubmit || submitting" @click="submitDemand">
+          <button class="submit-btn" data-testid="publish-demand-submit" :disabled="!canSubmit || submitting" @click="submitDemand">
             <AppIcon v-if="submitting" name="refresh" :size="16" class="loading-icon" />
             {{ submitting ? '发布中…' : '发布需求' }}
           </button>
         </view>
+        <view class="submit-hint" v-if="submitHint && !submitting">{{ submitHint }}</view>
         <view class="terms-checkbox" v-if="formData.serviceType === 'offline'">
           <label class="checkbox-label" @click="agreeTerms = !agreeTerms">
             <text class="checkbox-check" :class="{ checked: agreeTerms }"></text>
@@ -284,6 +285,8 @@ import { ref, reactive, computed, watch, onMounted } from 'vue'
 import { useRouter } from '@/common/route'
 import { getDemandRemainingMs } from '@/common/time'
 import { demandService } from '@/services/demandService'
+import gamesService from '@/services/gamesService'
+import { resolveGameIcon } from '@/common/constants'
 import PageLayout from '../components/PageLayout.vue'
 import NavBar from '../components/ui/NavBar.vue'
 import CenterModal from '../components/ui/CenterModal.vue'
@@ -315,9 +318,45 @@ const offlineGames = [
   { name: '真人CS', icon: 'medal' }
 ]
 
+// 后台「服务分类」（/api/games/categories）下发线上/线下游戏；接口异常或为空时回落到下面的内置列表
+const remoteGames = ref([])
+
+const normalizeGames = (list) => list
+  .map((item, index) => {
+    const name = (item && (item.gameName || item.name)) || ''
+    return {
+      name,
+      icon: resolveGameIcon(name, index),
+      serviceType: item && item.serviceType === 'offline' ? 'offline' : 'online'
+    }
+  })
+  .filter((game) => game.name)
+
+const loadGames = async () => {
+  try {
+    const res = await gamesService.getCategories()
+    const data = res && res.data !== undefined ? res.data : res
+    const list = Array.isArray(data) ? data : ((data && data.list) || [])
+    remoteGames.value = normalizeGames(list)
+    ensureGameSelected()
+  } catch (e) {
+    // 分类接口失败不阻断发布：继续用内置列表
+  }
+}
+
 const currentGames = computed(() => {
-  return formData.serviceType === 'offline' ? offlineGames : onlineGames
+  const type = formData.serviceType === 'offline' ? 'offline' : 'online'
+  const remote = remoteGames.value.filter((game) => game.serviceType === type)
+  if (remote.length) return remote
+  return type === 'offline' ? offlineGames : onlineGames
 })
+
+// 切换线上/线下或分类更新后，保证当前选中的游戏仍在列表里
+function ensureGameSelected() {
+  if (!currentGames.value.some((game) => game.name === formData.game)) {
+    formData.game = currentGames.value[0] ? currentGames.value[0].name : ''
+  }
+}
 
 // 时间轮盘颗粒度：09:00–23:00，每 15 分钟一档（改 TIME_STEP_MINUTES 即可调整到 5/30/60 分钟）
 const TIME_START_MINUTES = 9 * 60
@@ -440,7 +479,13 @@ const confirmLocation = () => {
   const districtName = nameByCode(districts.value, selectedDistrict.value, '')
   const townName = nameByCode(towns.value, selectedTown.value, '')
   const streetName = selectedStreet.value.trim()
-  const address = [provinceName, cityName, districtName, townName, streetName].filter(Boolean).join(' ')
+  // 直辖市/特别行政区 city 与 province 同名，去掉重复的 city
+  const addressParts = [provinceName]
+  if (cityName && cityName !== provinceName) addressParts.push(cityName)
+  if (districtName) addressParts.push(districtName)
+  if (townName) addressParts.push(townName)
+  if (streetName) addressParts.push(streetName)
+  const address = addressParts.join(' ')
   if (!address) {
     toast.error('请选择服务地点')
     return
@@ -794,19 +839,26 @@ const normalizeTimeRange = () => {
 }
 
 watch(() => formData.dates.join(','), () => normalizeTimeRange())
+watch(() => formData.serviceType, () => ensureGameSelected())
 
-const canSubmit = computed(() => {
-  const hasServiceType = !!formData.serviceType
-  const hasGame = !!formData.game
-  const hasDate = formData.dates.length > 0
-  const hasStartTime = !!formData.startTime && isTimeAvailable(formData.startTime)
-  const hasEndTime = !!formData.endTime && isEndTimeAvailable(formData.endTime)
-  const hasValidDuration = calculatedDuration.value > 0
-  const hasBudget = totalPrice.value && totalPrice.value > 0
-  const hasLocation = formData.serviceType === 'offline' ? !!formData.offlineLocation : true
-  const hasAgreedTerms = formData.serviceType === 'offline' ? agreeTerms.value : true
-  return hasServiceType && hasGame && hasDate && hasStartTime && hasEndTime && hasValidDuration && hasBudget && hasLocation && hasAgreedTerms
+// 还缺哪些项：既用于按钮可用态，也直接告诉用户为什么发不出去。
+// 原来按钮禁用时只是灰色不可点，页面没有任何提示，用户点几下毫无反应
+const missingFields = computed(() => {
+  const missing = []
+  if (!formData.serviceType) missing.push('服务类型')
+  if (!formData.game) missing.push('游戏')
+  if (!formData.dates.length) missing.push('日期')
+  if (!formData.startTime || !isTimeAvailable(formData.startTime)) missing.push('开始时间')
+  if (!formData.endTime || !isEndTimeAvailable(formData.endTime)) missing.push('结束时间')
+  if (!(totalPrice.value > 0)) missing.push('预算金额')
+  if (formData.serviceType === 'offline' && !formData.offlineLocation) missing.push('服务地点')
+  if (formData.serviceType === 'offline' && !agreeTerms.value) missing.push('服务条款')
+  return missing
 })
+
+const canSubmit = computed(() => missingFields.value.length === 0 && calculatedDuration.value > 0)
+
+const submitHint = computed(() => (missingFields.value.length ? `还需填写：${missingFields.value.join('、')}` : ''))
 
 const showTerms = () => {
   toast.info('服务条款：\n1. 用户需遵守平台规则\n2. 禁止违法违规行为\n3. 保护个人隐私信息')
@@ -865,6 +917,8 @@ const submitDemand = async () => {
 }
 
 onMounted(() => {
+  loadGames()
+
   const defaultStartIndex = 0
   // 默认时段 09:00–11:00（2 小时 = 8 档，每档 15 分钟）
   const defaultEndIndex = DEFAULT_DURATION_SLOTS
@@ -969,8 +1023,10 @@ onMounted(() => {
 }
 
 .game-options {
-  display: flex;
-  flex-wrap: wrap;
+  /* 固定四列：flex 布局下末行不足 4 个时会被 flex:1 拉成半屏宽，
+     改用 grid 后每格始终占 1/4 宽，6 个游戏就是 4 + 2 对齐排布 */
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
 }
 
@@ -981,16 +1037,12 @@ onMounted(() => {
   gap: 8px;
   /* 四列布局下横向内边距过大把四个字挤成两行，收到 8px 保证「王者荣耀」单行 */
   padding: 14px 8px;
-  /* 320 极窄屏四列时每格内容区仅约 38px，四字游戏名放不下；
-     降为三列（见文件末尾媒体查询）保证名称完整单行 */
   background: var(--card-bg, #fff);
   border-radius: var(--card-radius, 12px);
   border: 2px solid var(--border);
   cursor: pointer;
   transition: border-color var(--duration-base) var(--ease-standard),
     transform var(--duration-base) var(--ease-standard);
-  min-width: calc(25% - 12px);
-  flex: 1;
 }
 
 .game-item:hover {
@@ -1131,6 +1183,12 @@ onMounted(() => {
 .modal-btn {
   flex: 1;
   height: 48px;
+  /* uni-button 默认 line-height 约 2.56em + 左右 padding，固定高度下文字会被顶到上沿 */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  padding: 0;
   font-size: var(--font-lg);
   font-weight: 600;
   border: none;
@@ -1619,7 +1677,6 @@ onMounted(() => {
   margin-left: 0;
   margin-right: 0;
   background: var(--gradient-primary);
-  background-color: var(--tw-ring-color);
   color: white;
   border: none;
   border-radius: 10px;
@@ -1631,19 +1688,34 @@ onMounted(() => {
   flex-shrink: 0;
 }
 
+/* H5 下 <button> 编译成 uni-button 自定义元素，原生 :disabled 伪类不生效，
+   禁用时按钮仍是可点击的紫色渐变（用户以为能发、点了又没反应）。
+   这里同时覆盖 H5 的 [disabled="true"] 属性与原生 button 的 :disabled */
+.submit-btn[disabled="true"],
 .submit-btn:disabled {
   background: var(--surface-sunken, #e0e0e0);
+  background-image: none;
+  color: var(--text-muted);
   cursor: not-allowed;
   box-shadow: none;
 }
 
-.submit-btn:not(:disabled):hover {
+.submit-btn:not(:disabled):not([disabled="true"]):hover {
   transform: scale(1.02);
   box-shadow: 0 4px 15px rgba(102, 126, 234, 0.4);
 }
 
-.submit-btn:not(:disabled):active {
+.submit-btn:not(:disabled):not([disabled="true"]):active {
   transform: scale(0.97);
+}
+
+/* 缺项提示：解释按钮为什么不可用，填齐后自动消失 */
+.submit-hint {
+  margin-top: 8px;
+  text-align: center;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-muted);
 }
 
 .loading-icon {
@@ -1683,8 +1755,7 @@ onMounted(() => {
   }
 
   .game-item {
-    padding: 10px 12px;
-    min-width: calc(25% - 10px);
+    padding: 10px 6px;
   }
 
   .calendar-cell {
@@ -1718,6 +1789,7 @@ onMounted(() => {
 }
 
 /* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+/* #ifdef H5 */
 @media screen and (min-width: 768px) {
   .content {
     padding: 12px 0 40px;
@@ -1737,6 +1809,7 @@ onMounted(() => {
     padding-bottom: 40px;
   }
 }
+/* #endif */
 
 /* 手机端日历：去掉左右内边距与列间距，放大 7 列日期格。 */
 @media screen and (max-width: 767px) {

@@ -163,6 +163,7 @@ import StateBlock from '../components/ui/StateBlock.vue'
 import AppIcon from '@/components/AppIcon.vue'
 import { demandService } from '../services/demandService'
 import { toast } from '../composables/useToast'
+import { confirm } from '../composables/useConfirm'
 
 const router = useRouter()
 
@@ -301,27 +302,9 @@ const closeDetail = () => {
   detail.value = null
 }
 
-// 与 MyReserve 一致：优先 uni.showModal，非 uni 环境回退浏览器 confirm
-const confirmAction = (message) => new Promise((resolve) => {
-  if (typeof uni !== 'undefined' && uni.showModal) {
-    uni.showModal({
-      title: '提示',
-      content: message,
-      success: (res) => resolve(!!res.confirm),
-      fail: () => resolve(false)
-    })
-    return
-  }
-  if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
-    resolve(window.confirm(message))
-    return
-  }
-  resolve(false)
-})
-
 const cancelDemand = async (item) => {
   if (!item || !item.demandId || cancelling.value) return
-  if (!(await confirmAction('确定取消该需求吗？'))) return
+  if (!(await confirm({ content: '确定取消该需求吗？', danger: true }))) return
   cancelling.value = true
   try {
     await demandService.cancelDemand(item.demandId)
@@ -354,14 +337,6 @@ onShow(() => {
 </script>
 
 <style scoped>
-/* 我的需求页返回按钮单独设为 30×30，不影响其他页面 */
-:deep(.back-btn) {
-  width: 30px !important;
-  height: 30px !important;
-  min-width: 30px !important;
-  min-height: 30px !important;
-}
-
 .nav-action {
   flex: none;
   font-size: var(--font-sm);
@@ -607,6 +582,12 @@ onShow(() => {
 .btn-submit {
   flex: 1;
   height: 44px;
+  /* uni-button 默认 line-height 约 2.56em + 左右 padding，固定高度下文字会被顶到上沿 */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  padding: 0;
   border: none;
   border-radius: var(--radius-md);
   font-size: var(--font-base);
@@ -624,12 +605,20 @@ onShow(() => {
   color: #fff;
 }
 
-.btn-submit[disabled] {
-  opacity: 0.6;
+/* 取消需求请求中灰化：H5 的 uni-button 不匹配 :disabled，故补属性选择器；
+   用实心灰底代替半透明渐变，和「不可点击」的状态语义一致 */
+.btn-submit:disabled,
+.btn-submit[disabled="true"] {
+  background: var(--surface-sunken, #e0e0e0);
+  background-image: none;
+  color: var(--text-muted);
+  opacity: 1;
+  box-shadow: none;
   cursor: not-allowed;
 }
 
 /* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .section-tabs {
     margin: var(--space-sm) 0 0;
@@ -639,4 +628,5 @@ onShow(() => {
     padding: var(--space-xs) 0 var(--space-md);
   }
 }
+/* #endif */
 </style>

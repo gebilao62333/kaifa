@@ -229,10 +229,11 @@ describe('Middleware - Auth', () => {
   });
 
   describe('adminAuth', () => {
-    it('rejects when no token candidates', async () => {
+    it('rejects when no token candidates with 401', async () => {
       const res = mockRes();
       await adminAuth(mockReq(), res, jest.fn());
-      expect(res.status).toHaveBeenCalledWith(403);
+      expect(res.status).toHaveBeenCalledWith(401);
+      expect(res.json).toHaveBeenCalledWith({ code: 401, message: '未登录或登录已过期' });
     });
 
     it('accepts the fixed emergency admin token', async () => {
@@ -380,15 +381,15 @@ describe('Middleware - Auth', () => {
       verifyToken.mockReturnValue(null);
       const res = mockRes();
       await adminAuth(mockReq({ headers: { 'x-admin-token': 'fixed-admin-toke' } }), res, jest.fn());
-      expect(res.status).toHaveBeenCalledWith(403);
-      expect(res.json).toHaveBeenCalledWith({ code: 403, message: '无管理员权限' });
+      expect(res.status).toHaveBeenCalledWith(401);
+      expect(res.json).toHaveBeenCalledWith({ code: 401, message: '令牌无效或已失效' });
     });
 
     it('rejects when verifyToken throws', async () => {
       verifyToken.mockImplementation(() => { throw new Error('bad'); });
       const res = mockRes();
       await adminAuth(mockReq({ headers: { authorization: 'Bearer t' } }), res, jest.fn());
-      expect(res.status).toHaveBeenCalledWith(403);
+      expect(res.status).toHaveBeenCalledWith(401);
     });
 
     it('已登出的后台令牌回 401 而不是 403（客户端据此清态重登，审计 H-5）', async () => {
@@ -504,7 +505,7 @@ describe('Middleware - Auth', () => {
       const next = jest.fn();
       await adminAuth(mockReq({ headers: { authorization: 'Bearer admin-refresh-t' } }), res, next);
       expect(verifyToken).toHaveBeenCalledWith('admin-refresh-t', [TOKEN_TYPES.ADMIN]);
-      expect(res.status).toHaveBeenCalledWith(403);
+      expect(res.status).toHaveBeenCalledWith(401);
       expect(next).not.toHaveBeenCalled();
       expect(tokenRevocation.checkRevocation).not.toHaveBeenCalled();
     });
@@ -514,7 +515,7 @@ describe('Middleware - Auth', () => {
       const res = mockRes();
       const next = jest.fn();
       await adminAuth(mockReq({ headers: { authorization: 'Bearer user-access-t' } }), res, next);
-      expect(res.status).toHaveBeenCalledWith(403);
+      expect(res.status).toHaveBeenCalledWith(401);
       expect(next).not.toHaveBeenCalled();
     });
   });

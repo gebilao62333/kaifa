@@ -3,9 +3,12 @@ jest.mock('../../../src/models', () => ({
   CallBilling: { create: jest.fn() },
   User: { findByPk: jest.fn(), update: jest.fn(), increment: jest.fn() }
 }));
-jest.mock('../../../src/config/mysql', () => ({ transaction: jest.fn() }));
+jest.mock('../../../src/config/mysql', () => ({ transaction: jest.fn(), literal: (text) => text }));
+jest.mock('../../../src/services/settingsService', () => ({ getCommissionRate: jest.fn() }));
 
-const { CallRecord, User } = require('../../../src/models');
+const { CallRecord, CallBilling, User } = require('../../../src/models');
+const sequelize = require('../../../src/config/mysql');
+const { getCommissionRate } = require('../../../src/services/settingsService');
 const callBillingService = require('../../../src/services/callBillingService');
 
 const makeCall = (over = {}) => Object.assign({
@@ -53,6 +56,46 @@ describe('Service - callBillingService.endCall', () => {
   it('已结束的单不能重复结束', async () => {
     CallRecord.findByPk.mockResolvedValue(makeCall({ status: 4 }));
     await expect(callBillingService.endCall(1, 1)).rejects.toThrow('通话状态不正确');
+  });
+});
+
+// 通话计费分账：比例来自系统设置 call_commission_rate（默认 0.7）
+describe('Service - callBillingService 通话分成', () => {
+  const makeConnectedCall = () => makeCall({
+    status: 1,
+    is_companion_call: 1,
+    connect_time: Math.floor(Date.now() / 1000) - 400
+  });
+
+  beforeEach(() => {
+    CallRecord.findByPk.mockReset();
+    User.update.mockReset();
+    User.increment.mockReset();
+    CallBilling.create.mockReset();
+    sequelize.transaction.mockReset();
+    sequelize.transaction.mockResolvedValue({ commit: jest.fn(), rollback: jest.fn(), finished: false });
+    User.update.mockResolvedValue([1]);
+    User.increment.mockResolvedValue([1]);
+    CallBilling.create.mockResolvedValue({ id: 1 });
+    getCommissionRate.mockResolvedValue(0.7);
+  });
+
+  it('按默认 0.7 给搭子入账（4 金币计费 → 2.8）', async () => {
+    CallRecord.findByPk.mockResolvedValue(makeConnectedCall());
+
+    await callBillingService.endCall(1, 1);
+
+    expect(getCommissionRate).toHaveBeenCalledWith('call_commission_rate', 0.7, expect.anything());
+    expect(User.increment).toHaveBeenCalledWith('gift_money', { by: 2.8, where: { id: 2 }, transaction: expect.anything() });
+  });
+
+  it('按系统设置 call_commission_rate 分成（0.5 → 4 金币计费到手 2）', async () => {
+    CallRecord.findByPk.mockResolvedValue(makeConnectedCall());
+    getCommissionRate.mockResolvedValue(0.5);
+
+    await callBillingService.endCall(1, 1);
+
+    expect(User.increment).toHaveBeenCalledWith('gift_money', { by: 2, where: { id: 2 }, transaction: expect.anything() });
   });
 });
 

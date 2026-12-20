@@ -11,6 +11,11 @@ const Game = sequelize.define('xn_game', {
     type: DataTypes.STRING(50),
     allowNull: false
   },
+  service_type: {
+    type: DataTypes.STRING(16),
+    allowNull: false,
+    defaultValue: 'online'
+  },
   image: {
     type: DataTypes.STRING(255),
     allowNull: true

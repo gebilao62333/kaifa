@@ -310,7 +310,9 @@ const savePrivacy = async () => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  width: 340px;
+  /* 不能用固定 px：窄屏（320~360 CSS px）下 340px + 弹窗左右 padding 40px
+     会超出视口，右侧开关被裁掉一半。跟随容器宽度自适应 */
+  width: 100%;
   padding: 8px 0;
   border-bottom: 1px solid var(--divider);
   height: 40px;

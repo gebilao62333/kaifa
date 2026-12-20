@@ -20,6 +20,7 @@ vi.mock('@/utils/filePicker', () => ({ openFilePicker: vi.fn() }))
 vi.mock('@/services/mediaPicker', () => ({ chooseImages: vi.fn() }))
 
 import MyAlbum from '@/pages/MyAlbum.vue'
+import { confirmState, settleConfirm } from '@/composables/useConfirm'
 
 const mountPage = async () => {
   const wrapper = mount(MyAlbum)
@@ -219,7 +220,6 @@ describe('MyAlbum 全部视图相册封面墙', () => {
       data: { list: [{ id: 1, url: 'a.jpg', albumName: '旅行', likeCount: 0 }], total: 1 }
     })
     album.getAlbumNames.mockResolvedValue({ code: 200, data: [{ name: '旅行', count: 1, cover: 'a.jpg' }] })
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
     const wrapper = await mountPage()
 
     // 进入「旅行」分组后平铺照片，点击删除按钮
@@ -228,9 +228,13 @@ describe('MyAlbum 全部视图相册封面墙', () => {
     await wrapper.find('.photo-del').trigger('click')
     await flushPromises()
 
+    // 走站内确认弹层，不再弹原生 window.confirm
+    expect(confirmState.visible).toBe(true)
+    settleConfirm(true)
+    await flushPromises()
+
     expect(album.deletePhoto).toHaveBeenCalledWith(1)
     expect(wrapper.find('.photo-item').exists()).toBe(false)
-    confirmSpy.mockRestore()
   })
 
   it('取消确认时不发起删除请求', async () => {
@@ -239,7 +243,6 @@ describe('MyAlbum 全部视图相册封面墙', () => {
       data: { list: [{ id: 1, url: 'a.jpg', albumName: '旅行', likeCount: 0 }], total: 1 }
     })
     album.getAlbumNames.mockResolvedValue({ code: 200, data: [{ name: '旅行', count: 1, cover: 'a.jpg' }] })
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
     const wrapper = await mountPage()
 
     await wrapper.findAll('.cover-item')[0].trigger('click')
@@ -247,8 +250,11 @@ describe('MyAlbum 全部视图相册封面墙', () => {
     await wrapper.find('.photo-del').trigger('click')
     await flushPromises()
 
+    expect(confirmState.visible).toBe(true)
+    settleConfirm(false)
+    await flushPromises()
+
     expect(album.deletePhoto).not.toHaveBeenCalled()
     expect(wrapper.find('.photo-item').exists()).toBe(true)
-    confirmSpy.mockRestore()
   })
 })

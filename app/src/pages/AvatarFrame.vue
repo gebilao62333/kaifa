@@ -133,7 +133,7 @@ onMounted(loadPref)
 <style scoped>
 /* 板块间距由各卡片的 margin 提供，这里只统一外边距 */
 .content {
-  padding: var(--space-sm) var(--page-gutter) 0;
+  padding: var(--space-sm) 0 0;
 }
 
 .preview-card {
@@ -315,9 +315,11 @@ onMounted(loadPref)
 }
 
 /* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .content {
     padding: 12px 0;
   }
 }
+/* #endif */
 </style>

@@ -122,6 +122,49 @@
           </view>
         </view>
 
+        <!-- 时间选择：此前只能选日期，起止时间由 applySlotTimes 自动取「最早两个可约时段」，
+             用户无法选择具体时段；这里按可约时段渲染开始/结束两组 -->
+        <view class="section">
+          <view class="section-header">
+            <view class="section-title">选择时间</view>
+            <view class="section-subtitle" v-if="formData.startTime && calculatedDuration > 0">
+              {{ formData.startTime }} - {{ formData.endTime }} · {{ calculatedDuration }} 小时
+            </view>
+          </view>
+
+          <view class="time-empty" v-if="availableTimes.length === 0">当日已约满，请更换日期</view>
+
+          <template v-else>
+            <view class="time-label">开始时间</view>
+            <view class="time-slot-grid">
+              <view
+                class="time-slot"
+                :class="{ active: formData.startTime === time, disabled: !isTimeAvailable(time) }"
+                v-for="time in timeSlots"
+                :key="'start-' + time"
+                @click="selectStartTime(time)"
+              >
+                <text>{{ time }}</text>
+                <text class="time-slot-tag" v-if="!isTimeAvailable(time)">已约</text>
+              </view>
+            </view>
+
+            <view class="time-label">结束时间</view>
+            <view class="time-empty" v-if="!formData.startTime">请先选择开始时间</view>
+            <view class="time-slot-grid" v-else>
+              <view
+                class="time-slot"
+                :class="{ active: formData.endTime === time, disabled: !isEndTimeAvailable(time) }"
+                v-for="time in timeSlots"
+                :key="'end-' + time"
+                @click="selectEndTime(time)"
+              >
+                <text>{{ time }}</text>
+              </view>
+            </view>
+          </template>
+        </view>
+
         <!-- 备注 -->
         <view class="section">
           <view class="section-header">
@@ -169,7 +212,7 @@
 
 <script setup>
 import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue';
-import { DEFAULT_AVATAR } from '../common/constants';
+import { DEFAULT_AVATAR, resolveGameIcon } from '../common/constants';
 import { isApp } from '../common/platform';
 import { toast } from '../composables/useToast';
 import reserveService from '../services/reserveService';
@@ -223,6 +266,8 @@ const offlineGames = [
 
 // 游戏名称 → xn_game.id 映射；匹配不到的游戏提交 gameId=0（后端按通用/无指定游戏处理）
 const gameIdMap = ref({});
+// 后台「服务分类」下发的游戏（线上/线下），接口异常或为空时回落上面的内置列表
+const remoteGames = ref([]);
 
 const loadGameIdMap = async () => {
   try {
@@ -236,12 +281,33 @@ const loadGameIdMap = async () => {
       }
     }
     gameIdMap.value = map;
+    remoteGames.value = list
+      .map((g, index) => {
+        const name = (g && (g.gameName || g.name)) || '';
+        return {
+          name,
+          icon: resolveGameIcon(name, index),
+          serviceType: g && g.serviceType === 'offline' ? 'offline' : 'online'
+        };
+      })
+      .filter((g) => g.name);
+    ensureGameSelected();
   } catch (e) { /* 分类拉取失败时 gameId 兜底为 0，不阻断预约流程 */ }
 };
 
 const currentGames = computed(() => {
-  return formData.serviceType === 'offline' ? offlineGames : onlineGames;
+  const type = formData.serviceType === 'offline' ? 'offline' : 'online';
+  const remote = remoteGames.value.filter((game) => game.serviceType === type);
+  if (remote.length) return remote;
+  return type === 'offline' ? offlineGames : onlineGames;
 });
+
+// 切换线上/线下或分类更新后，保证当前选中的游戏仍在列表里
+function ensureGameSelected() {
+  if (!currentGames.value.some((game) => game.name === formData.game)) {
+    formData.game = currentGames.value[0] ? currentGames.value[0].name : '';
+  }
+}
 
 const timeSlots = [
   '09:00', '10:00', '11:00', '12:00',
@@ -457,6 +523,21 @@ const isEndTimeAvailable = (time) => {
   return true;
 };
 
+// 用户手动选择开始时间；原结束时间若越界或跨过已约时段，自动回退到下一个整点
+const selectStartTime = (time) => {
+  if (!isTimeAvailable(time)) return;
+  formData.startTime = time;
+  if (!isEndTimeAvailable(formData.endTime)) {
+    const idx = timeSlots.indexOf(time);
+    formData.endTime = timeSlots[idx + 1] || '';
+  }
+};
+
+const selectEndTime = (time) => {
+  if (!isEndTimeAvailable(time)) return;
+  formData.endTime = time;
+};
+
 const applySlotTimes = () => {
   const times = availableTimes.value;
   if (times.length === 0) {
@@ -480,6 +561,8 @@ watch(() => formData.date, () => {
   formData.endTime = '';
   applySlotTimes();
 });
+
+watch(() => formData.serviceType, () => ensureGameSelected());
 
 const calculatedDuration = computed(() => {
   if (!formData.startTime || !formData.endTime) return 0;
@@ -706,6 +789,60 @@ const submit = () => {
   margin-bottom: 12px;
 }
 
+/* ===== 时间选择 ===== */
+.time-label {
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin-bottom: 8px;
+}
+
+.time-slot-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.time-slot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 42px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface, #fff);
+  font-size: 13px;
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: border-color 0.2s ease, background-color 0.2s ease, color 0.2s ease;
+}
+
+.time-slot.active {
+  border-color: var(--color-primary);
+  background: var(--bg-primary-soft);
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
+.time-slot.disabled {
+  border-color: transparent;
+  background: var(--surface-sunken, #f7f8fa);
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+.time-slot-tag {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.time-empty {
+  font-size: 13px;
+  color: var(--text-muted);
+  padding: 4px 0 12px;
+}
+
 .type-options {
   display: flex;
   gap: 12px;
@@ -829,7 +966,9 @@ const submit = () => {
   transform: translateY(0);
 }
 
-.location-btn:disabled {
+/* H5 下 <button> 编译成 uni-button，:disabled 不生效，补 [disabled="true"] 属性选择器 */
+.location-btn:disabled,
+.location-btn[disabled="true"] {
   opacity: 0.5;
   cursor: not-allowed;
   transform: none;
@@ -1321,7 +1460,8 @@ const submit = () => {
   gap: 6px;
 }
 
-.submit-btn:disabled {
+.submit-btn:disabled,
+.submit-btn[disabled="true"] {
   background: var(--border-strong, #cccccc);
   cursor: not-allowed;
 }

@@ -536,6 +536,7 @@ onShow(() => {
 }
 
 /* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .category-list {
     padding: 0;
@@ -545,7 +546,10 @@ onShow(() => {
     padding: 16px 0;
   }
 }
+/* #endif */
 
+/* #ifdef H5 */
 @media (min-width: 1024px) {
 }
+/* #endif */
 </style>

@@ -513,12 +513,14 @@ const sendGift = () => {
   cursor: pointer;
 }
 
-.send-btn:disabled {
+/* H5 下 <button> 编译成 uni-button，:disabled 不生效，补 [disabled="true"] 属性选择器 */
+.send-btn:disabled,
+.send-btn[disabled="true"] {
   opacity: 0.5;
   cursor: not-allowed;
 }
 
-.send-btn:not(:disabled):hover {
+.send-btn:not(:disabled):not([disabled="true"]):hover {
   transform: scale(1.02);
 }
 

@@ -1,7 +1,9 @@
 # Sealos 部署指南（后端 + H5 + 管理后台）
 
+> **【2026-12-19 当前入口更正】** 本日实测当前唯一准生产入口为北京 devbox 沙箱：`https://obopxgormcoo.sealosbja.site/`（H5）、`https://obopxgormcoo.sealosbja.site/admin/`（管理端，登录页 `/admin/login`）、`https://obopxgormcoo.sealosbja.site/api/health`。实际链路为 Ingress `devbox-reufebykdrqt` → devbox 内 `node deploy/devbox/server-web.mjs`（:8080，托管 H5 与 `/admin/` 并反代）→ 本机 `127.0.0.1:3000` 后端（cwd `/home/devbox/project/backend`）；数据面为 `ns-i1sb3p61` 托管库 `test-db1`（MySQL）/ `test-db`（MongoDB）/ `test-db2`（Redis），下文「环境变量」一节 L101-103 的北京内网库地址仍为当前数据面真源。完整拓扑、只读计数、口令处置与应急/`ADMIN_TOKEN` 终态见根目录《Sealos部署核对清单.md》§九。下文 2026-10-20 部署块中的 `fazwhznenrqo.sealoshzh.site` 为**杭州首署历史地址**，其当前是否仍对外无法从本机终判。
+
 > **2026-10-20 已按本文完成一次真实部署**（DevBox 发版 + App Launchpad + 托管数据库）：
-> - 线上地址：`https://fazwhznenrqo.sealoshzh.site`
+> - 线上地址（**2026-10 杭州首署历史地址；当前准生产入口以文首 2026-12-19 注为准：`https://obopxgormcoo.sealosbja.site`**）：`https://fazwhznenrqo.sealoshzh.site`
 > - 部署记录 / 账号 / 已知限制 / 版本演进：`deploy/sealos/DEPLOYED-2026-10-20.md`（当前线上 `kaifa-app:v1.0.11`，2026-10-21）
 > - 上线逐项核对（**唯一核对表**）：根目录 `Sealos部署核对清单.md`
 > - 实测路径：DevBox（Node 18）→ 发版构建私有镜像 `hub.hzh.sealos.run/ns-5ios4t6b/kaifa-app` → 应用上线
@@ -98,9 +100,9 @@ docker push <仓库前缀>/eudazi-web:v1
 
 用 [backend.env.example](backend.env.example) 逐项粘贴，至少确认：
 
-- `DB_HOST / DB_PORT / DB_USER / DB_PASSWORD / DB_NAME`：Sealos MySQL 内部地址（当前 `test-db1-mysql.ns-5ios4t6b.svc:3306`，db `eudazi`；应用账号见 `backend/.env`，不要用 root）
-- `MONGO_URI`：Sealos Mongo 连接串（当前 host `test-db-mongodb.ns-5ios4t6b.svc:27017`，末尾确保是 `/eudazi?authSource=admin&directConnection=true`，密码含特殊字符要 URL 编码）
-- `REDIS_HOST / REDIS_PORT / REDIS_PASSWORD`：当前 `test-db2-redis-redis.ns-5ios4t6b.svc:6379`（默认用户 `default`）
+- `DB_HOST / DB_PORT / DB_USER / DB_PASSWORD / DB_NAME`：Sealos MySQL 内部地址。**当前北京环境（bja / `ns-i1sb3p61`，2026-12-19 数据库详情页）**：`test-db1-mysql.ns-i1sb3p61.svc:3306`，db `eudazi`，用户 `root`（密码与本机 `backend/.env` 的 `DB_PASSWORD` 同源；弱口令会被生产启动闸门拦截，需 `ALLOW_INSECURE_CONFIG=DB_PASSWORD` 逐项豁免）。旧杭州环境（hzh / `ns-5ios4t6b`，2026-10 首次部署）为 `test-db1-mysql.ns-5ios4t6b.svc:3306`，应用账号 `eudazi`。生产建议另建强口令应用账号，不要长期使用 root。
+- `MONGO_URI`：Sealos Mongo 连接串。当前北京 host `test-db-mongodb.ns-i1sb3p61.svc:27017`，末尾必须是 `/eudazi?authSource=admin&directConnection=true`——控制台复制的串若不带库名，不补会落到默认 `test` 库；密码含特殊字符要 URL 编码。旧杭州 host 为 `test-db-mongodb.ns-5ios4t6b.svc:27017`。
+- `REDIS_HOST / REDIS_PORT / REDIS_PASSWORD`：当前北京 `test-db2-redis-redis.ns-i1sb3p61.svc:6379`（控制台 URL 中的 `default` 即默认 ACL 用户，后端只传密码即可认证 default 用户）；旧杭州为 `test-db2-redis-redis.ns-5ios4t6b.svc:6379`。
 - `JWT_SECRET / ADMIN_JWT_SECRET / ADMIN_TOKEN / PII_ENCRYPTION_KEY`：每个都用下面命令生成 32 字节随机值
   ```powershell
   node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"

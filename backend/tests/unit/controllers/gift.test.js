@@ -54,6 +54,20 @@ describe('Controller - Gift', () => {
     expect(res.status).toHaveBeenCalledWith(400);
   });
 
+  it('OBS-02：不能给自己赠送礼物', async () => {
+    const res = mockRes();
+    await giftController.sendGift(mockReq({ body: { receiverId: '100001', giftId: '3' } }), res);
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(giftService.sendGift).not.toHaveBeenCalled();
+  });
+
+  it('OBS-02：不能给自己发定向红包', async () => {
+    const res = mockRes();
+    await giftController.sendRedPacket(mockReq({ body: { totalAmount: 10, totalNum: 1, receiverId: '100001' } }), res);
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(giftService.sendRedPacket).not.toHaveBeenCalled();
+  });
+
   it('sendGift succeeds with defaults', async () => {
     giftService.sendGift.mockResolvedValue({ ok: true });
     const res = mockRes();

@@ -147,7 +147,9 @@ const menuItems = [
   { text: 'VIP会员', icon: 'crown', to: '/vip-center', gold: true, badge: () => (userInfo.value.vip ? '' : '开通') },
   { text: '我的记录', icon: 'book', to: '/records-center' },
   { text: '隐私设置', icon: 'eye-off', action: () => { showPrivacy.value = true } },
-  { text: '设置', icon: 'settings', to: '/settings' }
+  { text: '设置', icon: 'settings', to: '/settings' },
+  // 推荐热门：按场景购买 1~12 小时置顶展示
+  { text: '推荐热门', icon: 'flame', to: '/recommend-hot' }
 ]
 
 const onMenuClick = (item) => {
@@ -479,6 +481,7 @@ onShow(() => {
   color: var(--text-hint);
 }
 
+/* #ifdef H5 */
 @media (min-width: 768px) {
   /* 桌面端三个面板通栏铺满：去掉圆角/阴影/边框，
      与 Wallet.vue 的 balance-card 桌面端通栏基准保持一致 */
@@ -496,6 +499,7 @@ onShow(() => {
     padding: var(--space-2xs) var(--space-sm);
   }
 }
+/* #endif */
 
 /* 320 窄屏：昵称与 VIP/编辑按钮同排时宽度不足，改为 18px 两行展示，避免名字被截断 */
 @media (max-width: 359px) {

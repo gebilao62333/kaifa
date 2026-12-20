@@ -78,6 +78,11 @@ const startCall = async (req, res) => {
     if (!calleeId) {
       return response.badRequest(res, '被叫ID不能为空');
     }
+
+    // OBS-03：禁止自呼（会产生自己给自己计费的空通话单）
+    if (parseInt(calleeId) === Number(req.userId)) {
+      return response.badRequest(res, '不能给自己发起通话');
+    }
     
     const result = await callBillingService.startCall(
       req.userId,

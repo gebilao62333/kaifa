@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
- * 生成 100 个测试用户，并用这 100 个用户生成全部核心业务各 100 条记录。
+ * 生成 N 个测试用户（默认 100，可用 SEED_COUNT 覆盖），并用这批用户生成全部核心业务记录。
  *
  *   cd backend && node scripts/seed-test-data.js
+ *   SEED_COUNT=20 node scripts/seed-test-data.js
  *
  * 幂等：所有测试用户手机号以 1390001 开头、业务单号以 SEED 开头；
  * 每次执行会先删掉上一批 seed 数据（只删这些标记），再重新生成。
@@ -14,9 +15,12 @@ const bcrypt = require('bcryptjs')
 // B-7：手机号加密 + 盲索引（seed 用户同样走线上写法，保证能按手机号登录）
 const { mobileFields } = require('../src/utils/mobile')
 
-const COUNT = 100
+const COUNT = Math.max(1, Number(process.env.SEED_COUNT) || 100)
 const TEST_PASSWORD = 'Test@123456'
 const MOBILE_PREFIX = '1390001'
+// 交友口号候选池：与 app/src/common/constants.js 的 SLOGAN_TAGS 保持一致，
+// seed 用户带口号后交友页分类标签才有内容可展示（标签由用户口号热度动态生成）
+const SLOGANS = ['真诚交友', '有趣的灵魂', '一起上分', '干饭搭子', '话痨上线', '慢热但靠谱', '周末去哪玩', '夜猫子出没', '随缘遇见']
 const now = Math.floor(Date.now() / 1000)
 const day = 86400
 
@@ -210,8 +214,10 @@ const DELETE_BY_USER = {
     console.log('[seed] game orders:', orderIds.length)
 
     // ===== 6. 帖子 / 点赞 / 评论 / 解锁 =====
+    // 私密动态占比 20%（至少 1 条），保证公开动态列表与私密解锁链路都有数据
+    const PRIVATE_POST_COUNT = Math.max(1, Math.round(COUNT * 0.2))
     const postRows = userIds.map((uid, i) => {
-      const isPrivate = i < 20
+      const isPrivate = i < PRIVATE_POST_COUNT
       return {
         user_id: uid,
         content: 'Sealos 测试动态 #' + (i + 1) + ' 今天一起开黑吗？',
@@ -235,7 +241,7 @@ const DELETE_BY_USER = {
 
     await insert(conn, 'xn_post_like', postIds.map((pid, i) => ({ post_id: pid, user_id: userIds[(i + 7) % COUNT], create_time: now - i * 60 })))
     await insert(conn, 'xn_post_comment', postIds.map((pid, i) => ({ post_id: pid, user_id: userIds[(i + 11) % COUNT], content: '测试评论 ' + (i + 1), reply_id: 0, reply_user_id: 0, create_time: now - i * 60 })))
-    const privatePostIds = postIds.slice(0, 20)
+    const privatePostIds = postIds.slice(0, PRIVATE_POST_COUNT)
     await insert(conn, 'xn_post_unlock', Array.from({ length: COUNT }, (_, i) => ({ post_id: privatePostIds[i % privatePostIds.length], user_id: userIds[i], price: 10, create_time: now - i * 60 })))
 
     // ===== 7. 关注 / 访问 =====
@@ -376,7 +382,7 @@ const DELETE_BY_USER = {
     await insert(conn, 'xn_report', userIds.map((uid, i) => ({ user_id: uid, target_user_id: userIds[(i + 4) % COUNT], target_type: (i % 3) + 1, target_id: postIds[i] || 0, reason: '测试举报 ' + (i + 1), images: '[]', status: i % 2, handle_result: i % 2 ? '已处理' : '', handle_time: i % 2 ? now : 0, create_time: now - i * 600 })))
     await insert(conn, 'xn_feedback', userIds.map((uid, i) => ({ user_id: uid, type: ['bug', 'suggestion', 'other'][i % 3], content: 'Sealos 测试反馈 ' + (i + 1), images: '[]', contact: MOBILE_PREFIX + String(1000 + i), status: i % 2, reply: '', create_time: now - i * 300, update_time: now - i * 300 })))
     await insert(conn, 'xn_media_asset', userIds.map((uid, i) => ({ user_id: uid, biz_type: 'seed', biz_id: postIds[i], url: 'https://picsum.photos/800/600?random=' + (8400 + i), storage: 'local', file_type: 'image', create_time: now - i * 300, status: 1 })))
-    await insert(conn, 'xn_user_pref', userIds.map((uid, i) => ({ user_id: uid, data: JSON.stringify({ privacy: { showOnline: true, showLocation: i % 2 === 0, allowVisit: true, allowSearch: true }, seed: true }), update_time: now })))
+    await insert(conn, 'xn_user_pref', userIds.map((uid, i) => ({ user_id: uid, data: JSON.stringify({ privacy: { showOnline: true, showLocation: i % 2 === 0, allowVisit: true, allowSearch: true }, seed: true, profileExtra: { slogans: [SLOGANS[i % SLOGANS.length], SLOGANS[(i + 3) % SLOGANS.length]] } }), update_time: now })))
 
     await conn.commit()
 
@@ -394,7 +400,7 @@ const DELETE_BY_USER = {
         console.log('  ' + t + '(总):', r.c)
       } catch (e) { console.log('  ' + t + ' 统计失败', e.message) }
     }
-    console.log('\n测试账号：13900011000 ~ 13900011099，统一密码 Test@123456')
+    console.log('\n测试账号：' + MOBILE_PREFIX + '1000 ~ ' + MOBILE_PREFIX + String(1000 + COUNT - 1) + '，统一密码 ' + TEST_PASSWORD)
   } catch (err) {
     try { await conn.rollback() } catch (e) {}
     console.error('[seed] 失败，已回滚:', err.message)

@@ -50,6 +50,13 @@ describe('utils/startupConfigGuard - M-13 ALLOW_INSECURE_CONFIG 按项豁免', (
     expect([...r.waivers]).toEqual(['DB_PASSWORD']);
   });
 
+  it('D-6：TURN_SECRET 属可显式豁免项，但默认不产生豁免', () => {
+    const r = parseInsecureConfigWaivers('TURN_SECRET');
+    expect([...r.waivers]).toEqual(['TURN_SECRET']);
+    expect(r.unknown).toEqual([]);
+    expect(r.notWaivable).toEqual([]);
+  });
+
   it('豁免项名与不可豁免项名无交集，且都非空', () => {
     expect(WAIVABLE_CHECKS.length).toBeGreaterThan(0);
     expect(NON_WAIVABLE_CHECKS.length).toBeGreaterThan(0);

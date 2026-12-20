@@ -130,6 +130,7 @@ const onMore = () => {
   }
 }
 
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .section-panel {
     padding: var(--space-md) var(--space-lg);
@@ -143,4 +144,5 @@ const onMore = () => {
     font-size: var(--font-base);
   }
 }
+/* #endif */
 </style>

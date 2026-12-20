@@ -22,6 +22,7 @@ jest.mock('../../../src/config/jwt', () => ({
 // 审计 H-5：刷新链路会先查吊销状态（水位线必须能拦下 30 天期的被盗 refresh）
 jest.mock('../../../src/services/tokenRevocation', () => ({
   checkRevocation: jest.fn(),
+  revokeToken: jest.fn(),
   revocationFailMode: jest.fn()
 }));
 
@@ -127,6 +128,7 @@ describe('authService 刷新令牌的用途绑定与吊销闸门', () => {
     jwtMock.refreshAccessToken.mockReturnValue({ accessToken: 'access', refreshToken: 'refresh' });
     jwtMock.verifyToken.mockImplementation(verifyByToken());
     revocationMock.checkRevocation.mockResolvedValue({ verifiable: true, revoked: false, reason: null });
+    revocationMock.revokeToken.mockResolvedValue({ verifiable: true, ok: true });
     revocationMock.revocationFailMode.mockReturnValue('open');
   });
 
@@ -184,5 +186,22 @@ describe('authService 刷新令牌的用途绑定与吊销闸门', () => {
     User.findByPk.mockResolvedValue(freshUser());
 
     await expect(authService.refreshToken('refresh-str')).resolves.toMatchObject({ accessToken: 'access' });
+  });
+
+  // OBS-04：旧 refresh 换新对后必须立即作废，防止同一枚令牌被反复复用
+  it('刷新成功后立即拉黑旧 refresh（单次有效）', async () => {
+    User.findByPk.mockResolvedValue(freshUser());
+
+    await authService.refreshToken('refresh-str');
+
+    expect(revocationMock.revokeToken).toHaveBeenCalledWith('refresh-str');
+  });
+
+  it('生产环境无法确认旧 refresh 已作废时拒绝签发（503）', async () => {
+    revocationMock.revokeToken.mockResolvedValue({ verifiable: false, ok: false });
+    revocationMock.revocationFailMode.mockReturnValue('closed');
+    User.findByPk.mockResolvedValue(freshUser());
+
+    await expect(authService.refreshToken('refresh-str')).rejects.toThrow('REVOCATION_UNAVAILABLE');
   });
 });

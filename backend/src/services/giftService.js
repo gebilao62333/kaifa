@@ -8,6 +8,10 @@ const sequelize = require('../config/mysql');
 const { moneyMinus, affectedCount, assertFiniteNumber } = require('../utils/sql');
 // 《未完成事项清单》B-7：手机号已加密存储，展示/落库前解密
 const { decryptMobile } = require('../utils/mobile');
+const { getCommissionRate } = require('./settingsService');
+
+// 礼物分成比例（收礼方所得）默认值：系统设置 gift_commission_rate 缺省时使用
+const GIFT_COMMISSION_DEFAULT = 0.7;
 
 const sendGift = async (senderId, receiverId, giftId, roomId = 0, count = 1) => {
   const gift = await Gift.findByPk(giftId);
@@ -29,6 +33,9 @@ const sendGift = async (senderId, receiverId, giftId, roomId = 0, count = 1) => 
   const transaction = await sequelize.transaction();
   
   try {
+    // 分账比例在事务内读取，与后续写金额保持同一快照
+    const rate = await getCommissionRate('gift_commission_rate', GIFT_COMMISSION_DEFAULT, transaction);
+
     // 原子扣款：仅当余额充足时才扣减，避免并发超扣
     const [affected] = await User.update(
       { money: moneyMinus('money', totalCost) },
@@ -38,7 +45,7 @@ const sendGift = async (senderId, receiverId, giftId, roomId = 0, count = 1) => 
       throw new Error('余额不足');
     }
     
-    const commission = totalCost * 0.7;
+    const commission = Math.round(totalCost * rate * 100) / 100;
     
     await User.increment('money', {
       by: commission,

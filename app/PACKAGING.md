@@ -10,14 +10,16 @@
 - `app/` 已安装依赖（`pnpm install`；本机无 pnpm 时用 `npx --yes pnpm@10.15.0 install`）
 - `@dcloudio/uni-uts-v1` 已安装（`build:app` 编译 UTS 插件需要）
 
-## 线上环境（2026-10-20 已部署）
+## 线上环境（2026-10-20 已部署；2026-12-19 入口更正）
 
-- H5 / 管理后台 / API：`https://fazwhznenrqo.sealoshzh.site`
-- 打 App 基座前，在仓库根目录执行：
+> **2026-12-19 当前准生产入口（实测 HTTPS 200）**：H5 / 管理后台 / API 同源 `https://obopxgormcoo.sealosbja.site`（管理端 `https://obopxgormcoo.sealosbja.site/admin/`），北京 devbox 拓扑（Ingress `devbox-reufebykdrqt` → devbox `:8080` `node deploy/devbox/server-web.mjs` → 后端 `127.0.0.1:3000`；数据面为 `ns-i1sb3p61` 托管 test-db1 / test-db / test-db2）。完整证据与边界见根目录《Sealos部署核对清单.md》§九。
+
+- 2026-10 杭州首署历史地址：`https://fazwhznenrqo.sealoshzh.site`（当前是否仍对外无法从本机终判，见核对清单 §9.5）
+- 打 App 基座前，在仓库根目录执行（**当前必须显式传 `-ApiOrigin`**；脚本 `deploy/sealos/prepare-app-build.ps1` 第 15 行无参默认值仍是旧杭州域名，该默认值属代码，本次文档同步未改）：
   ```powershell
-  .\deploy\sealos\prepare-app-build.ps1
+  .\deploy\sealos\prepare-app-build.ps1 -ApiOrigin "https://obopxgormcoo.sealosbja.site"
   ```
-  它会写入 `app/.env.production.local`（API 域名 + 原生通话开关）；打完基座执行
+  注意：若直接无参执行 `.\deploy\sealos\prepare-app-build.ps1`，`VITE_API_ORIGIN` 会取脚本第 15 行的旧杭州默认值 `https://fazwhznenrqo.sealoshzh.site`。脚本会写入 `app/.env.production.local`（API 域名 + 原生通话开关）；打完基座执行
   ```powershell
   .\deploy\sealos\prepare-app-build.ps1 -Restore
   ```

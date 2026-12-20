@@ -23,6 +23,23 @@ const getOfflineServices = async (req, res) => {
   }
 };
 
+// 推荐位未配置（configured=false）时，把「上热门」进行中的卡片去重后插到回落列表最前。
+// 只在第一页插入，避免翻页时重复出现同一批热门用户。
+const mergeBoostedCompanions = async (scene, page, payload) => {
+  if (Number(page) !== 1) return payload;
+  const boosted = await gamesService.getActiveBoostCompanions(scene);
+  if (!boosted.length) return payload;
+  const existing = new Set((payload.list || []).map(item => Number(item.userId)));
+  const extra = boosted.filter(item => !existing.has(Number(item.userId)));
+  if (!extra.length) return payload;
+  return {
+    ...payload,
+    list: [...extra, ...(payload.list || [])],
+    total: (Number(payload.total) || 0) + extra.length,
+    boosted: true
+  };
+};
+
 const getCompanions = async (req, res) => {
   try {
     const { gameId, page = 1, pageSize = 20, serviceType, sort, scene } = req.query;
@@ -32,15 +49,24 @@ const getCompanions = async (req, res) => {
       const result = await gamesService.getHotRecommendCompanions();
       return response.success(res, result);
     }
-    // 首页「猜你喜欢」：管理端「推荐管理」已配置手动推荐时按配置下发；
-    // 未配置（configured=false）时回落默认搭子列表并带标记，前端据此切回旧分页逻辑
-    if (scene === 'recommend') {
-      const result = await gamesService.getHomeRecommendCompanions(parseInt(page), parseInt(pageSize));
+    // 运营推荐位（recommend=首页热门推荐，friend=交友页推荐，offline/online=线下/线上搭子）：
+    // 管理端「推荐管理」已配置时按配置下发（上热门用户已在服务层置顶）；
+    // 未配置（configured=false）按场景回落默认数据源，并补插上热门卡片
+    if (scene === 'recommend' || scene === 'friend' || scene === 'offline' || scene === 'online') {
+      const result = await gamesService.getSceneRecommendCompanions(scene, parseInt(page), parseInt(pageSize));
       if (result.configured) {
         return response.success(res, result);
       }
-      const fallback = await gamesService.getCompanions(null, parseInt(page), parseInt(pageSize), {});
-      return response.success(res, { ...fallback, configured: false });
+      // 交友页回落热榜（固定 Top15，不分页）；线下/线上回落对应 serviceType 的默认搭子列表
+      if (scene === 'friend') {
+        const hot = await gamesService.getHotRecommendCompanions();
+        const merged = await mergeBoostedCompanions(scene, page, { ...hot, configured: false });
+        return response.success(res, merged);
+      }
+      const fallbackOptions = (scene === 'offline' || scene === 'online') ? { serviceType: scene } : {};
+      const fallback = await gamesService.getCompanions(null, parseInt(page), parseInt(pageSize), fallbackOptions);
+      const merged = await mergeBoostedCompanions(scene, page, { ...fallback, configured: false });
+      return response.success(res, merged);
     }
     const result = await gamesService.getCompanions(
       gameId ? parseInt(gameId) : null,

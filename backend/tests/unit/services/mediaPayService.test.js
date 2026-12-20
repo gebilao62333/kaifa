@@ -9,6 +9,7 @@ jest.mock('../../../src/models', () => ({
   MediaUnlock: { findOne: jest.fn(), create: jest.fn(), findAll: jest.fn(), findAndCountAll: jest.fn() }
 }));
 jest.mock('../../../src/utils/logger', () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn() }));
+jest.mock('../../../src/services/settingsService', () => ({ getCommissionRate: jest.fn() }));
 jest.mock('../../../src/config/mysql', () => ({
   query: jest.fn(),
   transaction: jest.fn(),
@@ -18,6 +19,7 @@ jest.mock('../../../src/config/mysql', () => ({
 const mediaPayService = require('../../../src/services/mediaPayService');
 const { ChatLog, User, MediaUnlock } = require('../../../src/models');
 const sequelize = require('../../../src/config/mysql');
+const { getCommissionRate } = require('../../../src/services/settingsService');
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 
@@ -48,6 +50,7 @@ describe('Service - mediaPayService.unlockMediaMessage', () => {
     MediaUnlock.create.mockResolvedValue({ id: 1 });
     User.findByPk.mockResolvedValue({ id: 7, nickname: '作者' });
     User.increment.mockResolvedValue([1]);
+    getCommissionRate.mockResolvedValue(0.7);
   });
 
   it('正常解锁：扣全款、发送方按 70% 分成入账，并生成交易记录', async () => {
@@ -67,6 +70,19 @@ describe('Service - mediaPayService.unlockMediaMessage', () => {
     expect(values).toBeDefined();
     expect(User.increment).toHaveBeenCalledWith('money', { by: 7, where: { id: 7 }, transaction: expect.anything() });
     expect(MediaUnlock.create).toHaveBeenCalledTimes(1);
+    expect(getCommissionRate).toHaveBeenCalledWith('media_income_rate', 0.7, expect.anything());
+  });
+
+  it('按系统设置 media_income_rate 分成（0.5 → 10 金币到手 5）', async () => {
+    mockTransaction();
+    ChatLog.findByPk.mockResolvedValue(buildPaidMessage());
+    User.update.mockResolvedValue([1]);
+    getCommissionRate.mockResolvedValue(0.5);
+
+    const result = await mediaPayService.unlockMediaMessage(2, 11);
+
+    expect(result.income).toBe(5);
+    expect(User.increment).toHaveBeenCalledWith('money', { by: 5, where: { id: 7 }, transaction: expect.anything() });
   });
 
   it('已解锁过：直接拒绝，不产生第二次扣款', async () => {
@@ -157,5 +173,6 @@ describe('Service - mediaPayService 订单查询与收益结算', () => {
     expect(summary.totalIncome).toBe(21);
     expect(summary.todayIncome).toBe(7);
     expect(summary.avgPrice).toBe(15);
+    expect(summary.incomeRate).toBe(0.7);
   });
 });

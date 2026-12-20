@@ -439,7 +439,7 @@ const doWithdraw = async () => {
 }
 
 .balance-card {
-  margin: 12px var(--page-gutter) 0;
+  margin: 12px 0 0;
   background: var(--card-bg, #fff);
   border: var(--card-border, 1px solid var(--border));
   border-radius: 12px;
@@ -470,7 +470,7 @@ const doWithdraw = async () => {
   align-items: center;
   gap: 6px;
   padding: 10px var(--page-gutter);
-  margin: 12px var(--page-gutter) 0;
+  margin: 12px 0 0;
   background: var(--color-warning-soft);
   border-radius: var(--radius-md);
   border: 1px solid rgba(250, 140, 22, 0.28);
@@ -490,14 +490,14 @@ const doWithdraw = async () => {
   font-size: var(--font-lg);
   font-weight: 600;
   color: var(--text-primary);
-  padding: var(--space-lg) var(--page-gutter) var(--space-sm);
+  padding: var(--space-lg) 0 var(--space-sm);
 }
 
 .amount-input-wrap {
   display: flex;
   align-items: center;
   background: var(--card-bg, #fff);
-  margin: 12px var(--page-gutter) 0;
+  margin: 12px 0 0;
   padding: 20px;
   border: var(--card-border, 1px solid var(--border));
   border-radius: 12px;
@@ -527,7 +527,7 @@ const doWithdraw = async () => {
 .amount-tips {
   display: flex;
   justify-content: space-between;
-  padding: 10px var(--page-gutter) 0;
+  padding: 10px 0 0;
   font-size: 12px;
   color: var(--text-muted);
 }
@@ -549,7 +549,7 @@ const doWithdraw = async () => {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
-  padding: 12px var(--page-gutter);
+  padding: 12px 0;
 }
 
 .quick-item {
@@ -578,7 +578,7 @@ const doWithdraw = async () => {
 }
 
 .payment-methods {
-  padding: 0 var(--page-gutter);
+  padding: 0;
 }
 
 .payment-item {
@@ -632,7 +632,7 @@ const doWithdraw = async () => {
 
 .receiver-card {
   background: var(--card-bg, #fff);
-  margin: 12px var(--page-gutter) 0;
+  margin: 12px 0 0;
   border: var(--card-border, 1px solid var(--border));
   border-radius: 12px;
   padding: 4px 16px;
@@ -803,7 +803,7 @@ const doWithdraw = async () => {
 
 .account-card {
   background: var(--card-bg, #fff);
-  margin: 12px var(--page-gutter) 0;
+  margin: 12px 0 0;
   border: var(--card-border, 1px solid var(--border));
   border-radius: 12px;
   padding: 4px 16px;
@@ -866,7 +866,9 @@ const doWithdraw = async () => {
   transition: opacity 0.2s;
 }
 
-.withdraw-btn:disabled {
+/* H5 下 <button> 编译成 uni-button，:disabled 不生效，补 [disabled="true"] 属性选择器 */
+.withdraw-btn:disabled,
+.withdraw-btn[disabled="true"] {
   opacity: 0.5;
   cursor: not-allowed;
 }
@@ -881,7 +883,8 @@ const doWithdraw = async () => {
   }
 }
 
-/* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+/* 桌面端跟随首页通栏基准（移动端已同为 0 横向留白，这里仅校准纵向节奏） */
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .balance-card,
   .fee-standard,
@@ -906,4 +909,5 @@ const doWithdraw = async () => {
     padding: 0;
   }
 }
+/* #endif */
 </style>

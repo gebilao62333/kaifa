@@ -82,3 +82,20 @@ undefined/
 
 # ===== 本机工具目录（Playwright 等，不入库）=====
 .tools/
+
+# ===== 2026-12-19 安全收口：集群凭据 / 发布上下文 / 本地探针与临时产物 =====
+# Sealos Kubernetes 访问凭据（含 token 与 CA，严禁提交；如需保留请移到仓库外安全位置）
+/kubeconfig*.yaml
+/kubeconfig*.yml
+*.kubeconfig
+# Sealos Desktop/DevBox 本地构建上下文（预构建的 h5/admin 产物与离线 Dockerfile 变体，可重新生成）
+/.sealos/
+# Trae 本地工作目录与 HTML 分享缓存
+/.trae/
+/.trae-html-share-packages/
+# 临时鉴权/路由探针与运行 token、截图（含 tokens.json，勿入库）
+/.c-test/
+# 一次性源码同步补丁包（包内同名源文件均已在 backend/ 跟踪维护，zip 仅为旧快照）
+/expiry-cleanup-sync.zip
+# 页面审计截图（2026-12 盘点临时产物）
+/app/audit-*.png

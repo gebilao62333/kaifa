@@ -38,6 +38,30 @@ export const SLOGAN_TAGS = ['真诚交友', '有趣的灵魂', '一起上分', '
 export const HOBBY_TAGS = ['游戏', '音乐', '电影', '美食', '旅行', '运动', '阅读', '摄影', '绘画']
 export const GAME_TAGS = ['王者荣耀', '和平精英', '英雄联盟', '绝地求生', '守望先锋', 'DOTA2', '我的世界', '原神']
 
+// 「选择游戏」图标：后台服务分类只维护名称，C 端按名称映射内置图标；
+// 后台新增的未收录名称按顺序轮换图标池，保证新增服务也有图标可显示
+export const GAME_ICON_BY_NAME = {
+  王者荣耀: 'gamepad',
+  和平精英: 'crosshair',
+  英雄联盟: 'swords',
+  永劫无间: 'sword',
+  原神: 'sparkles',
+  云顶之弈: 'chess',
+  穿越火线: 'crosshair',
+  CS2: 'target',
+  狼人杀: 'wolf',
+  剧本杀: 'theater',
+  棋牌: 'mahjong',
+  桌游: 'dice',
+  密室逃脱: 'lock',
+  真人CS: 'medal',
+  看电影: 'camera'
+}
+
+export const GAME_ICON_POOL = ['gamepad', 'crown', 'crosshair', 'swords', 'sparkles', 'trophy', 'target', 'chess']
+
+export const resolveGameIcon = (name, index = 0) => GAME_ICON_BY_NAME[name] || GAME_ICON_POOL[index % GAME_ICON_POOL.length]
+
 // 无需登录即可访问的路由名称列表（显式 meta.requiresAuth 的路由不受此表影响）
 export const PUBLIC_ROUTE_NAMES = ['Login', 'Home', 'Search', 'Square', 'PostDetail', 'Preferred', 'Mine', 'Friend', 'NotFound']
 

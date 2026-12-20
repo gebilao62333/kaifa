@@ -287,6 +287,7 @@ onUnmounted(() => {
 }
 
 /* PC 端 Banner：高度收敛，圆角与卡片体系一致 */
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .banner-section {
     margin: var(--space-sm) 0 0;
@@ -310,4 +311,5 @@ onUnmounted(() => {
     width: 14px;
   }
 }
+/* #endif */
 </style>

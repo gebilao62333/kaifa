@@ -334,19 +334,11 @@ const saveQrImage = () => {
 </script>
 
 <style scoped>
-/* 邀请奖励页返回按钮单独设为 30×30，不影响其他页面 */
-:deep(.back-btn) {
-  width: 30px !important;
-  height: 30px !important;
-  min-width: 30px !important;
-  min-height: 30px !important;
-}
-
 .content {
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
-  padding: var(--space-sm) var(--page-gutter) 0;
+  padding: var(--space-sm) 0 0;
 }
 
 .hero-card {
@@ -403,16 +395,22 @@ const saveQrImage = () => {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(255, 255, 255, 0.15);
-  border: 1px dashed rgba(255, 255, 255, 0.4);
+  /* 刷新按钮是 44px 热区的绝对定位胶囊，框高必须自己兜住它 + 上下留白，
+     否则 44px 胶囊会顶出虚线边框（桌面实测按钮 44px > 框 35px） */
+  min-height: 60px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px dashed rgba(255, 255, 255, 0.38);
   border-radius: var(--radius-md);
-  padding: var(--space-sm) 72px;
+  padding: var(--space-xs) 72px;
 }
 
 .code-text {
   font-size: var(--font-2xl);
   font-weight: 700;
   letter-spacing: 2px;
+  /* 字距会在末尾字符后多留 2px，补同宽缩进让字形在框内视觉居中 */
+  text-indent: 2px;
+  line-height: 1.2;
   color: #fff;
 }
 
@@ -423,28 +421,45 @@ const saveQrImage = () => {
   transform: translateY(-50%);
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: var(--space-2xs);
   /* 刷新邀请码热区 44px */
   min-width: 44px;
   min-height: 44px;
-  justify-content: center;
   padding: 0 var(--space-sm);
-  background: rgba(255, 255, 255, 0.15);
-  border: 1px solid rgba(255, 255, 255, 0.3);
+  background: rgba(255, 255, 255, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.36);
   border-radius: var(--radius-pill);
-  font-size: var(--font-xs);
+  font-size: var(--font-sm);
+  line-height: 1;
   color: #fff;
   cursor: pointer;
   touch-action: manipulation;
+  transition: background-color 0.18s ease, opacity 0.18s ease, transform 0.18s ease;
+}
+
+.refresh-btn:hover {
+  background: rgba(255, 255, 255, 0.3);
 }
 
 .refresh-btn:active {
-  opacity: 0.7;
+  background: rgba(255, 255, 255, 0.36);
+  transform: translateY(-50%) scale(0.96);
 }
 
 .refresh-btn.disabled {
-  opacity: 0.6;
+  opacity: 0.65;
   pointer-events: none;
+}
+
+/* 刷新中让图标持续旋转：原来只有文字变灰，用户看不出「正在请求」还是「卡住了」 */
+.refresh-btn.disabled .app-icon {
+  animation: invite-code-spin 1s linear infinite;
+}
+
+@keyframes invite-code-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 }
 
 .copy-btn {
@@ -590,9 +605,11 @@ const saveQrImage = () => {
 }
 
 /* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .content {
     padding: var(--space-sm) 0 0;
   }
 }
+/* #endif */
 </style>

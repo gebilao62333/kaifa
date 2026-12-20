@@ -116,15 +116,31 @@ const loadSettings = () => {
   } catch {}
 }
 
-const saveSettings = () => {
-  storage.setItem('stealthSettings', JSON.stringify(settings))
-  // VIP 门槛等服务端拒绝原因要让用户看到，网络类错误保持静默
-  userPrefService.save({ stealthSettings: { ...settings } })
-    .catch((e) => { if (e?.status === 422) toast.show(e.message) })
-}
-
 // 服务端回填期间抑制 watch，避免「拉取 → 覆盖本地值 → 立刻再 POST 一次」的重复写入
 let hydrating = false
+
+// 服务端已确认的状态：被服务端拒绝（如非 VIP）时用它回滚，
+// 否则开关会停在“看起来已生效”的位置，与刷新后的真实状态不一致
+let confirmedSettings = { ...settings }
+
+const saveSettings = async () => {
+  const pending = { ...settings }
+  storage.setItem('stealthSettings', JSON.stringify(pending))
+  // VIP 门槛等服务端拒绝原因要让用户看到，网络类错误保持静默
+  try {
+    await userPrefService.save({ stealthSettings: pending })
+    confirmedSettings = pending
+  } catch (e) {
+    if (e?.status === 422) {
+      toast.show(e.message)
+      // 回滚会再次触发 watch，用 hydrating 抑制，避免「回滚 → 保存 → 再回滚」循环
+      hydrating = true
+      Object.assign(settings, confirmedSettings)
+      await nextTick()
+      hydrating = false
+    }
+  }
+}
 
 const loadPref = async () => {
   hydrating = true
@@ -132,6 +148,7 @@ const loadPref = async () => {
     const res = await userPrefService.get()
     const prefs = res?.data?.data || {}
     if (prefs.stealthSettings) Object.assign(settings, prefs.stealthSettings)
+    confirmedSettings = { ...settings }
   } catch (e) { /* 静默 */ }
   await nextTick()
   hydrating = false
@@ -170,7 +187,7 @@ watch(settings, () => {
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
-  padding: var(--space-sm) var(--page-gutter) 0;
+  padding: var(--space-sm) 0 0;
 }
 
 .intro-card {
@@ -296,9 +313,11 @@ watch(settings, () => {
 }
 
 /* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .content {
     padding: var(--space-sm) 0 0;
   }
 }
+/* #endif */
 </style>

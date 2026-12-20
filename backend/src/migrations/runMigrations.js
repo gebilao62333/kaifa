@@ -60,6 +60,10 @@ const runMigrations = async () => {
   const { up: demandDurationUp } = require('./20261030000002_widen_demand_duration_decimal');
   const { up: demandDurationPrecisionUp } = require('./20261030000003_widen_demand_duration_precision');
   const { up: demandEndDateUp } = require('./20261030000004_add_demand_end_date');
+  const { up: cardRedemptionLogUp } = require('./20261106000001_add_card_redemption_log');
+  const { up: gameOrderRejectReasonUp } = require('./20261106000002_add_game_order_reject_reason');
+  const { up: recommendBoostUp } = require('./20261110000001_add_recommend_boost');
+  const { up: gameServiceTypeUp } = require('./20261111000001_add_game_service_type');
 
   let step = 0;
   const runStep = async (label, fn) => {
@@ -119,6 +123,10 @@ const runMigrations = async () => {
   await runStep('需求时长列放宽为 DECIMAL(4,1)（支持 0.5 小时粒度，xn_demand.duration）', demandDurationUp);
   await runStep('需求时长列精度放宽为 DECIMAL(5,2)（支持分钟级时长，xn_demand.duration）', demandDurationPrecisionUp);
   await runStep('需求表新增结束日期（跨天单，xn_demand.end_date）', demandEndDateUp);
+  await runStep('新增卡密核销流水表（xn_card_redemption_log，B-18）', cardRedemptionLogUp);
+  await runStep('陪玩订单新增拒单原因（xn_game_order.reject_reason，§8.8-③）', gameOrderRejectReasonUp);
+  await runStep('新增推荐热门购买记录表（xn_recommend_boost）', recommendBoostUp);
+  await runStep('服务分类补线上/线下字段（xn_game.service_type）', gameServiceTypeUp);
 
   console.log('\n========== 数据库迁移完成 ==========');
 };

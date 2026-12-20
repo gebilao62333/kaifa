@@ -130,6 +130,7 @@ import { onShow } from '@dcloudio/uni-app'
 import { useRouter } from '@/common/route'
 import { useUserStore } from '../store/user-info'
 import { toast } from '../composables/useToast'
+import { confirm } from '../composables/useConfirm'
 import { getVipPackages, getUserVipInfo, createVipOrder, completeVipOrder, getVipOrders, getVipOrderStatus } from '../services/vipService'
 import PageLayout from '../components/PageLayout.vue'
 import NavBar from '../components/ui/NavBar.vue'
@@ -421,6 +422,17 @@ const buyVip = async () => {
     return
   }
 
+  // 扣费前二次确认：点击套餐即扣币属于不可逆操作，确认必须放在 createVipOrder 之前，
+  // 否则取消也会残留一条 status=0 的待支付单
+  if (price > 0) {
+    const ok = await confirm({
+      title: '确认开通 VIP',
+      content: `${pkg?.name || 'VIP'} · ${months} 个月\n应付 ${price} 金币\n当前余额 ${userStore.balance}，支付后 ${userStore.balance - price}`,
+      confirmText: `确认支付 ${price} 金币`
+    })
+    if (!ok) return
+  }
+
   isLoading.value = true
 
   try {
@@ -488,19 +500,11 @@ onMounted(() => {
 </script>
 
 <style scoped>
-/* VIP 中心页返回按钮单独设为 30×30，不影响其他页面 */
-:deep(.back-btn) {
-  width: 30px !important;
-  height: 30px !important;
-  min-width: 30px !important;
-  min-height: 30px !important;
-}
-
 .content {
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
-  padding: var(--space-sm) var(--page-gutter) 0;
+  padding: var(--space-sm) 0 0;
 }
 
 .vip-card {
@@ -873,11 +877,13 @@ onMounted(() => {
   cursor: pointer;
 }
 /* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .content {
     padding: var(--space-sm) 0 0;
   }
 }
+/* #endif */
 
 /* 320 窄屏：右侧说明文字会把「我的 VIP 订单」挤成省略号，窄屏隐藏说明保留完整标题 */
 @media (max-width: 359px) {

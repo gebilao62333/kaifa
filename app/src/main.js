@@ -147,7 +147,12 @@ export function createApp() {
       }
       const vw = window.innerWidth
       const vh = window.innerHeight
-      const scale = vw >= 768
+      // 与 global.css 的桌面画布断点同口径：触屏设备（含手机开「请求桌面版」）不进缩放模式。
+      // 只看宽度会把手机桌面标识误判为 PC，整页被压成 800×1200 的小画布。
+      const finePointer = typeof window.matchMedia === 'function'
+        ? window.matchMedia('(hover: hover) and (pointer: fine)').matches
+        : true
+      const scale = vw >= 768 && finePointer
         ? Math.min((vw - VIEWPORT_PADDING) / DESIGN_W, (vh - VIEWPORT_PADDING) / DESIGN_H)
         : 1
       document.documentElement.style.setProperty('--app-scale', String(scale))

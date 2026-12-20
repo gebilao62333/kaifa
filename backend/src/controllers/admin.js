@@ -2074,9 +2074,11 @@ const deleteRechargeRecord = async (req, res) => {
 
 const getGameList = async (req, res) => {
   try {
-    const { page = 1, pageSize = 20, keyword = '', status } = req.query;
+    const { page = 1, pageSize = 20, keyword = '', status, serviceType } = req.query;
     const where = {};
     if (status !== undefined && status !== '') where.status = parseInt(status);
+    // 线上/线下筛选：xn_game.service_type（缺省 online，兼容加列前的历史数据）
+    if (serviceType === 'online' || serviceType === 'offline') where.service_type = serviceType;
     if (keyword) {
       const { Op } = require('sequelize');
       where.name = { [Op.like]: `%${keyword}%` };
@@ -2093,8 +2095,10 @@ const getGameList = async (req, res) => {
       list: rows.map(g => ({
         id: g.id,
         name: g.name || '',
-        icon: g.icon || '',
+        // 管理端「图标URL」落库在 xn_game.image，这里以 icon 字段回传保持表单兼容
+        icon: g.image || '',
         description: g.description || '',
+        serviceType: g.service_type || 'online',
         status: g.status || 0,
         sort: g.sort || 0,
         createTime: g.create_time ? g.create_time * 1000 : Date.now()
@@ -2115,8 +2119,9 @@ const getGameDetail = async (req, res) => {
     response.success(res, {
       id: game.id,
       name: game.name || '',
-      icon: game.icon || '',
+      icon: game.image || '',
       description: game.description || '',
+      serviceType: game.service_type || 'online',
       status: game.status || 0,
       sort: game.sort || 0,
       createTime: game.create_time ? game.create_time * 1000 : Date.now()
@@ -2129,13 +2134,14 @@ const getGameDetail = async (req, res) => {
 
 const createGame = async (req, res) => {
   try {
-    const { name, icon, description, sort, status } = req.body;
+    const { name, icon, description, sort, status, serviceType } = req.body;
     if (!name) return response.badRequest(res, '服务名称不能为空');
 
     const game = await Game.create({
       name,
-      icon: icon || '',
-      description: description || '',
+      // 图标 URL 存 xn_game.image（xn_game 无 icon 列），C 端分类接口按 icon 回传
+      image: icon || '',
+      service_type: serviceType === 'offline' ? 'offline' : 'online',
       sort: parseInt(sort) || 0,
       status: status !== undefined ? parseInt(status) : 1,
       create_time: Math.floor(Date.now() / 1000)
@@ -2144,8 +2150,9 @@ const createGame = async (req, res) => {
     response.created(res, {
       id: game.id,
       name: game.name,
-      icon: game.icon,
-      description: game.description,
+      icon: game.image,
+      description: description || '',
+      serviceType: game.service_type,
       sort: game.sort,
       status: game.status,
       createTime: Date.now()
@@ -2161,10 +2168,11 @@ const updateGame = async (req, res) => {
     const game = await Game.findByPk(parseInt(req.params.id));
     if (!game) return response.notFound(res, '服务不存在');
 
-    const { name, icon, description, sort, status } = req.body;
+    const { name, icon, sort, status, serviceType } = req.body;
     if (name !== undefined) game.name = name;
-    if (icon !== undefined) game.icon = icon;
-    if (description !== undefined) game.description = description;
+    // 图标 URL 与 C 端分类接口共用 xn_game.image
+    if (icon !== undefined) game.image = icon;
+    if (serviceType !== undefined) game.service_type = serviceType === 'offline' ? 'offline' : 'online';
     if (sort !== undefined) game.sort = parseInt(sort);
     if (status !== undefined) game.status = parseInt(status);
 
@@ -2231,6 +2239,12 @@ const getSystemSettings = async (req, res) => {
       realNameAutoApprove: false,
       reviewContentEnabled: true,
       giftEnabled: true,
+      // 礼物分成比例（收礼方所得，0~1），缺省 0.7
+      gift_commission_rate: 0.7,
+      // 通话搭子分成比例（0~1），缺省 0.7
+      call_commission_rate: 0.7,
+      // 付费图片/视频发送方分成比例（0~1），缺省 0.7
+      media_income_rate: 0.7,
       voiceChatEnabled: false,
       videoChatEnabled: false,
       shareEnabled: true,
@@ -2278,13 +2292,16 @@ const ALLOWED_SETTING_KEYS = new Set([
   'shareEnabled', 'shareRewardEnabled', 'shareRewardAmount',
   'wechatLoginEnabled', 'qqLoginEnabled', 'alipayEnabled', 'wechatPayEnabled',
   // 服务层读取的键
-  'order_commission_rate', 'reserve_commission_rate', 'download_config'
+  'order_commission_rate', 'reserve_commission_rate', 'gift_commission_rate', 'call_commission_rate', 'media_income_rate', 'download_config',
+  // 推荐热门（上热门）每小时金币单价（JSON：场景 → 金币/小时）
+  'recommend_boost_hour_prices'
 ]);
 
 const updateSystemSettings = async (req, res) => {
   try {
     const settings = req.body;
     const { SystemSettings } = require('../models');
+    const { normalizeHourPrices, PRICE_SETTING_KEY } = require('../services/recommendBoostService');
 
     const booleanKeys = ['registerEnabled', 'registerNeedPhone', 'registerNeedRealName',
       'realNameEnabled', 'realNameAutoApprove',
@@ -2301,6 +2318,9 @@ const updateSystemSettings = async (req, res) => {
       let val = String(value);
       if (booleanKeys.includes(key)) {
         val = value === true || value === 'true' ? 'true' : 'false';
+      } else if (key === PRICE_SETTING_KEY) {
+        // 单价配置：对象或 JSON 字符串都接受，非法值回落默认单价后统一存 JSON
+        val = JSON.stringify(normalizeHourPrices(value));
       }
       await SystemSettings.upsert({ key, value: val, group: 'system' });
     }
@@ -2318,19 +2338,26 @@ const updateSystemSettings = async (req, res) => {
   }
 };
 
-// 首页「猜你喜欢」运营推荐位：手动推荐用户ID有序列表存于 xn_system_settings，
-// 键名与 gamesService 保持一致（C 端 scene=recommend 消费）
-const { HOME_RECOMMEND_KEY } = require('../services/gamesService');
+// 运营推荐位：推荐用户ID有序列表按场景分键存于 xn_system_settings，
+// 键名映射与 gamesService 保持一致（C 端 /api/games/companions?scene=xxx 消费）
+const { RECOMMEND_SCENE_KEYS } = require('../services/gamesService');
 const { isVipActive } = require('../utils/vipStatus');
 const HOME_RECOMMEND_MAX = 100;
 
+// scene → 存储键；默认 recommend（首页热门推荐），非法 scene 返回 null
+const resolveRecommendKey = (scene) => RECOMMEND_SCENE_KEYS[scene || 'recommend'] || null;
+
 const getHomeRecommend = async (req, res) => {
   try {
+    const key = resolveRecommendKey(req.query.scene);
+    if (!key) return response.badRequest(res, '不支持的推荐场景');
     const { SystemSettings } = require('../models');
-    const row = await SystemSettings.findOne({ where: { key: HOME_RECOMMEND_KEY } });
-    let ids = [];
-    try { ids = row && row.value ? JSON.parse(row.value) : []; } catch { ids = []; }
-    ids = (Array.isArray(ids) ? ids : []).map(Number).filter(n => Number.isInteger(n) && n > 0);
+    const { normalizeRecommendEntries } = require('../utils/recommendConfig');
+    const row = await SystemSettings.findOne({ where: { key } });
+    // 兼容历史纯数字数组；已过期的运营推荐位在这里就不返回
+    const entries = normalizeRecommendEntries(row && row.value);
+    const ids = entries.map(item => item.userId);
+    const expireMap = new Map(entries.map(item => [item.userId, item.expireTime]));
 
     const users = ids.length
       ? await User.findAll({ where: { id: { [Op.in]: ids } }, attributes: ['id', 'nickname', 'avatar', 'city', 'vip', 'vip_expire_time'], raw: true })
@@ -2356,10 +2383,11 @@ const getHomeRecommend = async (req, res) => {
         avatar: u.avatar || '',
         tags: p && p.tags ? p.tags.split(',') : [],
         price: p ? Number(p.price) : 0,
+        expireTime: expireMap.get(id) || 0,
         vip: isVipActive(u)
       };
     });
-    response.success(res, { userIds: ids, list });
+    response.success(res, { userIds: ids, entries, list });
   } catch (error) {
     logger.error('获取首页推荐配置错误:', error);
     response.error(res, error.message);
@@ -2368,15 +2396,19 @@ const getHomeRecommend = async (req, res) => {
 
 const updateHomeRecommend = async (req, res) => {
   try {
+    const key = resolveRecommendKey((req.body || {}).scene);
+    if (!key) return response.badRequest(res, '不支持的推荐场景');
     const { SystemSettings } = require('../models');
-    const { userIds } = req.body || {};
-    if (!Array.isArray(userIds)) {
-      return response.badRequest(res, 'userIds 必须为数组');
+    const { buildRecommendEntries } = require('../utils/recommendConfig');
+    // 新格式 entries=[{userId, durationHours|expireTime}]；旧格式 userIds 仍兼容
+    const raw = (req.body || {}).entries !== undefined ? req.body.entries : req.body.userIds;
+    if (!Array.isArray(raw)) {
+      return response.badRequest(res, 'entries 必须为数组');
     }
     // 去重 + 收敛为正整数，避免脏数据进入配置
-    const ids = [...new Set(userIds.map(Number).filter(n => Number.isInteger(n) && n > 0))].slice(0, HOME_RECOMMEND_MAX);
-    await SystemSettings.upsert({ key: HOME_RECOMMEND_KEY, value: JSON.stringify(ids), group: 'recommend' });
-    response.success(res, { userIds: ids }, '保存成功');
+    const entries = buildRecommendEntries(raw).slice(0, HOME_RECOMMEND_MAX);
+    await SystemSettings.upsert({ key, value: JSON.stringify(entries), group: 'recommend' });
+    response.success(res, { userIds: entries.map(item => item.userId), entries }, '保存成功');
   } catch (error) {
     logger.error('更新首页推荐配置错误:', error);
     response.error(res, error.message);
@@ -2399,12 +2431,21 @@ const getDashboardStats = async (req, res) => {
     
     const totalGifts = await GiftLog.sum('totalmoney') || 0;
     const totalPosts = await Post.count();
+
+    // 收入口径与趋势图一致：已接单(1) / 进行中(2) 视为已支付订单金额
+    const paidOrderStatus = { [Op.in]: [1, 2] };
+    const [todayIncome, totalIncome] = await Promise.all([
+      GameOrder.sum('amount', { where: { status: paidOrderStatus, create_time: { [Op.gte]: todayStart } } }),
+      GameOrder.sum('amount', { where: { status: paidOrderStatus } })
+    ]);
     
     response.success(res, {
       totalUsers: totalUsers || 0,
       todayUsers: todayUsers || 0,
       totalOrders: totalOrders || 0,
       todayOrders: todayOrders || 0,
+      todayIncome: parseFloat(todayIncome) || 0,
+      totalIncome: parseFloat(totalIncome) || 0,
       totalWithdraws: parseFloat(totalWithdraws) || 0,
       pendingWithdraws: pendingWithdraws || 0,
       totalGifts: parseFloat(totalGifts) || 0,
@@ -2413,6 +2454,54 @@ const getDashboardStats = async (req, res) => {
   } catch (error) {
     logger.error('获取仪表板统计错误:', error);
     return response.dbError(res, '获取仪表板统计', error.message);
+  }
+};
+
+// 控制台趋势：近 N 天每日新增用户数与已支付订单金额（默认 7 天，最多 30 天）
+const getDashboardTrend = async (req, res) => {
+  try {
+    const sequelize = require('../config/mysql');
+    const requested = parseInt(req.query.days, 10);
+    const days = Math.min(Math.max(Number.isFinite(requested) ? requested : 7, 1), 30);
+
+    const today = new Date();
+    const startDate = new Date(today.getFullYear(), today.getMonth(), today.getDate() - (days - 1));
+    const startSec = Math.floor(startDate.getTime() / 1000);
+
+    const [userRows, incomeRows] = await Promise.all([
+      sequelize.query(
+        "SELECT DATE_FORMAT(FROM_UNIXTIME(create_time), '%Y-%m-%d') AS day, COUNT(*) AS total " +
+        'FROM xn_user WHERE create_time >= ? GROUP BY day ORDER BY day',
+        { replacements: [startSec], type: sequelize.QueryTypes.SELECT }
+      ),
+      sequelize.query(
+        "SELECT DATE_FORMAT(FROM_UNIXTIME(create_time), '%Y-%m-%d') AS day, COALESCE(SUM(amount), 0) AS total " +
+        'FROM xn_game_order WHERE create_time >= ? AND status IN (1, 2) GROUP BY day ORDER BY day',
+        { replacements: [startSec], type: sequelize.QueryTypes.SELECT }
+      )
+    ]);
+
+    const usersByDay = {};
+    (userRows || []).forEach((row) => { usersByDay[row.day] = Number(row.total) || 0; });
+    const incomeByDay = {};
+    (incomeRows || []).forEach((row) => { incomeByDay[row.day] = Number(row.total) || 0; });
+
+    const pad = (n) => String(n).padStart(2, '0');
+    const dates = [];
+    const newUsers = [];
+    const income = [];
+    for (let i = 0; i < days; i++) {
+      const d = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate() + i);
+      const key = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+      dates.push(`${pad(d.getMonth() + 1)}-${pad(d.getDate())}`);
+      newUsers.push(usersByDay[key] || 0);
+      income.push(Math.round((incomeByDay[key] || 0) * 100) / 100);
+    }
+
+    response.success(res, { days, dates, newUsers, income });
+  } catch (error) {
+    logger.error('获取控制台趋势错误:', error);
+    return response.dbError(res, '获取控制台趋势', error.message);
   }
 };
 
@@ -3507,6 +3596,7 @@ module.exports = {
   getHomeRecommend,
   updateHomeRecommend,
   getDashboardStats,
+  getDashboardTrend,
   getFinanceStats,
   getCompanionApplicationList,
   getCompanionApplicationDetail,

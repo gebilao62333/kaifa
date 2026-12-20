@@ -26,13 +26,14 @@
           </template>
         </ListRow>
         <ListRow class="menu-item" label="修改密码" icon="lock" arrow clickable @click="showChangePwd = true" />
+        <ListRow class="menu-item" label="隐私模式" icon="eye-off" arrow clickable @click="openPrivacyModal" />
       </ListCard>
 
       <ListCard title="通用设置">
         <ListRow class="menu-item" label="消息通知" icon="bell" arrow clickable @click="showNotification = true" />
         <ListRow class="menu-item" label="深色模式" icon="moon">
           <template #value>
-            <view class="switch" :class="{ active: darkMode }" role="switch" @click="toggleDarkMode"></view>
+            <view class="switch" data-testid="dark-mode-switch" :class="{ active: darkMode }" role="switch" @click="toggleDarkMode"></view>
           </template>
         </ListRow>
         <ListRow class="menu-item" label="VIP设置" icon="crown" gold arrow clickable @click="goVipCenter" />
@@ -104,6 +105,75 @@
       <template #footer>
         <button class="modal-btn cancel" @click="showChangePwd = false">取消</button>
         <button class="modal-btn confirm" @click="changePassword">确定</button>
+      </template>
+    </CenterModal>
+
+    <CenterModal
+      :model-value="showPrivacyMode"
+      title="隐私模式"
+      :teleport="false"
+      overlay-class="modal"
+      @update:model-value="showPrivacyMode = $event"
+    >
+      <view v-if="privacyStep === 'password'" class="privacy-password">
+        <text class="privacy-password-tip">首次使用需先设置解锁密码（6-32 位），设置后才能开启隐私模式</text>
+        <input
+          v-if="!isApp"
+          type="password"
+          class="modal-input"
+          v-model="privacyPwd"
+          placeholder="设置密码（6-32位）"
+          maxlength="32"
+        />
+        <input
+          v-else
+          :password="true"
+          class="modal-input"
+          v-model="privacyPwd"
+          placeholder="设置密码（6-32位）"
+          maxlength="32"
+        />
+        <input
+          v-if="!isApp"
+          type="password"
+          class="modal-input"
+          v-model="privacyPwdConfirm"
+          placeholder="再次输入密码"
+          maxlength="32"
+        />
+        <input
+          v-else
+          :password="true"
+          class="modal-input"
+          v-model="privacyPwdConfirm"
+          placeholder="再次输入密码"
+          maxlength="32"
+        />
+        <text v-if="privacyPwdError" class="privacy-password-error">{{ privacyPwdError }}</text>
+      </view>
+
+      <view v-else class="privacy-options">
+        <view
+          v-for="mode in privacyModes"
+          :key="mode.value"
+          class="privacy-option"
+          :class="{ active: privacyMode === mode.value }"
+          @click="privacyMode = mode.value"
+        >
+          <view class="privacy-option-icon">
+            <AppIcon :name="mode.icon" :size="20" />
+          </view>
+          <text class="privacy-option-name">{{ mode.name }}</text>
+          <text v-if="mode.soon" class="privacy-option-tag">待开放</text>
+          <AppIcon v-if="privacyMode === mode.value" class="privacy-option-check" name="check" :size="18" />
+        </view>
+        <view v-if="privacyLock.enabled" class="privacy-disable" @click="closeSafeLock">关闭安全锁模式</view>
+      </view>
+
+      <template #footer>
+        <button class="modal-btn cancel" @click="showPrivacyMode = false">取消</button>
+        <button v-if="privacyStep === 'password'" class="modal-btn confirm" @click="savePrivacyPassword">保存</button>
+        <button v-else class="modal-btn confirm" @click="confirmPrivacyMode">确定</button>
       </template>
     </CenterModal>
 
@@ -181,7 +251,9 @@ import ListRow from '../components/ui/ListRow.vue'
 import ToggleRow from '../components/ui/ToggleRow.vue'
 import CenterModal from '../components/ui/CenterModal.vue'
 import AppIcon from '@/components/AppIcon.vue'
+import { privacyLock, setPrivacyPassword, enableSafeLock, disableSafeLock } from '../composables/usePrivacyLock'
 import { toast } from '../composables/useToast'
+import { confirm } from '../composables/useConfirm'
 import { isApp } from '../common/platform'
 import { useTheme } from '../composables/useTheme'
 
@@ -273,6 +345,70 @@ const onCallPriceSwitch = (e) => {
 }
 const showPhone = ref(false)
 const showChangePwd = ref(false)
+const showPrivacyMode = ref(false)
+// 隐私模式三选项：目前仅「安全锁模式」可用，其余两项占位
+const privacyStep = ref('password')
+const privacyMode = ref('browser')
+const privacyPwd = ref('')
+const privacyPwdConfirm = ref('')
+const privacyPwdError = ref('')
+const privacyModes = [
+  { value: 'browser', name: '浏览器模式', icon: 'globe', soon: true },
+  { value: 'calculator', name: '计算器模式', icon: 'monitor', soon: true },
+  { value: 'safelock', name: '安全锁模式', icon: 'shield' }
+]
+
+// 打开隐私模式弹窗：未设置密码先走「设置密码」，已设置则直接选模式
+const openPrivacyModal = () => {
+  // 目前仅安全锁可用，默认选中它；已开启时也保持选中
+  privacyMode.value = 'safelock'
+  privacyStep.value = privacyLock.hasPassword ? 'options' : 'password'
+  privacyPwd.value = ''
+  privacyPwdConfirm.value = ''
+  privacyPwdError.value = ''
+  showPrivacyMode.value = true
+}
+
+const savePrivacyPassword = async () => {
+  privacyPwdError.value = ''
+  if (privacyPwd.value.length < 6 || privacyPwd.value.length > 32) {
+    privacyPwdError.value = '密码需为 6-32 位'
+    return
+  }
+  if (privacyPwd.value !== privacyPwdConfirm.value) {
+    privacyPwdError.value = '两次输入的密码不一致'
+    return
+  }
+  try {
+    await setPrivacyPassword(privacyPwd.value)
+    privacyPwd.value = ''
+    privacyPwdConfirm.value = ''
+    privacyStep.value = 'options'
+    toast.success('密码设置成功，请选择隐私模式')
+  } catch (e) {
+    privacyPwdError.value = e.message || '设置失败，请重试'
+  }
+}
+
+const confirmPrivacyMode = () => {
+  if (privacyMode.value !== 'safelock') {
+    toast.info('该模式暂未开放')
+    return
+  }
+  if (!privacyLock.hasPassword) {
+    privacyStep.value = 'password'
+    return
+  }
+  enableSafeLock()
+  showPrivacyMode.value = false
+  toast.success('安全锁模式已开启')
+}
+
+const closeSafeLock = () => {
+  disableSafeLock()
+  showPrivacyMode.value = false
+  toast.success('安全锁模式已关闭')
+}
 const showNotification = ref(false)
 
 const phone = ref('')
@@ -550,37 +686,23 @@ const performLogout = () => {
   router.push('/login')
 }
 
-const handleLogout = () => {
-  // App 原生端没有 window.confirm：用 uni.showModal 二次确认；H5 保持 confirm 原逻辑
-  if (isApp) {
-    uni.showModal({
-      title: '提示',
-      content: '确定要退出登录吗？',
-      confirmColor: '#e74c3c',
-      success: (res) => {
-        if (res && res.confirm) performLogout()
-      }
-    })
-    return
-  }
-  if (confirm('确定要退出登录吗？')) performLogout()
+const handleLogout = async () => {
+  const ok = await confirm({
+    title: '退出登录',
+    content: '确定要退出登录吗？',
+    confirmText: '退出登录',
+    danger: true
+  })
+  if (ok) performLogout()
 }
 </script>
 
 <style scoped>
-/* 设置页返回按钮单独设为 30×30，不影响其他页面 */
-:deep(.back-btn) {
-  width: 30px !important;
-  height: 30px !important;
-  min-width: 30px !important;
-  min-height: 30px !important;
-}
-
 .content {
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
-  padding: var(--space-sm) var(--page-gutter) 0;
+  padding: var(--space-sm) 0 0;
 }
 
 /* 分组标题由 ListCard 负责，这里只保留组内行需要的补充样式 */
@@ -855,6 +977,12 @@ const handleLogout = () => {
 .modal-btn {
   flex: 1;
   height: 44px;
+  /* uni-button 默认 line-height 约 2.56em + 左右 padding，固定高度下文字会被顶到上沿 */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  padding: 0;
   font-size: var(--font-lg);
   border: none;
   border-radius: var(--radius-md);
@@ -982,11 +1110,104 @@ const handleLogout = () => {
 .dark .call-btn-cancel:active {
   background: #444;
 }
+
+/* 隐私模式选项 */
+.privacy-options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.privacy-password {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.privacy-password-tip {
+  font-size: var(--font-sm);
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.privacy-password-error {
+  font-size: var(--font-sm);
+  color: var(--color-danger);
+}
+
+.privacy-option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface, #fff);
+  cursor: pointer;
+}
+
+.privacy-option.active {
+  border-color: var(--color-primary);
+  background: var(--bg-primary-soft);
+}
+
+.privacy-option-icon {
+  display: flex;
+  flex: none;
+  color: var(--color-primary);
+}
+
+.privacy-option-name {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--font-base);
+  color: var(--text-primary);
+}
+
+.privacy-option-check {
+  flex: none;
+  color: var(--color-primary);
+}
+
+.privacy-option-tag {
+  flex: none;
+  padding: 2px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-sunken, #f2f3f7);
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+}
+
+.privacy-disable {
+  margin-top: var(--space-xs);
+  padding: var(--space-xs);
+  text-align: center;
+  font-size: var(--font-sm);
+  color: var(--color-danger);
+  cursor: pointer;
+}
+
+.dark .privacy-option {
+  background: #2a2a2a;
+  border-color: #3a3a3a;
+}
+
+.dark .privacy-option.active {
+  border-color: var(--color-primary);
+  background: rgba(102, 126, 234, 0.16);
+}
+
+.dark .privacy-option-name {
+  color: #e0e0e0;
+}
+
 /* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
 /* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .content {
     padding: var(--space-sm) 0 0;
   }
 }
+/* #endif */
 </style>

@@ -257,7 +257,7 @@
         </view>
       </view>
       <!-- 移动端软键盘的回车不一定触发 keyup.enter：有内容时显示发送按钮，避免发不出消息 -->
-      <view v-if="!isVoice && text && text.trim()" class="send-btn" @click="sendText">发送</view>
+      <view v-if="!isVoice && text && text.trim()" data-testid="chat-send" class="send-btn" @click="sendText">发送</view>
       <view class="emoji-btn" @click="toggleEmoji"><AppIcon name="smile" :size="22" /></view>
       <view class="add-btn" @click="toggleAdd"><AppIcon name="plus" :size="22" /></view>
     </view>
@@ -552,10 +552,12 @@ import { chooseImages, chooseVideo } from '../services/mediaPicker'
 import audioRecorder from '../services/audioRecorder';
 import { isApp } from '../common/platform';
 import giftService from '../services/giftService';
+import { newIdempotencyKey } from '../common/common';
 import { uploadFile } from '../services/uploadService';
 import socketService from '../services/socketService';
 import { formatClock } from '../common/time';
 import authService from '../services/authService';
+import virtualUserService from '../services/virtualUserService';
 import GiftList from '../components/gift-list/gift-list.vue';
 import RedPacketPanel from '../components/RedPacketPanel.vue';
 import { upgradeViaP2P, checkPeerOnline } from '../services/p2pFetchService';
@@ -1855,7 +1857,13 @@ const sendLocation = async () => {
   const districtName = districts.value.find(d => d.code === selectedDistrict.value)?.name || '';
   const townName = towns.value.find(t => t.code === selectedTown.value)?.name || '';
   const streetName = selectedStreet.value.trim() || '';
-  const address = [provinceName, cityName, districtName, townName, streetName].filter(Boolean).join(' ');
+  // 直辖市/特别行政区 city 与 province 同名，去掉重复的 city
+  const addressParts = [provinceName];
+  if (cityName && cityName !== provinceName) addressParts.push(cityName);
+  if (districtName) addressParts.push(districtName);
+  if (townName) addressParts.push(townName);
+  if (streetName) addressParts.push(streetName);
+  const address = addressParts.join(' ');
   // 优先使用搜索框里的地址（定位/手动输入的详细地址），其次用省市区拼接
   const content = locationSearch.value.trim() || address;
   if (!content) {
@@ -1982,6 +1990,9 @@ const triggerGiftEffect = (gift, count) => {
     giftEffect.value = null;
   }, 3000);
 };
+// 审计 B-22：礼物发送在途窗口复用同一幂等键——双击/重试被服务端识别为重复提交
+// （回放首次结果，不重复扣款）；本次请求完结后清空，下一次发送生成新键。
+let giftSendIdemKey = '';
 const handleSendGift = async (data) => {
   const { gift, count, giftType = 0, animation = '' } = data;
   const msgId = Date.now();
@@ -2002,7 +2013,9 @@ const handleSendGift = async (data) => {
   scrollToBottom();
   try {
     // 调用后端赠送礼物（服务端扣款/分账），成功后同步余额
-    await giftService.sendGift(userInfo.value.userId, gift.id, count);
+    if (!giftSendIdemKey) giftSendIdemKey = newIdempotencyKey();
+    const idemKey = giftSendIdemKey;
+    await giftService.sendGift(userInfo.value.userId, gift.id, count, idemKey);
     const index = messages.value.findIndex(m => m.id === msgId);
     if (index > -1) messages.value[index].status = 'sent';
     await userStore.fetchUserInfo().catch(() => {});
@@ -2013,6 +2026,9 @@ const handleSendGift = async (data) => {
     const index = messages.value.findIndex(m => m.id === msgId);
     if (index > -1) messages.value[index].status = 'failed';
     toast.error(error.message || '礼物发送失败');
+  } finally {
+    // 在途窗口结束：下一次发送用新幂等键（见 B-22 注释）
+    giftSendIdemKey = '';
   }
 };
 // U-22：从聊天发起通话时识别「搭子订单通话」，把 companion/orderId 传给通话页，
@@ -2444,6 +2460,7 @@ const revokeObjectUrl = (url) => {
 const setupSocketListeners = () => {
  // 订阅对端在线状态：服务端只允许有会话关系的对端订阅，并按其隐私开关换算在线/离线
  socketHandlers['presence:update'] = (data) => {
+   if (userInfo.value.isVirtual) return;
    if (!data || Number(data.userId) !== Number(userInfo.value.userId)) return;
    userInfo.value.isOnline = data.online === true;
  };
@@ -2549,6 +2566,8 @@ const setupSocketListeners = () => {
 
 // 向服务端订阅对端在线状态（socket 未连接时会由 connect 事件重新触发）
 const watchPeerPresence = () => {
+  // 虚拟用户没有 socket 在线态，不订阅，避免服务端回 false 覆盖其配置的在线状态
+  if (userInfo.value.isVirtual) return;
   const peerId = Number(userInfo.value.userId);
   if (!peerId) return;
   socketService.emit('presence:watch', { peerId });
@@ -2614,12 +2633,28 @@ onMounted(async () => {
      userInfo.value.avatar = peer.avatar || DEFAULT_AVATAR;
      userInfo.value.isOnline = peer.online === true;
    }
- } catch (e) { /* 静默：会话仍可正常收发 */ }
+ } catch (e) {
+  // 虚拟用户会话：/api/user/get 查不到（404），回退到虚拟用户资料，
+  // 否则头部只剩空昵称 + 灰色默认头像（会话列表里却能看到对方的昵称头像）
+  try {
+    const vRes = await virtualUserService.getVirtualUser(peerId);
+    const virtual = vRes && vRes.data;
+    if (virtual) {
+      userInfo.value.isVirtual = true
+      userInfo.value.nickName = virtual.name || '';
+      userInfo.value.avatar = virtual.avatar || DEFAULT_AVATAR;
+      userInfo.value.isOnline = Number(virtual.online_status) === 1;
+    }
+  } catch (err) { /* 对端确实不存在：保留默认值，不阻塞收发 */ }
+}
 
  // /api/user/get 不返回 online，单独探测一次对端在线状态；无会话关系时接口 403，按离线处理
- checkPeerOnline(peerId).then((online) => {
-   userInfo.value.isOnline = online;
- });
+ // 虚拟用户不参与 P2P 在线探测，否则会把刚读到的 online_status 覆盖成离线
+ if (!userInfo.value.isVirtual) {
+   checkPeerOnline(peerId).then((online) => {
+     userInfo.value.isOnline = online;
+   });
+ }
  
  await loadMessages();
  scrollToBottom();
@@ -2657,6 +2692,7 @@ onUnmounted(() => {
 
 <style scoped>
 .chat-room {
+  height: 100vh;
   height: 100dvh;
   background: var(--surface-sunken, #f2f3f7);
   display: flex;
@@ -2668,12 +2704,11 @@ onUnmounted(() => {
 .header {
   display: flex;
   align-items: center;
-  gap: 6px;
-  /* 固定内容区高 90px（content-box，不含 padding），配合加大后的头像 */
-  height: 90px;
-  /* 顶部安全区 + 13px：H5 下 --status-bar-height 为 0，App 下自动让出状态栏
-     上下各 13px，较原 8px 共加高 10px */
-  padding: calc(var(--status-bar-height, 0px) + 13px) 12px 13px;
+  gap: 12px;
+  /* 紧凑聊天头：桌面 68px、移动 60px + 状态栏；用 min-height 避免固定高度在 App 端
+     被状态栏 padding 挤占后内容（44/48px 头像）溢出 */
+  min-height: 68px;
+  padding: calc(var(--status-bar-height, 0px) + 8px) 12px 8px;
   background: rgba(255, 255, 255, 0.94);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
@@ -2684,15 +2719,8 @@ onUnmounted(() => {
   flex-shrink: 0;
 }
 
-/* 本页返回按钮圆角收窄为 8px（全局渐变胶囊是 12px），仅本页生效；
-   全局 .back-btn 为 height:auto（约30px），本页加高到 40px，需 !important 覆盖 */
-.back-btn {
-  border-radius: 8px !important;
-  /* 热区 ≥44px（覆盖全局 44px 默认值的页面级收敛） */
-  width: 44px !important;
-  height: 44px !important;
-  box-sizing: border-box;
-}
+/* 返回按钮不再单独定制：统一走 global.css 的 .back-btn（移动端 38×38 渐变胶囊），
+   与其它二级页保持一致；此前 44px 热区 + 36px 内嵌胶囊的写法会让本页返回键比别处小一圈。 */
 
 .header-icon-btn {
   /* 头部通话/更多等图标按钮热区 44px */
@@ -2721,8 +2749,8 @@ onUnmounted(() => {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 0 8px;
+  gap: 12px;
+  padding: 0;
   border-radius: 12px;
   cursor: pointer;
 }
@@ -2732,10 +2760,10 @@ onUnmounted(() => {
 }
 
 .avatar-mini {
-  /* 38px 太小看不清头像，加大到 80px；圆角按比例 11/38 同步放大 */
-  width: 80px;
-  height: 80px;
-  border-radius: 23px;
+  /* 紧凑头部下头像收为 48px（原 80px 会顶满 68px 头部） */
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
   overflow: hidden;
   flex-shrink: 0;
   padding: 2px;
@@ -2743,13 +2771,12 @@ onUnmounted(() => {
   cursor: pointer;
 }
 
-/* 手机端头像从 80px 收到 56px：80px 会挤占昵称可用宽度，
-   320 宽机型上「测试用户099」会被截成省略号；56px 仍清晰且能让昵称单行完整展示 */
+/* 手机端再收一档到 44px，保证昵称单行完整展示 */
 @media (max-width: 767px) {
   .avatar-mini {
-    width: 56px;
-    height: 56px;
-    border-radius: 16px;
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
   }
 }
 
@@ -2874,7 +2901,9 @@ onUnmounted(() => {
   margin: 8px 0;
 }
 
-.date-divider text {
+/* H5 把 <text> 编译成 <uni-text>，标签选择器需双写，否则样式匹配数为 0 */
+.date-divider text,
+.date-divider uni-text {
   background: #ddd;
   color: var(--text-secondary);
   padding: 4px 12px;
@@ -3042,7 +3071,9 @@ onUnmounted(() => {
   gap: 3px;
 }
 
-.typing-dots text {
+/* H5 把 <text> 编译成 <uni-text>，标签选择器需双写，否则样式匹配数为 0 */
+.typing-dots text,
+.typing-dots uni-text {
   width: 6px;
   height: 6px;
   background: #999;
@@ -3050,9 +3081,9 @@ onUnmounted(() => {
   animation: typing 1.4s infinite ease-in-out;
 }
 
-.typing-dots text:nth-child(1) { animation-delay: 0s; }
-.typing-dots text:nth-child(2) { animation-delay: 0.2s; }
-.typing-dots text:nth-child(3) { animation-delay: 0.4s; }
+.typing-dots text:nth-child(1), .typing-dots uni-text:nth-child(1) { animation-delay: 0s; }
+.typing-dots text:nth-child(2), .typing-dots uni-text:nth-child(2) { animation-delay: 0.2s; }
+.typing-dots text:nth-child(3), .typing-dots uni-text:nth-child(3) { animation-delay: 0.4s; }
 
 @keyframes typing {
   0%, 80%, 100% { transform: scale(0.6); opacity: 0.5; }
@@ -3795,11 +3826,7 @@ onUnmounted(() => {
   filter: drop-shadow(0 0 20px rgba(255, 215, 0, 0.8));
 }
 
-.effect-icon img {
-  width: 120px;
-  height: 120px;
-  object-fit: contain;
-}
+/* 迁移清理（T-9）：旧 .effect-icon img 规则已随 img→image 迁移失效，元素尺寸由内联 160px 接管 */
 
 .effect-icon .effect-video {
   width: 240px;
@@ -4025,6 +4052,13 @@ onUnmounted(() => {
 .modal-btn {
   flex: 1;
   height: 44px;
+  /* uni-button 默认 line-height 约 2.56em 且带左右 padding，固定高度下文字被顶到上沿；
+     改为 flex 居中 + 单倍行高、清掉 padding，文字才会垂直居中 */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  padding: 0;
   font-size: var(--font-lg);
   font-weight: 600;
   border: none;
@@ -4165,6 +4199,7 @@ onUnmounted(() => {
 }
 
 /* PC 端与 /preferred 等 PageLayout 页面尺寸完全对齐：同宽居中、导航栏等高 */
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .chat-room {
     /* 桌面端 uni-app 壳固定 1200px，height:100dvh 只会等于浏览器视口高度（≈860px），
@@ -4173,9 +4208,10 @@ onUnmounted(() => {
   }
 
   .header {
-    /* 聊天抬头包含头像与在线状态；桌面统一为 90px */
-    height: 90px;
+    /* 聊天抬头包含头像与在线状态；桌面统一为紧凑 68px */
+    min-height: 68px;
     padding: 0 20px;
   }
 }
+/* #endif */
 </style>

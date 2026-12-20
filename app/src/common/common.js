@@ -448,6 +448,20 @@ const inflightRequests = new Map()
 
 const buildRequestKey = (url, method, data) => `${method} ${url} ${JSON.stringify(data ?? {})}`
 
+// 审计 B-22：资金写接口的幂等键。每次「用户发起一次提交」生成一个，
+// 同一次提交的自动重试/手动重试必须沿用同一个，服务端据此识别重复提交
+// （处理中回 409、已成功直接回放首次响应，不重复扣款）。
+export const newIdempotencyKey = () => {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  // App 端无 crypto.randomUUID 时的降级实现（仅作幂等标识，非安全用途）
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0
+    return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16)
+  })
+}
+
 // 对外导出：默认从 attempt=0 发起请求，401 时由内部 doRequest 自动重试一次（dev 模式）
 export const request = (url, method = 'GET', data = {}, headers = {}, timeout = DEFAULT_TIMEOUT, options = {}) => {
   const upperMethod = (method || 'GET').toUpperCase()

@@ -9,11 +9,15 @@ jest.mock('../../../src/models', () => {
     destroy: jest.fn(),
     count: jest.fn(),
     sum: jest.fn(),
-    increment: jest.fn()
+    increment: jest.fn(),
+    decrement: jest.fn()
   });
   const User = model();
   User.sequelize = { transaction: jest.fn() };
-  return { Game: model(), CompanionProfile: model(), GameOrder: model(), User, SystemSettings: model(), UserPref: model() };
+  // 推荐位会合并「上热门」进行中的用户；默认无记录，保持既有推荐位断言不受影响
+  const RecommendBoost = model();
+  RecommendBoost.findAll.mockResolvedValue([]);
+  return { Game: model(), CompanionProfile: model(), GameOrder: model(), User, SystemSettings: model(), UserPref: model(), RecommendBoost };
 });
 jest.mock('../../../src/config/mysql', () => ({ literal: jest.fn((s) => s), transaction: jest.fn(), query: jest.fn() }));
 jest.mock('../../../src/services/settingsService', () => ({ getCommissionRate: jest.fn() }));
@@ -26,7 +30,7 @@ const { getPublicOnlineMap } = require('../../../src/utils/presence');
 const notificationCenterService = require('../../../src/services/notificationCenterService');
 
 const gamesService = require('../../../src/services/gamesService');
-const { Game, CompanionProfile, GameOrder, User, SystemSettings, UserPref } = require('../../../src/models');
+const { Game, CompanionProfile, GameOrder, User, SystemSettings, UserPref, RecommendBoost } = require('../../../src/models');
 const sequelize = require('../../../src/config/mysql');
 const { Op } = require('sequelize');
 const { getCommissionRate } = require('../../../src/services/settingsService');
@@ -39,6 +43,8 @@ describe('Service - GamesService', () => {
     User.sequelize.transaction.mockResolvedValue(txn());
     getCommissionRate.mockResolvedValue(0.7);
     SystemSettings.findOne.mockResolvedValue(null);
+    CompanionProfile.findAll.mockResolvedValue([]);
+    CompanionProfile.findOne.mockResolvedValue(null);
     getPrivacyPrefsForUsers.mockResolvedValue({});
     getPriorityUserIds.mockResolvedValue(new Set());
     getPublicOnlineMap.mockResolvedValue({});
@@ -46,9 +52,9 @@ describe('Service - GamesService', () => {
   });
 
   it('getCategories maps active games', async () => {
-    Game.findAll.mockResolvedValue([{ id: 1, name: '王者', image: 'i', image_bg: 'b' }]);
+    Game.findAll.mockResolvedValue([{ id: 1, name: '王者', image: 'i', image_bg: 'b', service_type: 'online' }]);
     const list = await gamesService.getCategories();
-    expect(list[0]).toEqual({ gameId: 1, gameName: '王者', image: 'i', backgroundImage: 'b' });
+    expect(list[0]).toEqual({ gameId: 1, gameName: '王者', serviceType: 'online', icon: 'i', image: 'i', backgroundImage: 'b' });
   });
 
   it('getCompanions applies serviceType filter and sort order', async () => {
@@ -106,7 +112,8 @@ describe('Service - GamesService', () => {
       expect(CompanionProfile.findAndCountAll.mock.calls[0][0].where.game_id).toBe(1);
 
       await gamesService.getCompanions(null, 1, 10);
-      expect(CompanionProfile.findAndCountAll.mock.calls[1][0].where.game_id).toBeUndefined();
+      // 无 gameId 的默认列表走去重路径：先按 user_id 去重，再取每用户最优档案
+      expect(CompanionProfile.findAll.mock.calls[0][0].where.game_id).toBeUndefined();
 
       // 在线状态由 socket 会话 + 隐私可见性批量计算
       getPublicOnlineMap.mockResolvedValue({ 2: true });
@@ -119,16 +126,36 @@ describe('Service - GamesService', () => {
     });
 
     it('tolerates missing users', async () => {
-      CompanionProfile.findAndCountAll.mockResolvedValue({
-        count: 1,
-        rows: [{ user_id: 2, game_id: 1, price: '30', tags: null, order_num: 0, star: '0', pingjia_num: 0 }]
-      });
+      CompanionProfile.findAll.mockResolvedValue([{ user_id: 2 }]);
+      CompanionProfile.findOne.mockResolvedValue({ user_id: 2, game_id: 1, price: '30', tags: null, order_num: 0, star: '0', pingjia_num: 0 });
       User.findByPk.mockResolvedValue(null);
       const result = await gamesService.getCompanions(null, 1, 10);
       expect(result.list[0].nickname).toBe('');
       expect(result.list[0].tags).toEqual([]);
       // 用户不存在/未填性别时统一回落 0，避免前端出现 undefined
       expect(result.list[0].sex).toBe(0);
+    });
+
+    it('无 gameId 时按 user_id 去重：同一用户多份档案只下发一次（取排序最优档案）', async () => {
+      // 用户 7 有两份档案（星值 5/3），用户 8 一份：旧逻辑第 1 页会把 7 重复下发
+      CompanionProfile.findAll.mockResolvedValue([
+        { user_id: 7 }, { user_id: 7 }, { user_id: 8 }
+      ]);
+      const bestProfiles = {
+        7: { user_id: 7, game_id: 1, price: '30', tags: null, order_num: 9, star: '5', pingjia_num: 1 },
+        8: { user_id: 8, game_id: 1, price: '20', tags: null, order_num: 1, star: '4', pingjia_num: 1 }
+      };
+      CompanionProfile.findOne.mockImplementation(({ where }) => Promise.resolve(bestProfiles[where.user_id] || null));
+      User.findByPk.mockImplementation((id) => Promise.resolve({ id, nickname: 'n' + id }));
+
+      const result = await gamesService.getCompanions(null, 1, 10);
+
+      expect(result.total).toBe(2);
+      expect(result.list.map(c => c.userId)).toEqual([7, 8]);
+      expect(CompanionProfile.findAndCountAll).not.toHaveBeenCalled();
+      // 分页在去重后的用户序列上进行
+      const page2 = await gamesService.getCompanions(null, 2, 1);
+      expect(page2.list.map(c => c.userId)).toEqual([8]);
     });
   });
 
@@ -199,6 +226,24 @@ describe('Service - GamesService', () => {
       expect(result.list[1]).toMatchObject({ nickname: 'B', servicePrice: 66, tags: ['王者'], vip: true });
       // 只查有效用户
       expect(User.findAll.mock.calls[0][0].where.status).toBe(1);
+    });
+
+    it('手动推荐优先于上热门，且去重不重复下发', async () => {
+      SystemSettings.findOne.mockResolvedValue({ key: 'home_recommend_users', value: JSON.stringify([8]) });
+      RecommendBoost.findAll.mockResolvedValueOnce([{ user_id: 9 }]);
+      User.findAll.mockResolvedValue([
+        { id: 8, nickname: 'B', avatar: '', city: '', sex: 0, fans_num: 1, vip: 0, vip_expire_time: 0 },
+        { id: 9, nickname: 'A', avatar: '', city: '', sex: 0, fans_num: 2, vip: 1, vip_expire_time: 9999999999 }
+      ]);
+      CompanionProfile.findAll.mockResolvedValue([]);
+      UserPref.findAll.mockResolvedValue([]);
+
+      const result = await gamesService.getHomeRecommendCompanions(1, 6);
+
+      expect(result.configured).toBe(true);
+      expect(result.list.map(u => u.userId)).toEqual([8, 9]);
+      // 查询条件同时包含手动推荐与热门用户，手动推荐在前
+      expect(User.findAll.mock.calls[0][0].where.id[Op.in]).toEqual([8, 9]);
     });
 
     it('分页切片在配置顺序上进行', async () => {
@@ -446,19 +491,89 @@ describe('Service - GamesService', () => {
       GameOrder.findByPk.mockResolvedValue({ id: 1, user_id: 2, status: 4 });
       await expect(gamesService.appealOrder(2, 1)).rejects.toThrow('当前订单状态不可申诉');
 
+      // 重复申诉：订单已是申诉中(5)，前置校验直接拒绝，不会二次冲正
+      GameOrder.findByPk.mockResolvedValue({ id: 1, user_id: 2, status: 5 });
+      await expect(gamesService.appealOrder(2, 1)).rejects.toThrow('当前订单状态不可申诉');
+
       GameOrder.findByPk.mockResolvedValue({ id: 1, user_id: 2, status: 1 });
       GameOrder.update.mockResolvedValue([1]);
+      User.sequelize.transaction.mockResolvedValue(txn());
       await expect(gamesService.appealOrder(2, 1, 'reason')).resolves.toBe(true);
       expect(GameOrder.update.mock.calls[0][0].appeal_reason).toBe('reason');
       expect(GameOrder.update.mock.calls[0][1].where.user_id).toBe(2);
       expect(GameOrder.update.mock.calls[0][1].where.status[Op.in]).toEqual([1, 2, 3]);
     });
 
-    // 审计 H-7：并发申诉/状态变更时条件更新落败，不得把已完成订单改回申诉中
+    // B-21：未完成单（1/2）申诉时平台仍托管全款，须在同一事务内退回用户 money
+    it('refunds the held amount for unsettled orders (status 1/2)', async () => {
+      const tx = txn();
+      User.sequelize.transaction.mockResolvedValue(tx);
+      GameOrder.findByPk.mockResolvedValue({ id: 1, user_id: 2, status: 2, target_user_id: 3, total_price: '100' });
+      GameOrder.update.mockResolvedValue([1]);
+
+      await expect(gamesService.appealOrder(2, 1, '没提供服务')).resolves.toBe(true);
+      expect(User.increment).toHaveBeenCalledTimes(1);
+      expect(User.increment.mock.calls[0][0]).toBe('money');
+      expect(User.increment.mock.calls[0][1]).toEqual(expect.objectContaining({ by: 100, where: { id: 2 } }));
+      // 未分账，不得触碰搭子 gift_money
+      expect(User.decrement).not.toHaveBeenCalled();
+      expect(tx.commit).toHaveBeenCalled();
+    });
+
+    // B-21：已完成单（3）搭子已按 amount 分账，申诉须先条件扣回搭子 gift_money 再退款给用户
+    it('claws back companion gift_money for settled orders (status 3)', async () => {
+      const tx = txn();
+      User.sequelize.transaction.mockResolvedValue(tx);
+      GameOrder.findByPk.mockResolvedValue({ id: 1, user_id: 2, status: 3, target_user_id: 3, total_price: '100', amount: '70' });
+      GameOrder.update.mockResolvedValue([1]);
+      User.decrement.mockResolvedValue([[null, 1]]);
+
+      await expect(gamesService.appealOrder(2, 1, '纠纷')).resolves.toBe(true);
+      expect(User.decrement).toHaveBeenCalledTimes(1);
+      expect(User.decrement.mock.calls[0][0]).toBe('gift_money');
+      expect(User.decrement.mock.calls[0][1].by).toBe(70);
+      expect(User.decrement.mock.calls[0][1].where.id).toBe(3);
+      // 防负余额：where 带 gift_money >= 扣回额
+      expect(User.decrement.mock.calls[0][1].where.gift_money[Op.gte]).toBe(70);
+      expect(User.increment).toHaveBeenCalledTimes(1);
+      expect(User.increment.mock.calls[0][1]).toEqual(expect.objectContaining({ by: 100, where: { id: 2 } }));
+      expect(tx.commit).toHaveBeenCalled();
+    });
+
+    // B-21：搭子余额不足（已提现/已消费）时整笔回滚，不允许出现负 gift_money，
+    // 也不得只退款不扣回造成平台资损
+    it('rolls back entirely when companion balance is insufficient', async () => {
+      const tx = txn();
+      User.sequelize.transaction.mockResolvedValue(tx);
+      GameOrder.findByPk.mockResolvedValue({ id: 1, user_id: 2, status: 3, target_user_id: 3, total_price: '100', amount: '70' });
+      GameOrder.update.mockResolvedValue([1]);
+      User.decrement.mockResolvedValue([[null, 0]]);
+
+      await expect(gamesService.appealOrder(2, 1, '纠纷')).rejects.toThrow('搭子账户余额不足');
+      expect(User.increment).not.toHaveBeenCalled();
+      expect(tx.rollback).toHaveBeenCalled();
+      expect(tx.commit).not.toHaveBeenCalled();
+    });
+
+    // B-21：并发申诉/状态迁移交错时条件更新落败方整笔回滚，不得退款
     it('refuses when the appeal claim is lost', async () => {
-      GameOrder.findByPk.mockResolvedValue({ id: 1, user_id: 2, status: 1 });
+      const tx = txn();
+      User.sequelize.transaction.mockResolvedValue(tx);
+      GameOrder.findByPk.mockResolvedValue({ id: 1, user_id: 2, status: 1, total_price: '50' });
       GameOrder.update.mockResolvedValue([0]);
       await expect(gamesService.appealOrder(2, 1, 'reason')).rejects.toThrow('当前订单状态不可申诉');
+      expect(User.increment).not.toHaveBeenCalled();
+      expect(User.decrement).not.toHaveBeenCalled();
+      expect(tx.rollback).toHaveBeenCalled();
+    });
+
+    it('rolls back on db failure', async () => {
+      const tx = txn();
+      User.sequelize.transaction.mockResolvedValue(tx);
+      GameOrder.findByPk.mockResolvedValue({ id: 1, user_id: 2, status: 1, total_price: '50' });
+      GameOrder.update.mockRejectedValue(new Error('db'));
+      await expect(gamesService.appealOrder(2, 1, 'reason')).rejects.toThrow('db');
+      expect(tx.rollback).toHaveBeenCalled();
     });
   });
 
@@ -882,22 +997,40 @@ describe('Service - GamesService', () => {
     });
   });
 
-  it('toggleServiceStatus switches between active and paused', async () => {
+  // 审计 B-20：上下线改「条件 UPDATE 抢占」，不再先读后写
+  it('toggleServiceStatus flips via conditional update (2→3 direct hit)', async () => {
+    CompanionProfile.update.mockResolvedValue([1]);
+    expect(await gamesService.toggleServiceStatus(2, 1)).toEqual({ serviceId: 1, status: 3 });
+    expect(CompanionProfile.update).toHaveBeenCalledWith(
+      { status: 3, update_time: expect.any(Number) },
+      { where: { id: 1, user_id: 2, status: 2 } }
+    );
+    // 命中即返回，不再回读
+    expect(CompanionProfile.findByPk).not.toHaveBeenCalled();
+  });
+
+  it('toggleServiceStatus falls back to 3→2 conditional update (concurrent loser path)', async () => {
+    // 并发回归：第一次「2→3」抢占落败（对手已把它推到 3），换方向条件更新必须生效
+    CompanionProfile.update.mockResolvedValueOnce([0]).mockResolvedValueOnce([1]);
+    expect(await gamesService.toggleServiceStatus(2, 1)).toEqual({ serviceId: 1, status: 2 });
+    expect(CompanionProfile.update).toHaveBeenNthCalledWith(
+      2,
+      { status: 2, update_time: expect.any(Number) },
+      { where: { id: 1, user_id: 2, status: 3 } }
+    );
+  });
+
+  it('toggleServiceStatus classifies errors after both attempts miss', async () => {
+    CompanionProfile.update.mockResolvedValue([0]);
+
     CompanionProfile.findByPk.mockResolvedValue(null);
     await expect(gamesService.toggleServiceStatus(2, 1)).rejects.toThrow('服务不存在');
 
-    CompanionProfile.findByPk.mockResolvedValue({ id: 1, user_id: 3, status: 2, update: jest.fn() });
+    CompanionProfile.findByPk.mockResolvedValue({ id: 1, user_id: 3, status: 2 });
     await expect(gamesService.toggleServiceStatus(2, 1)).rejects.toThrow('服务不存在');
 
-    CompanionProfile.findByPk.mockResolvedValue({ id: 1, user_id: 2, status: 1, update: jest.fn() });
+    CompanionProfile.findByPk.mockResolvedValue({ id: 1, user_id: 2, status: 1 });
     await expect(gamesService.toggleServiceStatus(2, 1)).rejects.toThrow('当前状态不可切换');
-
-    const update = jest.fn().mockResolvedValue(true);
-    CompanionProfile.findByPk.mockResolvedValue({ id: 1, user_id: 2, status: 2, update });
-    expect(await gamesService.toggleServiceStatus(2, 1)).toEqual({ serviceId: 1, status: 3 });
-
-    CompanionProfile.findByPk.mockResolvedValue({ id: 1, user_id: 2, status: 3, update });
-    expect(await gamesService.toggleServiceStatus(2, 1)).toEqual({ serviceId: 1, status: 2 });
   });
 
   it('abandonService only destroys rejected profiles owned by the user', async () => {

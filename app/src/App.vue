@@ -47,6 +47,12 @@ export default {
     setTimeout(checkAuthRedirect, 300)
   },
   onPageNotFound(res) {
+    // 记录未匹配的原始路径：H5 深链漏配映射或参数非法时，日志里能直接定位，
+    // 而不是只让用户看到 404；App 端 res.route 为页面路径。
+    try {
+      const missing = (res && (res.path || res.route)) || (isH5 ? window.location.pathname + window.location.search : '')
+      console.warn('[route] 页面不存在，已回落到 404:', missing)
+    } catch (e) {}
     try { uni.reLaunch({ url: '/pages/NotFound' }) } catch (e) {}
   }
 }

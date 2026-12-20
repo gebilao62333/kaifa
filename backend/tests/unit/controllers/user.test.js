@@ -46,9 +46,9 @@ jest.mock('../../../src/services/settingsService', () => ({
 jest.mock('../../../src/models', () => ({
   User: { findOne: jest.fn(), findByPk: jest.fn(), findAll: jest.fn(), decrement: jest.fn(), findAndCountAll: jest.fn() },
   Post: { findAll: jest.fn() },
-  PostLike: { findAll: jest.fn() },
+  PostLike: { findAll: jest.fn(), findAndCountAll: jest.fn() },
   UserFollow: { findAndCountAll: jest.fn(), findOne: jest.fn(), findAll: jest.fn() },
-  UserVisit: { findAll: jest.fn(), findOne: jest.fn(), create: jest.fn() },
+  UserVisit: { findAll: jest.fn(), findAndCountAll: jest.fn(), findOne: jest.fn(), create: jest.fn() },
   UserPref: { findOne: jest.fn(), create: jest.fn() }
 }));
 
@@ -720,11 +720,11 @@ describe('Controller - User', () => {
       expect(res.status).toHaveBeenCalledWith(200);
     });
 
-    it('maps invalid token to 422 and other errors to 500', async () => {
+    it('maps invalid token to 401 and other errors to 500', async () => {
       authService.refreshToken.mockRejectedValue(new Error('无效的refresh token'));
       const invalid = mockRes();
       await userController.refreshToken(mockReq({ body: { refreshToken: 'r' } }), invalid);
-      expect(invalid.status).toHaveBeenCalledWith(422);
+      expect(invalid.status).toHaveBeenCalledWith(401);
 
       authService.refreshToken.mockRejectedValue(new Error('boom'));
       const err = mockRes();
@@ -904,12 +904,12 @@ describe('Controller - User', () => {
       Post.findAll.mockResolvedValue([]);
       const res = mockRes();
       await userController.getLikes(mockReq(), res);
-      expect(res.json.mock.calls[0][0].data).toEqual({ list: [], total: 0 });
+      expect(res.json.mock.calls[0][0].data).toMatchObject({ list: [], total: 0 });
     });
 
     it('getLikes maps likes with users', async () => {
       Post.findAll.mockResolvedValue([{ id: 1 }, { id: 2 }]);
-      PostLike.findAll.mockResolvedValue([{ user_id: 5, post_id: 1, create_time: 9 }]);
+      PostLike.findAndCountAll.mockResolvedValue({ rows: [{ user_id: 5, post_id: 1, create_time: 9 }], count: 1 });
       User.findAll.mockResolvedValue([{ id: 5, nickname: 'n', avatar: 'a' }]);
       const res = mockRes();
       await userController.getLikes(mockReq(), res);
@@ -917,6 +917,27 @@ describe('Controller - User', () => {
       expect(res.json.mock.calls[0][0].data.list[0]).toEqual({
         userId: 5, nickname: 'n', avatar: 'a', postId: 1, time: 9, isFollowed: false
       });
+    });
+
+    it('getLikes supports page/pageSize and reports hasMore', async () => {
+      Post.findAll.mockResolvedValue([{ id: 1 }]);
+      PostLike.findAndCountAll.mockResolvedValue({ rows: [{ user_id: 5, post_id: 1, create_time: 9 }], count: 45 });
+      User.findAll.mockResolvedValue([{ id: 5, nickname: 'n', avatar: 'a' }]);
+      const res = mockRes();
+      await userController.getLikes(mockReq({ query: { page: '2', pageSize: '20' } }), res);
+      const data = res.json.mock.calls[0][0].data;
+      expect(PostLike.findAndCountAll).toHaveBeenCalledWith(expect.objectContaining({ limit: 20, offset: 20 }));
+      expect(data).toMatchObject({ page: 2, pageSize: 20, total: 45, hasMore: true });
+    });
+
+    it('getVisitors supports page/pageSize and reports hasMore', async () => {
+      UserVisit.findAndCountAll.mockResolvedValue({ rows: [{ visitor_id: 5, create_time: 9 }], count: 12 });
+      User.findAll.mockResolvedValue([{ id: 5, nickname: 'n', avatar: 'a' }]);
+      const res = mockRes();
+      await userController.getVisitors(mockReq({ query: { page: '2', pageSize: '5' } }), res);
+      const data = res.json.mock.calls[0][0].data;
+      expect(UserVisit.findAndCountAll).toHaveBeenCalledWith(expect.objectContaining({ limit: 5, offset: 5 }));
+      expect(data).toMatchObject({ page: 2, pageSize: 5, total: 12, hasMore: true });
     });
 
     it('getLikes maps error to 500', async () => {
@@ -927,29 +948,29 @@ describe('Controller - User', () => {
     });
 
     it('getVisitors maps visits and handles empty', async () => {
-      UserVisit.findAll.mockResolvedValue([{ visitor_id: 5, create_time: 9 }]);
+      UserVisit.findAndCountAll.mockResolvedValue({ rows: [{ visitor_id: 5, create_time: 9 }], count: 1 });
       User.findAll.mockResolvedValue([{ id: 5, nickname: 'n', avatar: 'a' }]);
       const ok = mockRes();
       await userController.getVisitors(mockReq(), ok);
       expect(ok.json.mock.calls[0][0].data.list[0]).toEqual({ userId: 5, nickname: 'n', avatar: 'a', time: 9, isFollowed: false });
 
-      UserVisit.findAll.mockResolvedValue([]);
+      UserVisit.findAndCountAll.mockResolvedValue({ rows: [], count: 0 });
       const empty = mockRes();
       await userController.getVisitors(mockReq(), empty);
       expect(empty.json.mock.calls[0][0].data.total).toBe(0);
 
-      UserVisit.findAll.mockRejectedValue(new Error('bad'));
+      UserVisit.findAndCountAll.mockRejectedValue(new Error('bad'));
       const err = mockRes();
       await userController.getVisitors(mockReq(), err);
       expect(err.status).toHaveBeenCalledWith(500);
     });
 
     it('backfills isFollowed from the follow table with one batch query', async () => {
-      UserVisit.findAll.mockResolvedValue([
+      UserVisit.findAndCountAll.mockResolvedValue({ rows: [
         { visitor_id: 5, create_time: 9 },
         { visitor_id: 7, create_time: 8 },
         { visitor_id: 5, create_time: 7 }
-      ]);
+      ], count: 3 });
       User.findAll.mockResolvedValue([
         { id: 5, nickname: 'a', avatar: 'x' },
         { id: 7, nickname: 'b', avatar: 'y' }
@@ -964,7 +985,7 @@ describe('Controller - User', () => {
     });
 
     it('skips the follow query when the list is empty', async () => {
-      UserVisit.findAll.mockResolvedValue([{ visitor_id: null, create_time: 9 }]);
+      UserVisit.findAndCountAll.mockResolvedValue({ rows: [{ visitor_id: null, create_time: 9 }], count: 1 });
       User.findAll.mockResolvedValue([]);
       const res = mockRes();
       await userController.getVisitors(mockReq(), res);

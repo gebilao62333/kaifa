@@ -396,5 +396,21 @@ describe('Middleware - Validation', () => {
       expect(res.status).toHaveBeenCalledWith(400);
       expect(next).not.toHaveBeenCalled();
     });
+
+    // P3-01：/api/games/search 的 keyword 超长必须在入口拦下
+    it('rejects an over-long string query param by maxLength', () => {
+      const schema = { fields: { keyword: { type: 'string', maxLength: 50 } } };
+
+      req.query = { keyword: 'a'.repeat(50) };
+      validateQuery(schema)(req, res, next);
+      expect(next).toHaveBeenCalled();
+
+      jest.clearAllMocks();
+      req.query = { keyword: 'a'.repeat(51) };
+      validateQuery(schema)(req, res, next);
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({ code: 400, message: 'keyword长度不能超过50个字符' });
+      expect(next).not.toHaveBeenCalled();
+    });
   });
 });

@@ -307,10 +307,17 @@ const replyTo = (comment) => {
 }
 
 const sendComment = async () => {
-  if (!commentText.value.trim()) return
+  // 空内容点发送此前直接静默 return：用户分不清是没点上还是没输入
+  if (!commentText.value.trim()) {
+    toast.warning('请输入评论内容')
+    return
+  }
 
   const content = commentText.value.replace(/^回复\s*\S+[：:]\s*/, '')
-  if (!content.trim()) return
+  if (!content.trim()) {
+    toast.warning('请输入评论内容')
+    return
+  }
 
   try {
     await circleService.commentPost(postId.value, content, replyToId.value)
@@ -416,13 +423,15 @@ onShow(() => {
   cursor: pointer;
 }
 
-.unlock-btn:disabled {
+/* H5 下 <button> 编译成 uni-button，:disabled 不生效，补 [disabled="true"] 属性选择器 */
+.unlock-btn:disabled,
+.unlock-btn[disabled="true"] {
   opacity: 0.5;
 }
 
 .post-content {
   background: var(--card-bg, #fff);
-  margin: 12px var(--page-gutter) 0;
+  margin: 12px 0 0;
   border: var(--card-border, 1px solid var(--border));
   border-radius: 12px;
   padding: var(--space-md);
@@ -523,7 +532,7 @@ onShow(() => {
 
 .comments-section {
   background: var(--card-bg, #fff);
-  margin: 12px var(--page-gutter) 0;
+  margin: 12px 0 0;
   border: var(--card-border, 1px solid var(--border));
   border-radius: 12px;
   padding: var(--space-md);
@@ -678,10 +687,12 @@ onShow(() => {
 }
 
 /* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .post-content,
   .comments-section {
     margin: 12px 0 0;
   }
 }
+/* #endif */
 </style>

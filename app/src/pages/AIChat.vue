@@ -14,6 +14,18 @@
       <text class="more-btn" @click="showMore">⋮</text>
     </view>
 
+    <!-- 虚拟用户不存在 / 资料加载失败：给出页面级兜底，避免停留在可发送的假会话界面 -->
+    <view class="load-error" v-if="loadError">
+      <AppIcon name="ghost" :size="56" class="load-error-icon" />
+      <text class="load-error-title">无法打开该对话</text>
+      <text class="load-error-desc">{{ loadError }}</text>
+      <view class="load-error-actions">
+        <button class="retry-btn" :disabled="loadingUser" @click="retryLoad">{{ loadingUser ? '重试中…' : '重新加载' }}</button>
+        <text class="back-link" @click="goBack">返回</text>
+      </view>
+    </view>
+
+    <template v-else>
     <view class="offline-tip" v-if="!isOnline">
       <text>对方当前离线，暂时无法回复，请稍后再来</text>
     </view>
@@ -63,6 +75,7 @@
         </button>
       </view>
     </view>
+    </template>
 
     <view class="more-menu" v-if="showMenu" @click="showMenu = false">
       <view class="menu-content" @click.stop>
@@ -107,6 +120,9 @@ const chatUser = ref({
 const messages = ref([])
 const inputText = ref('')
 const sending = ref(false)
+// 虚拟用户资料加载失败时的页面级错误态：非空即渲染兜底页，禁用输入与轮询
+const loadError = ref('')
+const loadingUser = ref(false)
 const showMenu = ref(false)
 const messagesArea = ref(null)
 const myAvatar = ref(defaultAvatar)
@@ -163,17 +179,34 @@ const loadUserInfo = async () => {
         intro: res.data.intro || ''
       }
     }
+    loadError.value = ''
   } catch (error) {
     console.error('加载用户信息失败:', error)
+    const status = Number(error && (error.status || error.code))
+    loadError.value = status === 404
+      ? '该虚拟用户不存在或已下线'
+      : '加载失败，请检查网络后重试'
+    return
   }
 
   // 使用 Pinia store 的当前头像，不再读取已废弃的 'userInfo' localStorage key（F-10）
   myAvatar.value = userStore.avatar || defaultAvatar
 }
 
+// 错误态下的重试：资料恢复成功后再拉聊天记录，避免继续请求不存在的虚拟用户
+const retryLoad = async () => {
+  if (loadingUser.value) return
+  loadingUser.value = true
+  loadError.value = ''
+  await loadUserInfo()
+  if (!loadError.value) await loadChatHistory()
+  loadingUser.value = false
+}
+
 // 轻量轮询在线状态：随机在线调度器会动态上下线，需周期性同步
 let onlineTimer = null
 const refreshOnlineStatus = async () => {
+  if (loadError.value) return
   try {
     const res = await virtualUserService.getVirtualUser(chatUser.value.id)
     if (res.data) {
@@ -186,7 +219,7 @@ const refreshOnlineStatus = async () => {
 
 const sendMessage = async () => {
   const text = inputText.value.trim()
-  if (!text || sending.value) return
+  if (!text || sending.value || loadError.value) return
   if (!isOnline.value) {
     console.warn('对方离线，无法发送消息')
     return
@@ -281,9 +314,9 @@ const goBack = () => {
   router.back()
 }
 
-onMounted(() => {
-  loadUserInfo()
-  loadChatHistory()
+onMounted(async () => {
+  await loadUserInfo()
+  if (!loadError.value) loadChatHistory()
   onlineTimer = setInterval(refreshOnlineStatus, 30000)
 })
 
@@ -299,6 +332,7 @@ onBeforeUnmount(() => {
 .ai-chat-page {
   display: flex;
   flex-direction: column;
+  height: 100vh;
   height: 100dvh;
   background: var(--surface-sunken, #f2f3f7);
 }
@@ -315,8 +349,8 @@ onBeforeUnmount(() => {
 .back-btn {
   font-size: var(--font-base);
   cursor: pointer;
-  width: 44px;
-  height: 44px;
+  width: 38px;
+  height: 38px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -362,6 +396,61 @@ onBeforeUnmount(() => {
   padding: 8px 16px;
   text-align: center;
   border-bottom: 1px solid var(--color-warning-soft);
+}
+
+.load-error {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  text-align: center;
+}
+
+.load-error-icon {
+  color: var(--text-hint);
+  margin-bottom: 12px;
+}
+
+.load-error-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.load-error-desc {
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.load-error-actions {
+  margin-top: 20px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.retry-btn {
+  padding: 8px 24px;
+  border: none;
+  border-radius: var(--radius-pill, 999px);
+  background: var(--gradient-primary);
+  color: #fff;
+  font-size: var(--font-base);
+  cursor: pointer;
+}
+
+.retry-btn[disabled] {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.back-link {
+  font-size: var(--font-base);
+  color: var(--color-primary);
+  cursor: pointer;
 }
 
 .messages-area {
@@ -504,6 +593,11 @@ onBeforeUnmount(() => {
   /* 胶囊统一缩小 20%（视觉与占位同步） */
   zoom: var(--ui-scale);
   height: 44px;
+  /* uni-button 默认 line-height 约 2.56em，固定高度下文字会被顶到上沿 */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
   padding: 0 18px;
   background: #007aff;
   color: #fff;
@@ -514,7 +608,9 @@ onBeforeUnmount(() => {
   touch-action: manipulation;
 }
 
-.send-btn:disabled {
+/* H5 下 <button> 编译成 uni-button，:disabled 不生效，补 [disabled="true"] 属性选择器 */
+.send-btn:disabled,
+.send-btn[disabled="true"] {
   background: #ccc;
   cursor: not-allowed;
 }
@@ -552,6 +648,7 @@ onBeforeUnmount(() => {
 }
 
 /* PC 端与 ChatRoom 对齐：下拉菜单限宽 */
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .more-menu {
     left: 50%;
@@ -559,4 +656,5 @@ onBeforeUnmount(() => {
     width: 100%;
   }
 }
+/* #endif */
 </style>

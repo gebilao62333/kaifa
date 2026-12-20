@@ -12,12 +12,13 @@
     </div>
     <div v-if="loading" class="loading-wrap"><div class="spinner"></div><span>加载中...</span></div>
     <table class="data-table" v-else>
-      <thead><tr><th>ID</th><th>图标</th><th>名称</th><th>描述</th><th>排序</th><th>状态</th><th>操作</th></tr></thead>
+      <thead><tr><th>ID</th><th>图标</th><th>名称</th><th>类型</th><th>描述</th><th>排序</th><th>状态</th><th>操作</th></tr></thead>
       <tbody>
         <tr v-for="g in list" :key="g.id">
           <td>{{ g.id }}</td>
           <td><img :src="g.icon || defaultIcon" class="game-icon" /></td>
           <td>{{ g.name || g.gameName }}</td>
+          <td><span :class="['status-tag', g.serviceType === 'offline' ? 'offline' : 'online']">{{ g.serviceType === 'offline' ? '线下' : '线上' }}</span></td>
           <td>{{ g.description || '-' }}</td>
           <td>{{ g.sort || 0 }}</td>
           <td><span :class="['status-tag', g.status === 1 ? 'active' : 'disabled']">{{ g.status === 1 ? '启用' : '禁用' }}</span></td>
@@ -43,6 +44,7 @@
         </div>
         <div class="form-grid">
           <label>名称: <input v-model="form.name" /></label>
+          <label>类型: <select v-model="form.serviceType"><option value="online">线上</option><option value="offline">线下</option></select></label>
           <label>图标URL: <input v-model="form.icon" /></label>
           <label>描述: <input v-model="form.description" /></label>
           <label>排序: <input v-model.number="form.sort" type="number" /></label>
@@ -70,7 +72,7 @@ const loading = ref(false)
 const showModal = ref(false)
 const isEdit = ref(false)
 const defaultIcon = 'https://api.dicebear.com/7.x/icons/svg?seed=game'
-const form = ref({ id: '', name: '', icon: '', description: '', sort: 0, status: 1 })
+const form = ref({ id: '', name: '', icon: '', description: '', serviceType: 'online', sort: 0, status: 1 })
 const loadList = async () => {
   loading.value = true
   try {
@@ -79,8 +81,8 @@ const loadList = async () => {
   } catch (e) { toast.error('加载失败: ' + (e.message || '网络错误')) }
   finally { loading.value = false }
 }
-const openCreate = () => { isEdit.value = false; form.value = { id: '', name: '', icon: '', description: '', sort: 0, status: 1 }; showModal.value = true }
-const openEdit = (g) => { isEdit.value = true; form.value = { id: g.id, name: g.name || g.gameName, icon: g.icon || '', description: g.description || '', sort: g.sort || 0, status: g.status }; showModal.value = true }
+const openCreate = () => { isEdit.value = false; form.value = { id: '', name: '', icon: '', description: '', serviceType: 'online', sort: 0, status: 1 }; showModal.value = true }
+const openEdit = (g) => { isEdit.value = true; form.value = { id: g.id, name: g.name || g.gameName, icon: g.icon || '', description: g.description || '', serviceType: g.serviceType || 'online', sort: g.sort || 0, status: g.status }; showModal.value = true }
 const save = async () => {
   try {
     const res = isEdit.value ? await adminService.updateGame(form.value.id, form.value) : await adminService.createGame(form.value)
@@ -107,6 +109,8 @@ onMounted(loadList)
 .status-tag { padding: 2px 8px; border-radius: 4px; font-size: 12px; }
 .status-tag.active { background: #f6ffed; color: #52c41a; }
 .status-tag.disabled { background: #fff1f0; color: #ff4d4f; }
+.status-tag.online { background: #e6f7ff; color: #1890ff; }
+.status-tag.offline { background: #fff7e6; color: #fa8c16; }
 .btn-sm { padding: 4px 10px; border: 1px solid #d9d9d9; border-radius: 4px; background: #fff; cursor: pointer; font-size: 12px; margin-right: 4px; }
 .btn-sm.warn { color: #fa8c16; border-color: #fa8c16; }
 .btn-sm.danger { color: #ff4d4f; border-color: #ff4d4f; }

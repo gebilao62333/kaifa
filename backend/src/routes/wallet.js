@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const walletController = require('../controllers/walletController');
-const { authMiddleware, validate, LIMITS } = require('../middlewares');
+const { authMiddleware, validate, idempotency, LIMITS } = require('../middlewares');
 
 router.use(authMiddleware);
 
@@ -32,6 +32,6 @@ router.get('/expense-records', walletController.getExpenseRecords);
 // 支出总览（支出总额 / 今日支出）
 router.get('/expense-overview', walletController.getExpenseOverview);
 // 从总资产提现
-router.post('/withdraw', validate(withdrawSchema), walletController.applyWithdraw);
+router.post('/withdraw', idempotency('wallet.withdraw'), validate(withdrawSchema), walletController.applyWithdraw);
 
 module.exports = router;

@@ -223,6 +223,12 @@ const close = () => emit('update:modelValue', false)
 .continue-btn {
   width: 100%;
   height: 42px;
+  /* uni-button 默认 line-height 约 2.56em + 左右 padding，固定高度下文字会被顶到上沿 */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  padding: 0;
   border-radius: var(--radius-md);
   font-size: var(--font-base);
   font-weight: 600;
@@ -254,6 +260,12 @@ const close = () => emit('update:modelValue', false)
 .close-btn {
   width: 100%;
   height: 42px;
+  /* 同上：固定高度下用 flex 居中，避免文字贴上沿 */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  padding: 0;
   border: none;
   border-radius: var(--radius-md);
   background: none;

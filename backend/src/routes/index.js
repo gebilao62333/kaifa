@@ -1,5 +1,7 @@
 const express = require('express');
 const logger = require('../utils/logger');
+// B-12：统一分页参数校验（page 1~100000 / pageSize 1~100）
+const { validateQuery, PAGINATION_QUERY_SCHEMA } = require('../middlewares/validation');
 
 const safeRequire = (path, name) => {
   try {
@@ -17,6 +19,10 @@ const safeRequire = (path, name) => {
 
 const setupRoutes = (app) => {
   logger.info('🔗 开始加载路由...');
+
+  // B-12：C 端列表接口统一分页口径；未带 page/pageSize 时不干预。
+  // 挂载在具体路由之前，非法值在进入控制器前即返回 400。
+  app.use('/api', validateQuery(PAGINATION_QUERY_SCHEMA));
 
   // 健康检查已在 server.js 中注册（/api/health），此处不再重复
 

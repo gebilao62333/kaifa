@@ -116,6 +116,13 @@ describe('Controller - TRTC', () => {
     expect(res.status).toHaveBeenCalledWith(400);
   });
 
+  it('OBS-03：不能给自己发起通话', async () => {
+    const res = mockRes();
+    await trtcController.startCall(mockReq({ body: { calleeId: '100001' } }), res);
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(callBillingService.startCall).not.toHaveBeenCalled();
+  });
+
   it('startCall succeeds with defaults', async () => {
     callBillingService.startCall.mockResolvedValue({ callId: 1 });
     const res = mockRes();

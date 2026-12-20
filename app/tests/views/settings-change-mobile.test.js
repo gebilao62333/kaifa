@@ -5,7 +5,7 @@ const { auth, mobileChange, userPref, toast, router, userStore } = vi.hoisted(()
   auth: { getUserInfo: vi.fn() },
   mobileChange: { sendCode: vi.fn(), changeMobile: vi.fn() },
   userPref: { get: vi.fn(), save: vi.fn() },
-  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
+  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
   router: { back: vi.fn(), push: vi.fn(), replace: vi.fn() },
   userStore: { logout: vi.fn() }
 }))
@@ -22,6 +22,7 @@ vi.mock('@/store/user-info', () => ({ useUserStore: () => userStore }))
 vi.mock('@/common/platform', () => ({ isApp: false, isH5: true }))
 
 import Settings from '@/pages/Settings.vue'
+import { privacyLock, disableSafeLock } from '@/composables/usePrivacyLock'
 
 let wrapper = null
 
@@ -153,5 +154,52 @@ describe('Settings 更换手机号（P1-8）', () => {
     expect(router.replace).not.toHaveBeenCalled()
     // 失败时弹窗不关闭，用户可修改后重试
     expect(wrapper.find('.modal').exists()).toBe(true)
+  })
+})
+
+describe('Settings 隐私模式入口', () => {
+  beforeEach(() => {
+    auth.getUserInfo.mockReset().mockResolvedValue({ data: { maskedPhone: '138****8000' } })
+    userPref.get.mockReset().mockResolvedValue({ data: { data: {} } })
+    userStore.logout.mockReset().mockResolvedValue(null)
+    localStorage.clear()
+    disableSafeLock()
+  })
+
+  afterEach(() => {
+    if (wrapper) wrapper.unmount()
+    wrapper = null
+    disableSafeLock()
+    localStorage.clear()
+  })
+
+  it('首次开启必须先设置密码，随后可选择安全锁模式开启', async () => {
+    await mountPage()
+    const row = wrapper.findAll('.menu-item').find((item) => item.text().includes('隐私模式'))
+    expect(row).toBeTruthy()
+
+    await row.trigger('click')
+    await flushPromises()
+
+    // 未设置密码时先进入密码设置步骤
+    expect(wrapper.find('.privacy-password').exists()).toBe(true)
+    const inputs = wrapper.findAll('.modal-input')
+    await inputs[0].setValue('abc123')
+    await inputs[1].setValue('abc123')
+    await wrapper.find('.modal-btn.confirm').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.findAll('.privacy-option')).toHaveLength(3)
+    expect(wrapper.findAll('.privacy-option-name').map((item) => item.text())).toEqual([
+      '浏览器模式',
+      '计算器模式',
+      '安全锁模式'
+    ])
+
+    // 默认选中安全锁，确认后立即开启
+    await wrapper.find('.modal-btn.confirm').trigger('click')
+    await flushPromises()
+    expect(privacyLock.enabled).toBe(true)
+    expect(privacyLock.locked).toBe(true)
   })
 })

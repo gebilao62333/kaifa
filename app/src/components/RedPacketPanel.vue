@@ -80,6 +80,7 @@
 <script>
 import { ref, computed, watch } from 'vue'
 import { giftService } from '@/services/giftService'
+import { newIdempotencyKey } from '@/common/common'
 import { toast } from '@/composables/useToast'
 import AppIcon from '@/components/AppIcon.vue'
 
@@ -106,7 +107,9 @@ export default {
     const message = ref('恭喜发财，大吉大利')
     const isLoading = ref(false)
     const showSuccess = ref(false)
-
+    // 审计 B-22：一次「提交会话」一个幂等键——发送失败重试沿用同一键（服务端回放首次
+    // 结果，不重复扣款）；发送成功后立即换新键，保证下一个红包是独立提交
+    const idemKey = ref(newIdempotencyKey())
     const quickPhrases = [
       '恭喜发财',
       '大吉大利',
@@ -149,11 +152,13 @@ export default {
 
       isLoading.value = true
 
-      const res = await giftService.sendRedPacket(amountFixed, 1, 0, props.receiverId, message.value)
+      const res = await giftService.sendRedPacket(amountFixed, 1, 0, props.receiverId, message.value, idemKey.value)
 
       isLoading.value = false
 
       if (res.code === 200) {
+        // 成功后换新幂等键：下一个红包必须被服务端视为全新提交
+        idemKey.value = newIdempotencyKey()
         showSuccess.value = true
         setTimeout(() => {
           emit('send', {

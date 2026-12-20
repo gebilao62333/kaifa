@@ -32,6 +32,8 @@ const mobileChangeService = require('./mobileChangeService');
 const userPrefService = require('./userPrefService');
 // 图片/视频付费查看：解锁扣款 + 交易记录 + 收益结算
 const mediaPayService = require('./mediaPayService');
+// 推荐热门（上热门）：场景 × 1~12 小时付费置顶
+const recommendBoostService = require('./recommendBoostService');
 
 module.exports = {
   authService,
@@ -63,5 +65,6 @@ module.exports = {
   noticeService,
   mobileChangeService,
   userPrefService,
-  mediaPayService
+  mediaPayService,
+  recommendBoostService
 };

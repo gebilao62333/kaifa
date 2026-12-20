@@ -254,6 +254,7 @@ import audioRecorder from '../services/audioRecorder'
 import { isApp } from '../common/platform'
 import { openFilePicker } from '../utils/filePicker'
 import { toast } from '../composables/useToast'
+import { confirm } from '../composables/useConfirm'
 
 const router = useRouter()
 
@@ -992,27 +993,9 @@ const goApply = () => {
   router.push('/companion-apply')
 }
 
-// 与各列表页一致：优先 uni.showModal，非 uni 环境回退浏览器 confirm
-const confirmAction = (message) => new Promise((resolve) => {
-  if (typeof uni !== 'undefined' && uni.showModal) {
-    uni.showModal({
-      title: '提示',
-      content: message,
-      success: (res) => resolve(!!res.confirm),
-      fail: () => resolve(false)
-    })
-    return
-  }
-  if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
-    resolve(window.confirm(message))
-    return
-  }
-  resolve(false)
-})
-
 // 放弃被拒档案：删除后从列表消失，想再做该服务需重新走申请流程
 const abandonService = async (service) => {
-  if (!(await confirmAction(`确定放弃「${service.name}」吗？放弃后需重新申请。`))) return
+  if (!(await confirm({ content: `确定放弃「${service.name}」吗？放弃后需重新申请。`, danger: true }))) return
   try {
     await gamesService.abandonService(service.id)
     toast.success('已放弃该服务')
@@ -1074,21 +1057,13 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-/* 我的服务页返回按钮单独设为 30×30，不影响其他页面 */
-:deep(.back-btn) {
-  width: 30px !important;
-  height: 30px !important;
-  min-width: 30px !important;
-  min-height: 30px !important;
-}
-
 /* 多条状态条一行均分横排（与 .service-actions 按钮行同款 flex 均分布局）；
    内容过长或窄屏（单条不足 220px）时自动换行为整行堆叠 */
 .apply-status-list {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-sm);
-  padding: var(--space-sm) var(--page-gutter) 0;
+  padding: var(--space-sm) 0 0;
   /* 用 min-height 而非 height：窄屏换行为两行时固定 60px 会裁掉第二条 */
   min-height: 60px;
 }
@@ -1230,15 +1205,16 @@ onUnmounted(() => {
 
 
 .service-list {
-  /* 四边留白统一收紧为 8px */
-  padding: 8px;
+  /* 横向 0 留白：卡片贴边铺满，纵向呼吸 8px */
+  padding: 8px 0;
   /* 服务卡片固定两列田字格，一屏看到更多已开通服务 */
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: 12px;
 }
 
-/* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+/* 桌面端跟随首页通栏基准（移动端已同为 0 横向留白，这里仅校准纵向节奏） */
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .apply-status-list {
     padding: 12px 0 0;
@@ -1248,6 +1224,7 @@ onUnmounted(() => {
     padding: 8px 0;
   }
 }
+/* #endif */
 
 /* 空状态/加载态横跨两列 */
 .service-list > .state-block {
@@ -1478,7 +1455,9 @@ onUnmounted(() => {
   border-radius: 0;
   /* 高度限定在视口内（桌面端即 800×1200 画布），超出内容走弹窗内部 .modal-body 滚动，
      避免把画布撑出右侧滚动条 */
+  height: 100vh;
   height: 100dvh;
+  max-height: 100vh;
   max-height: 100dvh;
   padding-top: calc(var(--status-bar-height, 0px) + env(safe-area-inset-top, 0px));
   /* 底部预留底栏占位高度：底栏挂载在 body 下、层级高于画布内的弹窗，
@@ -1487,12 +1466,14 @@ onUnmounted(() => {
 }
 
 /* 桌面端画布固定 1200px，铺满弹窗对齐画布高度 */
+/* #ifdef H5 */
 @media (min-width: 768px) {
   :deep(.apply-modal) {
     height: 1200px;
     max-height: 1200px;
   }
 }
+/* #endif */
 
 .form-item {
   margin-bottom: 20px;
@@ -1641,7 +1622,9 @@ onUnmounted(() => {
   will-change: transform;
 }
 
-.record-wave text {
+/* H5 把 <text> 编译成 <uni-text>，只写 text 标签选择器匹配数为 0（波形柱会塌成 0 尺寸） */
+.record-wave text,
+.record-wave uni-text {
   width: 4px;
   height: 24px;
   background: var(--surface, #fff);
@@ -1650,10 +1633,10 @@ onUnmounted(() => {
   transform-origin: center bottom;
 }
 
-.record-wave text:nth-child(2) { animation-delay: 0.1s; }
-.record-wave text:nth-child(3) { animation-delay: 0.2s; }
-.record-wave text:nth-child(4) { animation-delay: 0.3s; }
-.record-wave text:nth-child(5) { animation-delay: 0.4s; }
+.record-wave text:nth-child(2), .record-wave uni-text:nth-child(2) { animation-delay: 0.1s; }
+.record-wave text:nth-child(3), .record-wave uni-text:nth-child(3) { animation-delay: 0.2s; }
+.record-wave text:nth-child(4), .record-wave uni-text:nth-child(4) { animation-delay: 0.3s; }
+.record-wave text:nth-child(5), .record-wave uni-text:nth-child(5) { animation-delay: 0.4s; }
 
 @keyframes wave {
   0%, 100% { transform: scaleY(0.4); }

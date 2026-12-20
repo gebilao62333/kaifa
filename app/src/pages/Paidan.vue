@@ -642,6 +642,20 @@ onShow(() => {
   color: #fff;
 }
 
+/* H5 下 <button> 编译成 uni-button，原生 :disabled 不匹配，需同时用 [disabled="true"]。
+   抢单请求进行中灰化按钮，避免看起来还能点、连点触发重复请求 */
+.apply-btn:disabled,
+.apply-btn[disabled="true"],
+.action-btn.primary:disabled,
+.action-btn.primary[disabled="true"] {
+  background: var(--surface-sunken, #e0e0e0);
+  background-image: none;
+  color: var(--text-muted);
+  opacity: 1;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
 /* 移动端分段 Tab 统一 13px */
 @media (max-width: 767px) {
   .tab-item {
@@ -650,6 +664,7 @@ onShow(() => {
 }
 
 /* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .order-list {
     padding: 16px 0;
@@ -665,7 +680,10 @@ onShow(() => {
     border-radius: 16px;
   }
 }
+/* #endif */
 
+/* #ifdef H5 */
 @media (min-width: 1024px) {
 }
+/* #endif */
 </style>

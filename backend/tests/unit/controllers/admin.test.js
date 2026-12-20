@@ -688,8 +688,10 @@ describe('Controller - Admin (admin.js)', () => {
 
     Game.create.mockResolvedValue(row());
     const ok = mockRes();
-    await adminController.createGame(mockReq({ body: { name: 'g', icon: 'i', description: 'd', sort: '1', status: '1' } }), ok);
+    await adminController.createGame(mockReq({ body: { name: 'g', icon: 'i', description: 'd', serviceType: 'offline', sort: '1', status: '1' } }), ok);
     expect(ok.status).toHaveBeenCalledWith(201);
+    // 服务分类与图标 URL 都要落库（xn_game 用 image 存图标，service_type 区分线上/线下）
+    expect(Game.create).toHaveBeenCalledWith(expect.objectContaining({ image: 'i', service_type: 'offline' }));
   });
 
   it('createGift validates fields and returns 422 when missing', async () => {
@@ -1245,6 +1247,28 @@ describe('Controller - Admin (admin.js)', () => {
     expect(res.status).toHaveBeenCalledWith(200);
   });
 
+  it('getSystemSettings 默认礼物/通话/付费内容分成为 0.7', async () => {
+    SystemSettings.findAll.mockResolvedValue([]);
+    const res = mockRes();
+    await adminController.getSystemSettings(mockReq(), res);
+    const data = res.json.mock.calls[0][0].data;
+    expect(data.gift_commission_rate).toBe(0.7);
+    expect(data.call_commission_rate).toBe(0.7);
+    expect(data.media_income_rate).toBe(0.7);
+  });
+
+  it('updateSystemSettings 接受 gift/call/media 分成写入', async () => {
+    SystemSettings.upsert.mockResolvedValue([{}, 1]);
+    const res = mockRes();
+    await adminController.updateSystemSettings(mockReq({
+      body: { gift_commission_rate: 0.5, call_commission_rate: 0.6, media_income_rate: 0.8 }
+    }), res);
+    expect(SystemSettings.upsert).toHaveBeenCalledWith({ key: 'gift_commission_rate', value: '0.5', group: 'system' });
+    expect(SystemSettings.upsert).toHaveBeenCalledWith({ key: 'call_commission_rate', value: '0.6', group: 'system' });
+    expect(SystemSettings.upsert).toHaveBeenCalledWith({ key: 'media_income_rate', value: '0.8', group: 'system' });
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
+
   it('updateSystemSettings maps db error to 500', async () => {
     SystemSettings.upsert.mockRejectedValue(new Error('db'));
     const res = mockRes();
@@ -1255,6 +1279,7 @@ describe('Controller - Admin (admin.js)', () => {
   it('getDashboardStats aggregates counts', async () => {
     User.count.mockResolvedValue(5);
     GameOrder.count.mockResolvedValue(2);
+    GameOrder.sum.mockResolvedValueOnce('12.5').mockResolvedValueOnce('88');
     Withdraw.sum.mockResolvedValue('100');
     Withdraw.count.mockResolvedValue(1);
     GiftLog.sum.mockResolvedValue('50');
@@ -1265,6 +1290,41 @@ describe('Controller - Admin (admin.js)', () => {
     const data = res.json.mock.calls[0][0].data;
     expect(data.totalUsers).toBe(5);
     expect(data.totalWithdraws).toBe(100);
+    expect(data.todayIncome).toBe(12.5);
+    expect(data.totalIncome).toBe(88);
+  });
+
+  it('getDashboardTrend fills every day in the requested range', async () => {
+    const sequelize = require('../../../src/config/mysql');
+    const pad = (n) => String(n).padStart(2, '0');
+    const today = new Date();
+    const dayKey = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
+    sequelize.query
+      .mockResolvedValueOnce([{ day: dayKey, total: 3 }])
+      .mockResolvedValueOnce([{ day: dayKey, total: '12.5' }]);
+    const res = mockRes();
+    await adminController.getDashboardTrend(mockReq({ query: { days: '7' } }), res);
+    expect(res.status).toHaveBeenCalledWith(200);
+    const data = res.json.mock.calls[0][0].data;
+    expect(data.days).toBe(7);
+    expect(data.dates).toHaveLength(7);
+    expect(data.newUsers).toHaveLength(7);
+    expect(data.income).toHaveLength(7);
+    expect(data.newUsers[6]).toBe(3);
+    expect(data.income[6]).toBe(12.5);
+  });
+
+  it('getDashboardTrend clamps days into 1~30 and maps db error to 500', async () => {
+    const sequelize = require('../../../src/config/mysql');
+    sequelize.query.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    const res = mockRes();
+    await adminController.getDashboardTrend(mockReq({ query: { days: '999' } }), res);
+    expect(res.json.mock.calls[0][0].data.days).toBe(30);
+
+    sequelize.query.mockRejectedValueOnce(new Error('db'));
+    const errRes = mockRes();
+    await adminController.getDashboardTrend(mockReq(), errRes);
+    expect(errRes.status).toHaveBeenCalledWith(500);
   });
 
   it('getDashboardStats maps error to 500', async () => {

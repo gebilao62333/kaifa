@@ -75,6 +75,7 @@ const {
   getHomeRecommend,
   updateHomeRecommend,
   getDashboardStats,
+  getDashboardTrend,
   getFinanceStats,
   getCompanionApplicationList,
   getCompanionApplicationDetail,
@@ -345,7 +346,8 @@ router.get('/card-admins', adminAuth, requirePermission('card:read'), getCardAdm
 router.get('/card-admin-stats', adminAuth, requirePermission('card:read'), getCardAdminStats);
 
 // 系统设置
-// 首页「猜你喜欢」运营推荐位：手动推荐列表读写（C 端 /api/games/companions?scene=recommend 消费）
+// 运营推荐位：按场景（scene=recommend/friend/offline/online）读写推荐列表
+// （C 端 /api/games/companions?scene=xxx 消费）
 router.get('/recommend', adminAuth, requirePermission('recommend:read'), getHomeRecommend);
 router.put('/recommend', adminAuth, requirePermission('recommend:write'), updateHomeRecommend);
 router.get('/settings', adminAuth, requirePermission('settings:read'), getSystemSettings);
@@ -353,6 +355,7 @@ router.put('/settings', adminAuth, requirePermission('settings:write'), updateSy
 
 // 仪表板
 router.get('/dashboard', adminAuth, requirePermission('dashboard:read'), getDashboardStats);
+router.get('/dashboard/trend', adminAuth, requirePermission('dashboard:read'), getDashboardTrend);
 
 // 财务管理
 router.get('/finance/stats', adminAuth, requirePermission('finance:read'), getFinanceStats);

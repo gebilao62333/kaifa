@@ -203,7 +203,11 @@ module.exports = {
     // 且生产环境声明它会被 server.js 的强校验拒绝启动。
     disabled: process.env.RATE_LIMIT_DISABLED === 'true',
     // 验证码发送的 IP 维度频率（服务端另有按手机号 + 场景的 60 秒冷却，见 smsService）
-    smsMax: parseInt(process.env.SMS_RATE_LIMIT_MAX) || 1
+    smsMax: parseInt(process.env.SMS_RATE_LIMIT_MAX) || 1,
+    // 审计 B-19：用户端/后台登录限流阈值收敛进 config（原先散在 rateLimit.js 里直接读 process.env）。
+    // 后台登录与账号维度失败锁定 services/adminLoginGuard.js 叠加。
+    loginMax: parseInt(process.env.LOGIN_RATE_LIMIT_MAX) || 20,
+    adminLoginMax: parseInt(process.env.ADMIN_LOGIN_RATE_LIMIT_MAX) || 5
   },
   
   cors: {

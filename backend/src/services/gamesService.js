@@ -1,5 +1,7 @@
 const { Game, CompanionProfile, GameOrder, User, SystemSettings, UserPref } = require('../models');
 const { getTimestamp, parseQuery } = require('../utils/helper');
+const { normalizeRecommendEntries } = require('../utils/recommendConfig');
+const { affectedCount } = require('../utils/sql');
 const { Op } = require('sequelize');
 const sequelize = require('../config/mysql');
 const { getCommissionRate } = require('./settingsService');
@@ -8,6 +10,7 @@ const { getPublicOnlineMap } = require('../utils/presence');
 const notificationCenterService = require('./notificationCenterService');
 const { isVipActive } = require('../utils/vipStatus');
 const { PROFILE_EXTRA_KEY, parsePrefData } = require('./userPrefService');
+const recommendBoostService = require('./recommendBoostService');
 const logger = require('../utils/logger');
 
 // 订单分账比例（搭子分成）默认值：系统设置 order_commission_rate 缺省时使用
@@ -22,6 +25,9 @@ const getCategories = async () => {
   return games.map(game => ({
     gameId: game.id,
     gameName: game.name,
+    // C 端「选择游戏」按 serviceType 分线上/线下展示（管理端「服务分类」维护）
+    serviceType: game.service_type || 'online',
+    icon: game.image || '',
     image: game.image,
     backgroundImage: game.image_bg
   }));
@@ -48,18 +54,38 @@ const getCompanions = async (gameId, page, pageSize, options = {}) => {
     new: [['create_time', 'DESC'], ['id', 'DESC']]
   };
   const order = orderMap[sort] || [['star', 'DESC'], ['order_num', 'DESC']];
-  
-  const { count, rows } = await CompanionProfile.findAndCountAll({
-    where,
-    include: [{
-      model: User,
-      as: 'user',
-      attributes: ['id', 'nickname', 'avatar', 'city', 'fans_num']
-    }],
-    offset,
-    limit,
-    order
-  });
+
+  let count;
+  let rows;
+  if (!gameId) {
+    // 默认列表按用户去重：一个用户可有多份搭子档案（多游戏/线上+线下），
+    // 直接按档案分页会把同一用户重复下发。先取全量有序 user_id 去重分页，
+    // 再为当页每个用户取排序最优的一份档案
+    const idRows = await CompanionProfile.findAll({ where, attributes: ['user_id'], order, raw: true });
+    const seen = new Set();
+    const orderedUserIds = [];
+    for (const r of idRows) {
+      const uid = Number(r.user_id);
+      if (!seen.has(uid)) { seen.add(uid); orderedUserIds.push(uid); }
+    }
+    count = orderedUserIds.length;
+    const pageUserIds = orderedUserIds.slice(offset, offset + limit);
+    rows = (await Promise.all(pageUserIds.map(uid =>
+      CompanionProfile.findOne({ where: { ...where, user_id: uid }, order })
+    ))).filter(Boolean);
+  } else {
+    ({ count, rows } = await CompanionProfile.findAndCountAll({
+      where,
+      include: [{
+        model: User,
+        as: 'user',
+        attributes: ['id', 'nickname', 'avatar', 'city', 'fans_num']
+      }],
+      offset,
+      limit,
+      order
+    }));
+  }
   
   // U-20：优先匹配（VIP priorityPush）在当页内优先展示
   const priorityIds = await getPriorityUserIds(rows.map(profile => profile.user_id));
@@ -204,29 +230,61 @@ const getHotRecommendCompanions = async () => {
   return { total: list.length, list };
 };
 
-// 首页「猜你喜欢」运营推荐位存储键：管理端「推荐管理」手动推荐列表
-// （xn_system_settings 存 JSON 用户ID数组，数组顺序即展示顺序）
+// 运营推荐位存储键（xn_system_settings 存 JSON 用户ID数组，数组顺序即展示顺序）：
+// recommend=首页「热门推荐」，friend=交友页「推荐」，offline/online=线下/线上搭子列表
 const HOME_RECOMMEND_KEY = 'home_recommend_users';
+const FRIEND_RECOMMEND_KEY = 'friend_recommend_users';
+const OFFLINE_RECOMMEND_KEY = 'offline_recommend_users';
+const ONLINE_RECOMMEND_KEY = 'online_recommend_users';
+const RECOMMEND_SCENE_KEYS = {
+  recommend: HOME_RECOMMEND_KEY,
+  friend: FRIEND_RECOMMEND_KEY,
+  offline: OFFLINE_RECOMMEND_KEY,
+  online: ONLINE_RECOMMEND_KEY
+};
 
-// 首页「猜你喜欢」：优先返回管理端配置的推荐用户（按配置顺序分页）；
-// 未配置时 configured=false，由控制器回落默认搭子列表，前端据此区分是否重置分页。
-const getHomeRecommendCompanions = async (page = 1, pageSize = 6) => {
-  const row = await SystemSettings.findOne({ where: { key: HOME_RECOMMEND_KEY } });
-  let ids = [];
-  try { ids = row && row.value ? JSON.parse(row.value) : []; } catch { ids = []; }
-  ids = (Array.isArray(ids) ? ids : []).map(Number).filter(n => Number.isInteger(n) && n > 0);
-  if (ids.length === 0) {
+// 运营推荐位：优先返回管理端手动配置的推荐用户（按配置顺序分页，过期的自动剔除）；
+// 用户购买「上热门」的用户排在其后（运营手动推荐优先于付费权益），未配置时 configured=false，
+// 由控制器按场景回落默认数据源，前端据此区分是否重置分页。
+const getSceneRecommendCompanions = async (scene, page = 1, pageSize = 6) => {
+  const key = RECOMMEND_SCENE_KEYS[scene];
+  if (!key) return { configured: false, total: 0, list: [] };
+  const row = await SystemSettings.findOne({ where: { key } });
+  // 支持 {userId, expireTime} 新格式与纯数字历史格式，并剔除已到期的运营推荐位
+  const ids = normalizeRecommendEntries(row && row.value).map(item => item.userId);
+
+  // 手动推荐在前，付费上热门在后，去重后保持各自原有顺序
+  const boostIds = await recommendBoostService.getActiveBoostUserIds(scene);
+  const mergedIds = [...new Set([...ids, ...boostIds])];
+  if (mergedIds.length === 0) {
     return { configured: false, total: 0, list: [] };
   }
 
   const { offset, limit } = parseQuery({ page, pageSize });
   // 已注销/封禁用户不下发
-  const users = await User.findAll({ where: { id: { [Op.in]: ids }, status: 1 }, raw: true });
-  const orderMap = new Map(ids.map((id, idx) => [id, idx]));
+  const users = await User.findAll({ where: { id: { [Op.in]: mergedIds }, status: 1 }, raw: true });
+  const orderMap = new Map(mergedIds.map((id, idx) => [id, idx]));
   users.sort((a, b) => orderMap.get(Number(a.id)) - orderMap.get(Number(b.id)));
 
   const list = await buildCompanionCards(users.slice(offset, offset + limit));
-  return { configured: true, total: users.length, list };
+  // configured 仍只反映「管理端是否配置过推荐位」，用于控制器决定是否回落
+  return { configured: ids.length > 0, total: users.length, list };
+};
+
+// 首页「热门推荐」推荐位（scene=recommend）：getSceneRecommendCompanions 的便捷入口
+const getHomeRecommendCompanions = async (page = 1, pageSize = 6) =>
+  getSceneRecommendCompanions('recommend', page, pageSize);
+
+// 管理端未配置该场景推荐位时的兜底置顶：把上热门进行中的用户卡片按到期顺序返回，
+// 由控制器去重后插到默认列表最前，保证付费权益在回落数据源下同样生效。
+const getActiveBoostCompanions = async (scene, limit = 6) => {
+  const ids = await recommendBoostService.getActiveBoostUserIds(scene);
+  if (ids.length === 0) return [];
+  const targetIds = ids.slice(0, limit);
+  const users = await User.findAll({ where: { id: { [Op.in]: targetIds }, status: 1 }, raw: true });
+  const orderMap = new Map(targetIds.map((id, idx) => [id, idx]));
+  users.sort((a, b) => orderMap.get(Number(a.id)) - orderMap.get(Number(b.id)));
+  return buildCompanionCards(users);
 };
 
 // 派单大厅：列出待抢的悬赏单（target_user_id=0，不含自己发布的）
@@ -389,7 +447,7 @@ const rejectOrder = async (companionId, orderId, reason = '') => {
 
   try {
     const [claimed] = await GameOrder.update(
-      { status: 4, end_time: getTimestamp() },
+      { status: 4, end_time: getTimestamp(), reject_reason: String(reason || '').trim().slice(0, 255) },
       { where: { id: orderId, target_user_id: companionId, status: 0 }, transaction }
     );
 
@@ -554,34 +612,75 @@ const completeOrder = async (userId, orderId) => {
 
 const appealOrder = async (userId, orderId, reason = '') => {
   const order = await GameOrder.findByPk(orderId);
-  
+
   if (!order) {
     throw new Error('订单不存在');
   }
-  
+
   if (order.user_id !== userId) {
     throw new Error('无权操作此订单');
   }
-  
+
   if (![1, 2, 3].includes(order.status)) {
     throw new Error('当前订单状态不可申诉');
   }
-  
-  // 审计 H-7：条件更新占位（WHERE status IN (1,2,3)），并发申诉或与其他状态迁移交错时
-  // 只有一次生效，不会出现「已完成又被改回申诉中」的覆盖。
-  const [affected] = await GameOrder.update(
-    {
-      status: 5,
-      appeal_reason: reason || '',
-      appeal_time: getTimestamp()
-    },
-    { where: { id: orderId, user_id: userId, status: { [Op.in]: [1, 2, 3] } } }
-  );
 
-  if (!affected) {
-    throw new Error('当前订单状态不可申诉');
+  // B-21：申诉即冲正。改造前只置 status=5，已分账订单的搭子收入原样保留（资损缺口）。
+  // 冲正口径按抢占前状态分两类：
+  //   - 未完成单（1=已接单 / 2=服务中）：平台仍托管用户实付 total_price，全额退回用户 money；
+  //   - 已完成单（3）：completeOrder 已把搭子到手分成记入 amount 列并打入 gift_money，
+  //     事务内**条件扣回**搭子 gift_money（where 带余额下限，防负余额），再把用户实付退回。
+  // 状态抢占（WHERE status IN (1,2,3)）与资金冲正在同一事务内：重复申诉/并发状态迁移
+  // 抢占落败时整笔回滚，不会重复退款或重复扣回（无流水表下的幂等兜底）。
+  // 已知限制：无分账流水表，若完成时 amount 未记录（历史单）则跳过扣回、平台承担差额，需人工对账。
+  const prevStatus = order.status;
+  const totalPrice = Number(order.total_price) || 0;
+  const companionUserId = Number(order.target_user_id) || Number(order.companion_id) || 0;
+  const companionIncome = Number(order.amount) || 0;
+
+  const transaction = await User.sequelize.transaction();
+
+  try {
+    const [claimed] = await GameOrder.update(
+      {
+        status: 5,
+        appeal_reason: reason || '',
+        appeal_time: getTimestamp()
+      },
+      { where: { id: orderId, user_id: userId, status: { [Op.in]: [1, 2, 3] } }, transaction }
+    );
+
+    if (!claimed) {
+      throw new Error('当前订单状态不可申诉');
+    }
+
+    if (prevStatus === 3 && companionUserId > 0 && companionIncome > 0) {
+      const clawback = await User.decrement('gift_money', {
+        by: companionIncome,
+        where: { id: companionUserId, gift_money: { [Op.gte]: companionIncome } },
+        transaction
+      });
+      if (affectedCount(clawback) !== 1) {
+        throw new Error('搭子账户余额不足，无法自动冲正，请联系客服处理');
+      }
+    }
+
+    if (totalPrice > 0) {
+      await User.increment('money', {
+        by: totalPrice,
+        where: { id: order.user_id },
+        transaction
+      });
+    }
+
+    await transaction.commit();
+  } catch (error) {
+    if (!transaction.finished) {
+      try { await transaction.rollback(); } catch (e) { /* 已回滚 */ }
+    }
+    throw error;
   }
-  
+
   return true;
 };
 
@@ -867,6 +966,7 @@ const getOfflineServices = async () => {
     if (!game) {
       game = await Game.create({
         name: item.name,
+        service_type: 'offline',
         status: 1,
         sort: 100 + item.serviceId,
         image: '',
@@ -1180,21 +1280,31 @@ const getMyServices = async (userId) => {
 };
 
 // 上下线切换：接单中(2) <-> 已暂停(3)
+// 审计 B-20：原来是「查出来→内存取反→写回」，两个并发请求读到同一旧值，
+// 会把「开→关→开」坍缩成一次写入（连点两下上下线，结果停在错误的一侧）。
+// 改成条件 UPDATE 抢占：先按「2→3」、再按「3→2」，命中即生效；
+// 两次都没命中说明不存在/无权/状态被并发改走，回读只为分类错误文案，不参与写入决策。
 const toggleServiceStatus = async (userId, serviceId) => {
-  const profile = await CompanionProfile.findByPk(serviceId);
+  const attempt = async (from, to) => {
+    const result = await CompanionProfile.update(
+      { status: to, update_time: getTimestamp() },
+      { where: { id: serviceId, user_id: userId, status: from } }
+    );
+    return affectedCount(result);
+  };
 
+  if (await attempt(2, 3) === 1) {
+    return { serviceId, status: 3 };
+  }
+  if (await attempt(3, 2) === 1) {
+    return { serviceId, status: 2 };
+  }
+
+  const profile = await CompanionProfile.findByPk(serviceId);
   if (!profile || profile.user_id !== userId) {
     throw new Error('服务不存在');
   }
-
-  if (profile.status !== 2 && profile.status !== 3) {
-    throw new Error('当前状态不可切换');
-  }
-
-  const next = profile.status === 2 ? 3 : 2;
-  await profile.update({ status: next, update_time: getTimestamp() });
-
-  return { serviceId: profile.id, status: next };
+  throw new Error('当前状态不可切换');
 };
 
 // 放弃被拒档案：仅 status=0（不通过）可删除，审核中/已上架的服务不允许从这里误删
@@ -1281,7 +1391,13 @@ module.exports = {
   getCompanions,
   getHotRecommendCompanions,
   getHomeRecommendCompanions,
+  getSceneRecommendCompanions,
+  getActiveBoostCompanions,
   HOME_RECOMMEND_KEY,
+  FRIEND_RECOMMEND_KEY,
+  OFFLINE_RECOMMEND_KEY,
+  ONLINE_RECOMMEND_KEY,
+  RECOMMEND_SCENE_KEYS,
   searchCompanions,
   getPool,
   grabOrder,

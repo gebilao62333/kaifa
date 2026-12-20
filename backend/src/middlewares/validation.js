@@ -177,8 +177,19 @@ const validateQuery = (schema) => {
   };
 };
 
+// B-12：C 端列表接口统一分页口径（page 1~100000 / pageSize 1~100）。
+// 由 routes/index.js 挂在 /api 前缀上，覆盖所有 app 消费的列表接口；
+// 未携带分页参数时不干预（沿用各接口默认值）。
+const PAGINATION_QUERY_SCHEMA = {
+  fields: {
+    page: { type: 'integer', min: 1, max: 100000 },
+    pageSize: { type: 'integer', min: 1, max: 100 }
+  }
+};
+
 module.exports = {
   validate,
   validateQuery,
+  PAGINATION_QUERY_SCHEMA,
   LIMITS
 };

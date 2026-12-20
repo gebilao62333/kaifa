@@ -408,6 +408,7 @@ onMounted(() => {
 }
 
 /* 桌面端内容向内收，避免贴容器边缘 */
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .search-bar {
     padding: 12px 8px;
@@ -425,6 +426,7 @@ onMounted(() => {
     padding: var(--space-md);
   }
 }
+/* #endif */
 
 /* 移动端动作按钮统一 13px */
 @media (max-width: 767px) {

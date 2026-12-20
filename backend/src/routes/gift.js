@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const giftController = require('../controllers/gift');
-const { authMiddleware, validate, LIMITS } = require('../middlewares');
+const { authMiddleware, validate, idempotency, LIMITS } = require('../middlewares');
 
 // 审计 M-6：礼物/红包为资金相关写接口，统一在边界校验金额、数量与 ID 类型。
 //   - receiverId/giftId/count 必须是整数；count 上限取 MONEY_MAX（前端按「余额/单价」推导，量级可达很大）；
@@ -48,11 +48,13 @@ const redPacketReceiveSchema = {
 };
 
 router.get('/list', giftController.getGiftList);
-router.post('/send', authMiddleware, validate(sendGiftSchema), giftController.sendGift);
+// 审计 B-22：送礼/发红包是资金写，挂幂等中间件（客户端带 Idempotency-Key 时
+// 重复提交返回首次结果或 409，不重复扣款；不带则保持旧行为，前端逐步接入）
+router.post('/send', authMiddleware, idempotency('gift.send'), validate(sendGiftSchema), giftController.sendGift);
 router.get('/bag', authMiddleware, giftController.getGiftBag);
-router.post('/withdraw', authMiddleware, validate(giftWithdrawSchema), giftController.withdraw);
+router.post('/withdraw', authMiddleware, idempotency('gift.withdraw'), validate(giftWithdrawSchema), giftController.withdraw);
 
-router.post('/redpacket/send', authMiddleware, validate(redPacketSendSchema), giftController.sendRedPacket);
+router.post('/redpacket/send', authMiddleware, idempotency('redpacket.send'), validate(redPacketSendSchema), giftController.sendRedPacket);
 router.post('/redpacket/receive', authMiddleware, validate(redPacketReceiveSchema), giftController.receiveRedPacket);
 router.get('/redpacket/history', authMiddleware, giftController.getRedPacketHistory);
 

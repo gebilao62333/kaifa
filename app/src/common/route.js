@@ -269,6 +269,11 @@ function navigate(to, mode) {
     return
   }
   if (!canAccess(target.route)) { goLogin(); return }
+  // H5 冷启动/直开受保护页时，页面自身守卫常直接 router.replace('/login')。
+  // 若这里继续走 redirectTo，uni-h5 会把地址栏落回根路径 '/'，而守卫已把 state 置为 /login，
+  // checkAuthRedirect 便不会再兜底，刷新后用户会回到首页而不是登录页。
+  // 统一收敛到 goLogin：写入回跳地址、reLaunch 登录页并修正地址栏。
+  if (target.route.name === 'Login') { goLogin(); return }
   const url = buildUrl(target.route, target.params, target.query)
   apply(target.route, target.params, target.query, target.route.path)
   if (mode === 'reLaunch' || MAIN_TABS.includes(target.route.path)) {

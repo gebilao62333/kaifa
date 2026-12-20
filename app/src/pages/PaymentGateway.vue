@@ -327,7 +327,7 @@ const finish = () => {
 
 <style scoped>
 .gateway-body {
-  padding: var(--space-md) var(--page-gutter);
+  padding: var(--space-md) 0;
 }
 
 .method-banner {
@@ -584,7 +584,9 @@ const finish = () => {
   transition: opacity 0.2s;
 }
 
-.pay-now-btn:disabled {
+/* H5 下 <button> 编译成 uni-button，:disabled 不生效，补 [disabled="true"] 属性选择器 */
+.pay-now-btn:disabled,
+.pay-now-btn[disabled="true"] {
   opacity: 0.5;
   cursor: not-allowed;
 }
@@ -602,10 +604,12 @@ const finish = () => {
   cursor: pointer;
 }
 /* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .gateway-body {
     padding: 16px 0;
   }
 }
+/* #endif */
 
 </style>

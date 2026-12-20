@@ -76,7 +76,14 @@ const load = async (reset = false) => {
   try {
     const params = { page: currentPage.value, pageSize: PAGE_SIZE }
     if (useRecommendScene.value) params.scene = 'recommend'
-    const result = await homeService.getRecommendCompanions(params)
+    // 请求被浏览器取消（net::ERR_ABORTED：刷新/关闭/弱网超时）时 request 返回 null，重试一次自愈
+    const result = (await homeService.getRecommendCompanions(params)) ||
+      (await homeService.getRecommendCompanions(params))
+    // 重试后仍被取消：已有列表保留展示，首次加载无数据时给可重试的错误态
+    if (!result) {
+      if (reset && list.value.length === 0) error.value = true
+      return
+    }
     // 兼容后端成功码 200 / 0
     const isSuccess = result && (result.code === 200 || result.code === 0)
     if (!isSuccess) {
@@ -137,9 +144,11 @@ onMounted(() => {
   font-weight: 400;
 }
 
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .companion-grid {
     gap: 14px;
   }
 }
+/* #endif */
 </style>

@@ -143,6 +143,9 @@ const resolveBannerImage = (image) => {
 const loadBanners = async () => {
   try {
     const result = await homeService.getBanners()
+    // 请求被浏览器取消（net::ERR_ABORTED：刷新/关闭/弱网超时）时 request 返回 null，
+    // 保留默认 Banner，不当作加载失败
+    if (!result) return
     if (result.code === 200 && result.data && result.data.list) {
       bannerList.value = result.data.list.map((banner) => ({
         ...banner,
@@ -156,6 +159,10 @@ const loadBanners = async () => {
 
 // 热门推荐首屏只展示 6 个，更多用户通过「更多」按钮按页追加
 const RECOMMEND_PAGE_SIZE = 6
+
+// 请求被浏览器取消（net::ERR_ABORTED：刷新/关闭页面、弱网超时）时 request 返回 null。
+// 这类取消会随机命中首屏请求，重试一次即可自愈；仍为 null 时交由调用方保留旧数据。
+const fetchWithRetry = async (fetcher) => (await fetcher()) || fetcher()
 
 const loadRecommendCompanions = async (reset = false, silent = false) => {
   if (reset) {
@@ -176,10 +183,16 @@ const loadRecommendCompanions = async (reset = false, silent = false) => {
       loadingCompanions.value = true
     }
 
-    const result = await homeService.getRecommendCompanions({
+    const result = await fetchWithRetry(() => homeService.getRecommendCompanions({
       page: currentPage.value,
       pageSize: RECOMMEND_PAGE_SIZE
-    })
+    }))
+
+    // 重试后仍被取消：已有列表/静默刷新保留展示，首屏无数据时给可重试的错误态
+    if (!result) {
+      if (reset && !silent && recommendList.value.length === 0) loadError.value = true
+      return
+    }
 
     // 兼容后端成功码 200 / 0，避免仅判断 ===200 漏掉有效数据
     const isSuccess = result && (result.code === 200 || result.code === 0)
@@ -226,10 +239,8 @@ const onBannerClick = (banner) => {
 }
 
 // 返回首页时静默刷新（onShow），不重复首载、不闪骨架屏
-// 静默刷新会把分页重置回第 1 页，因此加节流：短时间内反复切 Tab 不重复请求、不打断已翻页的列表
-const SHOW_REFRESH_THROTTLE_MS = 30 * 1000
-let lastRefreshAt = 0
-
+// 推荐位属于低频运营配置（管理端发布后 C 端应尽快看到），不再做节流；
+// 并发由 refreshing 标志保护（onMounted 与 onShow 不会重入）。
 const refreshHomeData = async (silent = false) => {
   if (refreshing.value) return
   refreshing.value = true
@@ -242,14 +253,10 @@ const refreshHomeData = async (silent = false) => {
     console.error('刷新首页数据失败:', error)
   } finally {
     refreshing.value = false
-    lastRefreshAt = Date.now()
   }
 }
 
-const refreshOnShow = () => {
-  if (Date.now() - lastRefreshAt < SHOW_REFRESH_THROTTLE_MS) return
-  refreshHomeData(true)
-}
+const refreshOnShow = () => refreshHomeData(true)
 
 onMounted(async () => {
   if (tabRestore.restored) {
@@ -337,10 +344,11 @@ defineExpose({
   padding: 0 var(--space-md);
   /* 始终贴右：宽屏预览下搜索框有最大宽度，留白会让按钮停在中间 */
   margin: 0 0 0 auto;
-  /* 与广场「发布」统一的主按钮：主色渐变胶囊 + 白字 */
+  width: 44px;
+  /* 与广场「发布」统一的主按钮：主色渐变 + 白字 */
   background: var(--gradient-primary);
   border: none;
-  border-radius: var(--radius-pill, 999px);
+  border-radius: 8px;
   color: #fff;
   font-size: var(--font-lg);
   font-weight: 600;
@@ -365,11 +373,12 @@ defineExpose({
     height: 30px;
     font-size: 12px;
     padding: 0 10px;
-    border-radius: 6px;
+    border-radius: 8px;
   }
 }
 
 /* PC 端内容卡片与导航栏内元素的微调（居中由 PageLayout 统一处理） */
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .search-box {
     max-width: 420px;
@@ -387,10 +396,13 @@ defineExpose({
     font-size: var(--font-base);
   }
 }
+/* #endif */
 
+/* #ifdef H5 */
 @media (min-width: 1024px) {
   .search-box {
     max-width: 480px;
   }
 }
+/* #endif */
 </style>

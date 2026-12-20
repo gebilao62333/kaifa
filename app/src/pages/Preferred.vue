@@ -529,7 +529,9 @@ onShow(() => {
     box-shadow var(--duration-base) var(--ease-standard);
 }
 
-.tab-item text {
+/* H5 把 <text> 编译成 <uni-text>，标签选择器需双写 */
+.tab-item text,
+.tab-item uni-text {
   font-size: var(--font-base);
   color: var(--text-secondary);
   transition: color var(--duration-base) var(--ease-standard);
@@ -543,7 +545,8 @@ onShow(() => {
   text-align: left;
 }
 
-.tab-item.active text {
+.tab-item.active text,
+.tab-item.active uni-text {
   color: var(--color-primary);
   font-weight: 600;
 }

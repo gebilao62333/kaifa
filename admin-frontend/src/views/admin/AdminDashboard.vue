@@ -19,14 +19,54 @@
       </div>
     </div>
 
+    <div class="charts-toolbar">
+      <span class="charts-title">数据趋势</span>
+      <div class="range-switch">
+        <button
+          v-for="option in rangeOptions"
+          :key="option.value"
+          :class="['range-btn', { active: trendDays === option.value }]"
+          :disabled="trendLoading"
+          @click="changeRange(option.value)"
+        >
+          {{ option.label }}
+        </button>
+      </div>
+    </div>
+
     <div class="charts-grid">
       <div class="chart-card">
-        <h3>用户增长趋势</h3>
-        <div class="chart-placeholder">📊 用户增长曲线图</div>
+        <div class="chart-head">
+          <h3>用户增长趋势</h3>
+          <span class="chart-sub">每日新增注册用户</span>
+        </div>
+        <TrendChart
+          v-if="!trendLoading"
+          :labels="trend.labels"
+          :values="trend.newUsers"
+          type="bar"
+          color="#1890ff"
+          series-name="新增用户"
+          :height="220"
+        />
+        <div v-else class="chart-loading">加载中...</div>
       </div>
       <div class="chart-card">
-        <h3>收入趋势</h3>
-        <div class="chart-placeholder">📈 收入增长曲线图</div>
+        <div class="chart-head">
+          <h3>收入趋势</h3>
+          <span class="chart-sub">每日已支付订单金额</span>
+        </div>
+        <TrendChart
+          v-if="!trendLoading"
+          :labels="trend.labels"
+          :values="trend.income"
+          type="line"
+          color="#52c41a"
+          series-name="收入"
+          value-prefix="¥"
+          :height="220"
+        />
+        <div v-else class="chart-loading">加载中...</div>
       </div>
     </div>
 
@@ -53,12 +93,22 @@
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import adminService from '../../services/adminService'
+import TrendChart from '../../components/TrendChart.vue'
 import { useToast } from '../../composables/useToast'
 const toast = useToast()
 const router = useRouter()
 
 const stats = ref({})
 const recentOrders = ref([])
+
+const rangeOptions = [
+  { label: '近 7 天', value: 7 },
+  { label: '近 30 天', value: 30 }
+]
+const trendDays = ref(7)
+const trendLoading = ref(false)
+const trend = ref({ labels: [], newUsers: [], income: [] })
+let trendRequestId = 0
 
 const token = () => localStorage.getItem('admin_token')
 
@@ -68,12 +118,12 @@ const formatTime = (time) => {
 }
 
 const getStatusText = (status) => {
-  const map = { 0: '待付款', 1: '进行中', 2: '已完成', 3: '已取消' }
+  const map = { 0: '待接单', 1: '已接单', 2: '进行中', 3: '已完成', 4: '已取消', 5: '申诉中' }
   return map[status] || '未知'
 }
 
 const getStatusClass = (status) => {
-  const map = { 0: 'pending', 1: 'active', 2: 'success', 3: 'cancelled' }
+  const map = { 0: 'pending', 1: 'active', 2: 'active', 3: 'success', 4: 'cancelled', 5: 'appeal' }
   return map[status] || 'pending'
 }
 
@@ -123,8 +173,37 @@ const loadRecentOrders = async () => {
   }
 }
 
+const loadTrend = async (days = trendDays.value) => {
+  const requestId = ++trendRequestId
+  trendLoading.value = true
+  try {
+    const t = token()
+    if (!t) { handleAuth(); return }
+    const result = await adminService.getDashboardTrend(days)
+    if (requestId !== trendRequestId) return
+    const d = result.data || {}
+    trend.value = {
+      labels: d.dates || [],
+      newUsers: d.newUsers || [],
+      income: d.income || []
+    }
+  } catch (err) {
+    if (requestId !== trendRequestId) return
+    if (err && (err.status === 401 || err.status === 403)) { handleAuth(); return }
+    toast.error('加载趋势数据失败')
+  } finally {
+    if (requestId === trendRequestId) trendLoading.value = false
+  }
+}
+
+const changeRange = (days) => {
+  if (days === trendDays.value) return
+  trendDays.value = days
+  loadTrend(days)
+}
+
 onMounted(async () => {
-  await Promise.all([loadStats(), loadRecentOrders()])
+  await Promise.all([loadStats(), loadRecentOrders(), loadTrend()])
 })
 </script>
 
@@ -134,10 +213,19 @@ onMounted(async () => {
 .stat-icon { font-size: 36px; }
 .stat-value { font-size: 24px; font-weight: 700; color: #333; }
 .stat-label { font-size: 13px; color: #999; margin-top: 4px; }
+.charts-toolbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.charts-title { font-size: 15px; font-weight: 600; color: #333; }
+.range-switch { display: inline-flex; background: #f2f3f5; border-radius: 6px; padding: 2px; }
+.range-btn { border: 0; background: transparent; color: #666; font-size: 13px; padding: 5px 14px; border-radius: 5px; cursor: pointer; transition: background 0.2s, color 0.2s; }
+.range-btn:hover { color: #1890ff; }
+.range-btn.active { background: #fff; color: #1890ff; font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
+.range-btn:disabled { cursor: not-allowed; opacity: 0.6; }
 .charts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-bottom: 20px; }
 .chart-card { background: #fff; border-radius: 8px; padding: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
-.chart-card h3 { font-size: 15px; color: #333; margin-bottom: 12px; }
-.chart-placeholder { height: 200px; display: flex; align-items: center; justify-content: center; color: #999; background: #fafafa; border-radius: 6px; font-size: 14px; }
+.chart-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.chart-head h3 { font-size: 15px; color: #333; }
+.chart-sub { font-size: 12px; color: #999; }
+.chart-loading { height: 220px; display: flex; align-items: center; justify-content: center; color: #999; font-size: 13px; }
 .recent-section { background: #fff; border-radius: 8px; padding: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
 .recent-section h3 { font-size: 15px; color: #333; margin-bottom: 12px; }
 .data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -148,5 +236,6 @@ onMounted(async () => {
 .status-badge.active { background: #e6f7ff; color: #1890ff; }
 .status-badge.success { background: #f6ffed; color: #52c41a; }
 .status-badge.cancelled { background: #fff1f0; color: #ff4d4f; }
+.status-badge.appeal { background: #f9f0ff; color: #722ed1; }
 .empty-hint { text-align: center; color: #999; padding: 20px; }
 </style>

@@ -62,9 +62,11 @@ const moreText = computed(() => (props.loadingMore ? '加载中...' : '更多'))
   gap: var(--space-sm);
 }
 
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .companion-grid {
     gap: 14px;
   }
 }
+/* #endif */
 </style>

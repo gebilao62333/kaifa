@@ -424,6 +424,15 @@ export const ROUTES = [
     "fullscreen": false
   },
   {
+    "path": "/recommend-hot",
+    "name": "RecommendHot",
+    "view": "RecommendHot",
+    "page": "/pages/RecommendHot",
+    "title": "推荐热门",
+    "requiresAuth": true,
+    "fullscreen": false
+  },
+  {
     "path": "/skin-shop",
     "name": "SkinShop",
     "view": "SkinShop",

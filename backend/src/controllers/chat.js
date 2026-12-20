@@ -41,6 +41,11 @@ const sendMessage = async (req, res) => {
     if (!targetUserId || !content) {
       return response.badRequest(res, '接收者ID和内容不能为空');
     }
+
+    // OBS-01：禁止自聊（会凭空产生会话、污染未读与消息列表）
+    if (parseInt(targetUserId) === Number(req.userId)) {
+      return response.badRequest(res, '不能给自己发送消息');
+    }
     
     // 媒体扩展参数只在真正传了才追加：保持非媒体消息的调用形态不变（六参）
     const extra = {};

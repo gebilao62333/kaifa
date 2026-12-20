@@ -127,6 +127,7 @@ defineEmits(['navigate'])
   color: var(--text-primary);
 }
 
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .quick-nav {
     padding: var(--space-md) var(--space-sm);
@@ -136,4 +137,5 @@ defineEmits(['navigate'])
     padding: var(--space-2xs) 0;
   }
 }
+/* #endif */
 </style>

@@ -15,6 +15,7 @@ vi.mock('@/common/route', () => ({
 }))
 
 import MyDemand from '@/pages/MyDemand.vue'
+import { confirmState, settleConfirm } from '@/composables/useConfirm'
 import { ROUTE_BY_NAME } from '@/common/routes'
 
 const activeDemand = {
@@ -51,7 +52,6 @@ describe('MyDemand 我的需求页', () => {
     toast.error.mockReset()
     router.push.mockReset()
     router.back.mockReset()
-    uni.showModal.mockReset()
   })
 
   it('路由已注册，列表按用户分页拉取并展示需求字段', async () => {
@@ -91,7 +91,6 @@ describe('MyDemand 我的需求页', () => {
     demand.getDemandList.mockResolvedValue(pageResult([activeDemand]))
     demand.getDemandDetail.mockResolvedValue({ data: { ...activeDemand, offlineLocation: '' } })
     demand.cancelDemand.mockResolvedValue({ data: {} })
-    uni.showModal.mockImplementationOnce(({ success }) => success({ confirm: true }))
 
     const wrapper = mount(MyDemand)
     await flushPromises()
@@ -107,7 +106,12 @@ describe('MyDemand 我的需求页', () => {
     await wrapper.find('.detail-modal .btn-submit').trigger('click')
     await flushPromises()
 
-    expect(uni.showModal).toHaveBeenCalledTimes(1)
+    // 确认改为站内弹层：确认前不落请求，确认后才取消
+    expect(confirmState.visible).toBe(true)
+    expect(demand.cancelDemand).not.toHaveBeenCalled()
+    settleConfirm(true)
+    await flushPromises()
+
     expect(demand.cancelDemand).toHaveBeenCalledWith(11)
     expect(toast.success).toHaveBeenCalledWith('需求已取消')
     // 取消后静默刷新列表

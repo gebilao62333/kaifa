@@ -26,6 +26,13 @@ jest.mock('../../../src/migrations/20261027000001_add_chat_media_burn_paid', () 
 jest.mock('../../../src/migrations/20261028000001_add_vip_package_description', () => ({ up: jest.fn(), convertData: jest.fn() }));
 jest.mock('../../../src/migrations/20261028000002_add_wallet_log', () => ({ up: jest.fn(), convertData: jest.fn() }));
 jest.mock('../../../src/migrations/20261030000001_add_album_photo_album_name', () => ({ up: jest.fn(), convertData: jest.fn() }));
+jest.mock('../../../src/migrations/20261030000002_widen_demand_duration_decimal', () => ({ up: jest.fn(), convertData: jest.fn() }));
+jest.mock('../../../src/migrations/20261030000003_widen_demand_duration_precision', () => ({ up: jest.fn(), convertData: jest.fn() }));
+jest.mock('../../../src/migrations/20261030000004_add_demand_end_date', () => ({ up: jest.fn(), convertData: jest.fn() }));
+jest.mock('../../../src/migrations/20261106000001_add_card_redemption_log', () => ({ up: jest.fn() }));
+jest.mock('../../../src/migrations/20261106000002_add_game_order_reject_reason', () => ({ up: jest.fn() }));
+jest.mock('../../../src/migrations/20261110000001_add_recommend_boost', () => ({ up: jest.fn() }));
+jest.mock('../../../src/migrations/20261111000001_add_game_service_type', () => ({ up: jest.fn() }));
 
 const MODULES = [
  "20240101000000_add_currency_column",
@@ -55,7 +62,14 @@ const MODULES = [
   "20261027000001_add_chat_media_burn_paid",
   "20261028000001_add_vip_package_description",
   "20261028000002_add_wallet_log",
-  "20261030000001_add_album_photo_album_name"
+  "20261030000001_add_album_photo_album_name",
+  "20261030000002_widen_demand_duration_decimal",
+  "20261030000003_widen_demand_duration_precision",
+  "20261030000004_add_demand_end_date",
+  "20261106000001_add_card_redemption_log",
+  "20261106000002_add_game_order_reject_reason",
+  "20261110000001_add_recommend_boost",
+  "20261111000001_add_game_service_type"
 ];
 const fns = {};
 for (const m of MODULES) fns[m] = require('../../../src/migrations/' + m);
@@ -80,7 +94,7 @@ describe('migrations/runMigrations 接线（防漏接回归）', () => {
     process.env.NODE_ENV = 'test';
   });
 
-  it('28 个迁移文件的 up（共 29 步，含 2 个宽列迁移）全部被 await 执行一次', async () => {
+  it('全部迁移文件的 up（含 2 个宽列迁移）均被 await 执行一次', async () => {
     await runMigrations();
     for (const key of Object.keys(fns)) {
       expect(fns[key].up).toHaveBeenCalledTimes(1);
@@ -88,7 +102,7 @@ describe('migrations/runMigrations 接线（防漏接回归）', () => {
     expect(fns['20240101000000_add_currency_column'].convertData).toHaveBeenCalledTimes(1);
   });
 
-  it('AUTO_MIGRATE_WIDEN_COLUMNS=false 时跳过两个宽列迁移，其余 26 个模块照常执行', async () => {
+  it('AUTO_MIGRATE_WIDEN_COLUMNS=false 时只跳过两个宽列迁移，其余模块照常执行', async () => {
     process.env.AUTO_MIGRATE_WIDEN_COLUMNS = 'false';
     await runMigrations();
 

@@ -4,7 +4,7 @@
  * 资金口径完全对齐既有支付体系（见 giftService.sendGift / circleService.unlockPost）：
  *   - 金额单位是「金币」（DECIMAL(10,2)，CURRENCY_UNIT），只有微信/支付宝网关才转分；
  *   - 扣款一律用 moneyMinus 条件更新（where 带 money >= 金额），余额不足则整笔回滚；
- *   - 收益按 MEDIA_INCOME_RATE 分成入账，与礼物 70% 分成保持一致。
+ *   - 收益按系统设置 media_income_rate 分成入账（默认 0.7，与礼物默认比例一致）。
  *
  * 幂等：xn_media_unlock 的 (message_id, user_id) 唯一键是防重复扣款的数据库兜底，
  * 并发点击解锁时后到的请求撞唯一键，转成「已解锁」而不是二次扣费。
@@ -16,8 +16,9 @@ const { moneyMinus } = require('../utils/sql');
 const logger = require('../utils/logger');
 const sequelize = require('../config/mysql');
 const { Op } = require('sequelize');
+const { getCommissionRate } = require('./settingsService');
 
-// 平台分成与礼物一致：发送方到手 70%，其余为平台抽成
+// 发送方分成默认比例：系统设置 media_income_rate 缺省时使用
 const MEDIA_INCOME_RATE = 0.7;
 // 支持付费查看的消息类型：2=图片 3=视频
 const PAID_MEDIA_TYPES = [2, 3];
@@ -75,10 +76,14 @@ const unlockMediaMessage = async (userId, messageId) => {
 
   const now = getTimestamp();
   const orderNo = generateOrderNo();
-  const income = round2(price * MEDIA_INCOME_RATE);
+  let income;
 
   const transaction = await sequelize.transaction();
   try {
+    // 分成比例在事务内读取，与扣款/入账保持同一快照
+    const rate = await getCommissionRate('media_income_rate', MEDIA_INCOME_RATE, transaction);
+    income = round2(price * rate);
+
     // 先写解锁记录：唯一键 (message_id, user_id) 拦截并发重复解锁
     await MediaUnlock.create({
       order_no: orderNo,
@@ -235,7 +240,7 @@ const getMediaIncomeSummary = async (userId) => {
     totalIncome: round2(totalIncome),
     todayIncome: round2(todayIncome),
     avgPrice: rows.length ? round2(totalAmount / rows.length) : 0,
-    incomeRate: MEDIA_INCOME_RATE,
+    incomeRate: await getCommissionRate('media_income_rate', MEDIA_INCOME_RATE),
     currencyUnit: CURRENCY_UNIT
   };
 };

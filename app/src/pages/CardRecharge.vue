@@ -209,7 +209,7 @@ const closeResult = () => {
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
-  padding: var(--space-sm) var(--page-gutter) 0;
+  padding: var(--space-sm) 0 0;
 }
 
 .card-form {
@@ -309,13 +309,15 @@ const closeResult = () => {
   gap: var(--space-xs);
 }
 
-.submit-btn:disabled {
+/* H5 下 <button> 编译成 uni-button，:disabled 不生效，补 [disabled="true"] 属性选择器 */
+.submit-btn:disabled,
+.submit-btn[disabled="true"] {
   opacity: 0.5;
   cursor: not-allowed;
   box-shadow: none;
 }
 
-.submit-btn:active:not(:disabled) {
+.submit-btn:active:not(:disabled):not([disabled="true"]) {
   transform: scale(0.97);
 }
 
@@ -387,6 +389,12 @@ const closeResult = () => {
 .modal-btn {
   flex: 1;
   height: 44px;
+  /* uni-button 默认 line-height 约 2.56em + 左右 padding，固定高度下文字会被顶到上沿 */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  padding: 0;
   font-size: var(--font-lg);
   border: none;
   border-radius: var(--radius-md);
@@ -412,9 +420,11 @@ const closeResult = () => {
 }
 
 /* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .content {
     padding: var(--space-sm) 0 0;
   }
 }
+/* #endif */
 </style>

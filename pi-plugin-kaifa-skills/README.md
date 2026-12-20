@@ -11,7 +11,7 @@
 | `kaifa-vue-page` | 用户端/管理端页面、路由、service、store（含 vitest 模板） |
 | `kaifa-verify-change` | 改动验收：按改动面选最小充分验证集并给证据 |
 | `kaifa-deploy-check` | 发布/部署自检：启动闸门、compose、nginx、健康检查、Sealos |
-| `kaifa-doc-sync` | 文档真源同步（15 份文档地图 + 版本历史条目格式） |
+| `kaifa-doc-sync` | 文档真源同步（文档地图 + 版本历史条目格式 + §5 时点状态快照修复回填 SOP） |
 | `kaifa-e2e-probe` | `.e2e-run/` 联调探针（HTTP 断言 + Playwright 截图 + 清理） |
 | `kaifa-security-invariants` | 31 项已收口安全不变量回归清单 + 未收口 S-1 + 复核命令 |
 | `kaifa-permission-key` | 权限键同步：`permissions.js` 唯一真源、管理端菜单/守卫消费、两份键表副本与 A-1/A-3 已知坑 |
@@ -26,7 +26,7 @@
 - 开发态：本目录由 `PluginScaffold` 生成并已作为开发插件加载（保存即热重载）。
 - 分发：用 `PluginPack` 打包为 `dist/kaifa.skills-1.0.0.piplug`，再由用户在 Settings → Plugins 安装。
   **不要**用 zip/7z 自己压，安装器只接受未压缩归档。
-- ⚠️ `dist/kaifa.skills-1.0.0.piplug` 是 **2026-10-12 的旧包**（内含「迁移只接了 8/10」「用 describeTable 判存在」等已过期表述），而 `skills/*.md` 已于 **2026-10-20** 更新（16 文件/17 步迁移、`kaifa-permission-key`、`kaifa-project-index`）。**发布前必须重新 `PluginPack`**，否则分发出去的是旧技能。
+- ⚠️ 原 `dist/kaifa.skills-1.0.0.piplug`（**2026-10-12 的旧包**，内含「迁移只接了 8/10」「用 describeTable 判存在」等已过期表述）已于 **2026-12-19 删除**（移入 Windows 回收站，需要时可还原）；当前 `dist/` 已清空、暂无分发包。而 `skills/*.md` 源文件已多轮更新（**2026-10-20**：16 文件/17 步迁移、`kaifa-permission-key`、`kaifa-project-index`；**2026-12-19**：`kaifa-doc-sync` 增补 §5 时点状态快照修复回填 SOP，三份副本 SHA256 一致）。**发布前必须重新 `PluginPack`**，否则无新包可安装。
 
 ## 维护（技能真源）
 

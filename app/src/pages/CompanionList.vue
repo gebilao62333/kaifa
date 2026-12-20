@@ -78,11 +78,14 @@ const load = async (reset = false, silent = false) => {
   }
 
   try {
+    // 运营推荐位：无 gameId 的分类浏览按 scene=offline/online 走管理端配置
+    // （未配置时后端回落对应 serviceType 的默认搭子列表，configured=false 标记）
     const result = await homeService.getRecommendCompanions({
       serviceType: type.value,
       gameId: route.query.gameId,
       page: currentPage.value,
-      pageSize
+      pageSize,
+      ...(route.query.gameId ? {} : { scene: type.value })
     })
 
     const isSuccess = result && (result.code === 200 || result.code === 0)

@@ -8,7 +8,8 @@ const WAIVABLE_CHECKS = [
   'DB_PASSWORD',
   'ADMIN_TOKEN',
   'ADMIN_JWT_SECRET',
-  'PII_ENCRYPTION_KEY'
+  'PII_ENCRYPTION_KEY',
+  'TURN_SECRET'
 ];
 
 // 永不可豁免：这些在生产环境没有任何合法用途，只能改配置、不能放行

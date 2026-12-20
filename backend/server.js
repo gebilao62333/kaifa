@@ -121,6 +121,10 @@ if (config.admin && config.admin.emergencyLogin) {
   if (config.rateLimit.disabled) {
     warnings.push('RATE_LIMIT_DISABLED=true：全部接口限流已关闭，生产环境会直接拒绝启动（该项不可豁免）');
   }
+  // B-23：ADMIN_TOKEN 是固定环境变量令牌（无 exp/签名、不可吊销），生产启用即有超管级暴露面。
+  if (config.admin && config.admin.token) {
+    warnings.push('ADMIN_TOKEN 应急令牌已启用：该令牌不可吊销且等同于超级管理员，仅应在受控排障时临时配置，用完立即清空并重启');
+  }
 
   // 审计 H-9：TURN 走 coturn REST 静态共享密钥（--use-auth-secret），密钥即身份，
   // 谁掌握它就能冒签任意用户的中继凭据。仅在 TURN_URL 已配置（中继真正启用）时检查——
@@ -181,6 +185,9 @@ function enforceProductionConfig() {
     ['ADMIN_JWT_SECRET', Boolean(process.env.ADMIN_JWT_SECRET) && isWeakSecret(process.env.ADMIN_JWT_SECRET, 16), 'ADMIN_JWT_SECRET 为弱值（管理端令牌签名密钥，可被用于伪造管理员 JWT）'],
     // 审计 M-8：实名字段静态加密密钥缺失/弱值即拒绝启动——否则敏感个人信息（真实姓名/身份证号/正反面照）将以明文入库
     ['PII_ENCRYPTION_KEY', isWeakSecret(config.pii.encryptionKey, 32), 'PII_ENCRYPTION_KEY 未设置或为弱值（实名信息将以明文存储敏感个人信息）'],
+    // 审计 H-9 / D-6：TURN 采用 REST 静态共享密钥，密钥即身份。仅在 TURN_URL 已配置
+    // （中继真正启用）时拦截；未部署 TURN 时该键为空属正常状态。
+    ['TURN_SECRET', Boolean(config.call.turn.url) && isWeakSecret(config.call.turn.secret, 16), 'TURN_URL 已配置但 TURN_SECRET 未设置或为弱值（可被冒签任意用户的中继凭据）'],
     ['CORS_ORIGIN', (config.cors.origin || []).includes('*'), 'CORS_ORIGIN=*：允许任意站点跨域调用接口'],
     ['USE_MOCK_DB', Boolean(config.useMockDb), 'USE_MOCK_DB=true：生产环境禁止使用 Mock 数据库'],
     // 审计 H-8：限流此前会因 NODE_ENV 缺省为 development 而整体放行，现在改为只有

@@ -9,6 +9,7 @@ vi.mock('@/services/skinService', () => ({ default: skins }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ back: vi.fn(), push: vi.fn() }) }))
 
 import SkinShop from '@/pages/SkinShop.vue'
+import { confirmState, settleConfirm } from '@/composables/useConfirm'
 
 const makeItem = (id, name, price, extra = {}) => ({
   id,
@@ -115,6 +116,12 @@ describe('SkinShop（装扮商城服务端化）', () => {
     await skins.purchase.mockRejectedValue(error)
 
     await frameCards(wrapper)[0].trigger('click')
+    await flushPromises()
+
+    // 购买前先走站内确认，确认后才请求服务端判定余额
+    expect(confirmState.visible).toBe(true)
+    expect(skins.purchase).not.toHaveBeenCalled()
+    settleConfirm(true)
     await flushPromises()
 
     expect(skins.purchase).toHaveBeenCalled()

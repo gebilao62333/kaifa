@@ -217,7 +217,9 @@ onUnmounted(() => {
   overflow: hidden;
 }
 
-.burn-watermark text {
+/* H5 把 <text> 编译成 <uni-text>，标签选择器需双写 */
+.burn-watermark text,
+.burn-watermark uni-text {
   font-size: 13px;
   color: rgba(255, 255, 255, 0.16);
   transform: rotate(-18deg);

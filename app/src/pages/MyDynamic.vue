@@ -94,9 +94,9 @@ import AppIcon from '@/components/AppIcon.vue'
 import SafeImage from '../components/SafeImage.vue'
 import circleService from '../services/circleService'
 import { toast } from '../composables/useToast'
+import { confirm } from '../composables/useConfirm'
 import { useUserStore } from '../store/user-info'
 import { DEFAULT_AVATAR } from '@/common/constants'
-import { isApp } from '../common/platform'
 
 const router = useRouter()
 const userStore = useUserStore()
@@ -142,27 +142,8 @@ const goDetail = (id) => {
   router.push(`/post-detail/${id}`)
 }
 
-// App 原生端没有可靠的 window.confirm：统一用 uni.showModal 二次确认；H5 保持 confirm 原逻辑
-const confirmAction = (message) => new Promise((resolve) => {
-  if (isApp) {
-    if (typeof uni !== 'undefined' && typeof uni.showModal === 'function') {
-      uni.showModal({
-        title: '提示',
-        content: message,
-        success: (res) => resolve(!!res.confirm),
-        fail: () => resolve(false)
-      })
-    } else {
-      // 原生端拿不到 uni.showModal 时按「取消」处理，避免无法确认就执行破坏性操作
-      resolve(false)
-    }
-    return
-  }
-  resolve(confirm(message))
-})
-
 const deletePost = async (post) => {
-  if (!(await confirmAction('确定要删除这条动态吗？相关图片和视频也会一并删除。'))) return
+  if (!(await confirm({ content: '确定要删除这条动态吗？相关图片和视频也会一并删除。', danger: true }))) return
   try {
     await circleService.deletePost(post.id)
     const idx = allPosts.value.findIndex(p => p.id === post.id)
@@ -232,19 +213,11 @@ onShow(() => {
 </script>
 
 <style scoped>
-/* 我的动态页返回按钮单独设为 30×30，不影响其他页面 */
-:deep(.back-btn) {
-  width: 30px !important;
-  height: 30px !important;
-  min-width: 30px !important;
-  min-height: 30px !important;
-}
-
 .content {
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
-  padding: var(--space-sm) var(--page-gutter) 0;
+  padding: var(--space-sm) 0 0;
 }
 
 /* 分段控件：与消息页一致，选中态用白卡 + 主色文字 */
@@ -443,9 +416,11 @@ onShow(() => {
 }
 
 /* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .content {
     padding: var(--space-sm) 0 0;
   }
 }
+/* #endif */
 </style>

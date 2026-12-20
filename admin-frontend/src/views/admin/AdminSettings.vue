@@ -96,8 +96,21 @@
       <div class="form-grid">
         <label>搭子订单搭子分成(%): <input v-model.number="orderCommissionPercent" type="number" step="1" min="0" max="100" /></label>
         <label>预约完成搭子分成(%): <input v-model.number="reserveCommissionPercent" type="number" step="1" min="0" max="100" /></label>
+        <label>礼物收礼方分成(%): <input v-model.number="giftCommissionPercent" type="number" step="1" min="0" max="100" /></label>
+        <label>通话搭子分成(%): <input v-model.number="callCommissionPercent" type="number" step="1" min="0" max="100" /></label>
+        <label>付费内容发送方分成(%): <input v-model.number="mediaCommissionPercent" type="number" step="1" min="0" max="100" /></label>
       </div>
-      <p class="form-hint">搭子所得占订单/预约金额的百分比，其余归平台。订单默认 70%，预约默认 100%（全额给搭子）。</p>
+      <p class="form-hint">搭子所得占订单/预约金额的百分比，礼物所得占礼物金额的百分比，通话与付费内容按对应所得金额计算，其余归平台。订单默认 70%，预约默认 100%（全额给搭子），礼物/通话/付费内容默认 70%。</p>
+    </div>
+    <div class="settings-card">
+      <h3>推荐热门收费</h3>
+      <div class="form-grid">
+        <label>首页推荐（金币/小时）: <input v-model.number="boostPrices.recommend" type="number" step="1" min="1" /></label>
+        <label>交友推荐（金币/小时）: <input v-model.number="boostPrices.friend" type="number" step="1" min="1" /></label>
+        <label>线下推荐（金币/小时）: <input v-model.number="boostPrices.offline" type="number" step="1" min="1" /></label>
+        <label>线上推荐（金币/小时）: <input v-model.number="boostPrices.online" type="number" step="1" min="1" /></label>
+      </div>
+      <p class="form-hint">用户端「推荐热门」按场景选择 1~12 小时，总价 = 每小时单价 × 小时数，确认后从金币余额扣除；购买期间用户卡片置顶对应推荐位。</p>
     </div>
     <button class="btn-primary save-btn" @click="saveSettings">保存设置</button>
   </div>
@@ -125,6 +138,13 @@ const settings = ref({
 // 分账比例以百分比(%)单独维护，保存时换算为后端使用的 0~1 小数
 const orderCommissionPercent = ref(70)
 const reserveCommissionPercent = ref(100)
+const giftCommissionPercent = ref(70)
+const callCommissionPercent = ref(70)
+const mediaCommissionPercent = ref(70)
+
+// 推荐热门每小时金币单价（与后端 recommendBoostService 默认值保持一致）
+const DEFAULT_BOOST_PRICES = { recommend: 10, friend: 8, offline: 10, online: 6 }
+const boostPrices = ref({ ...DEFAULT_BOOST_PRICES })
 
 const loadSettings = async () => {
   try {
@@ -137,9 +157,33 @@ const loadSettings = async () => {
       if (data.reserve_commission_rate !== undefined) {
         reserveCommissionPercent.value = rateToPercent(data.reserve_commission_rate)
       }
-      // 分账比例不进通用设置对象，避免以百分比原值回写
+      if (data.gift_commission_rate !== undefined) {
+        giftCommissionPercent.value = rateToPercent(data.gift_commission_rate)
+      }
+      if (data.call_commission_rate !== undefined) {
+        callCommissionPercent.value = rateToPercent(data.call_commission_rate)
+      }
+      if (data.media_income_rate !== undefined) {
+        mediaCommissionPercent.value = rateToPercent(data.media_income_rate)
+      }
+      // 推荐热门单价以 JSON 字符串存储，单独解析，避免以字符串原值回写
+      if (data.recommend_boost_hour_prices !== undefined) {
+        try {
+          const parsed = typeof data.recommend_boost_hour_prices === 'string'
+            ? JSON.parse(data.recommend_boost_hour_prices)
+            : data.recommend_boost_hour_prices
+          boostPrices.value = { ...DEFAULT_BOOST_PRICES, ...(parsed || {}) }
+        } catch (e) {
+          boostPrices.value = { ...DEFAULT_BOOST_PRICES }
+        }
+      }
+      // 分账比例与推荐热门单价不进通用设置对象，避免以原值回写
       delete data.order_commission_rate
       delete data.reserve_commission_rate
+      delete data.gift_commission_rate
+      delete data.call_commission_rate
+      delete data.media_income_rate
+      delete data.recommend_boost_hour_prices
       settings.value = { ...settings.value, ...data }
     }
   } catch (e) { toast.error('加载设置失败: ' + (e.message || '网络错误')) }
@@ -148,15 +192,33 @@ const loadSettings = async () => {
 const saveSettings = async () => {
   const op = Number(orderCommissionPercent.value)
   const rp = Number(reserveCommissionPercent.value)
-  if (!(op >= 0 && op <= 100) || !(rp >= 0 && rp <= 100)) {
+  const gp = Number(giftCommissionPercent.value)
+  const cp = Number(callCommissionPercent.value)
+  const mp = Number(mediaCommissionPercent.value)
+  if (!(op >= 0 && op <= 100) || !(rp >= 0 && rp <= 100) || !(gp >= 0 && gp <= 100) ||
+    !(cp >= 0 && cp <= 100) || !(mp >= 0 && mp <= 100)) {
     toast.error('分成比例需在 0~100 之间')
     return
+  }
+  // 推荐热门单价必须为大于 0 的数字，避免 0 元上热门或写入脏值
+  const prices = {}
+  for (const key of Object.keys(DEFAULT_BOOST_PRICES)) {
+    const value = Number(boostPrices.value[key])
+    if (!Number.isFinite(value) || value <= 0) {
+      toast.error('推荐热门每小时金币需大于 0')
+      return
+    }
+    prices[key] = value
   }
   try {
     const res = await adminService.updateSystemSettings({
       ...settings.value,
       order_commission_rate: percentToRate(op),
-      reserve_commission_rate: percentToRate(rp)
+      reserve_commission_rate: percentToRate(rp),
+      gift_commission_rate: percentToRate(gp),
+      call_commission_rate: percentToRate(cp),
+      media_income_rate: percentToRate(mp),
+      recommend_boost_hour_prices: JSON.stringify(prices)
     })
     if (res.code === 200 || res.code === 0) {
       toast.success('设置保存成功')

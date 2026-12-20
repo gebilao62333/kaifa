@@ -64,6 +64,11 @@ const sendGift = async (req, res) => {
     if (!receiverId || !giftId) {
       return response.badRequest(res, '接收者和礼物ID不能为空');
     }
+
+    // OBS-02：禁止给自己送礼（金币在左右手之间空转，还会产生虚假流水）
+    if (parseInt(receiverId) === Number(req.userId)) {
+      return response.badRequest(res, '不能给自己赠送礼物');
+    }
     
     const result = await giftService.sendGift(
       req.userId,
@@ -130,6 +135,11 @@ const sendRedPacket = async (req, res) => {
     
     if (!totalAmount || !totalNum) {
       return response.badRequest(res, '红包金额和个数不能为空');
+    }
+
+    // OBS-02：指定的接收者不能是自己（定向红包会变成自己发自己领）
+    if (receiverId && parseInt(receiverId) === Number(req.userId)) {
+      return response.badRequest(res, '不能给自己发红包');
     }
     
     const result = await giftService.sendRedPacket(

@@ -377,6 +377,14 @@
       }
     },
     {
+      "path": "pages/RecommendHot",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "推荐热门",
+        "backgroundColor": "#f5f5f7"
+      }
+    },
+    {
       "path": "pages/SkinShop",
       "style": {
         "navigationStyle": "custom",

@@ -77,6 +77,7 @@ import { DEFAULT_AVATAR } from '@/common/constants'
 import AppIcon from '@/components/AppIcon.vue'
 import StateBlock from '../components/ui/StateBlock.vue'
 import skinService from '../services/skinService'
+import { confirm } from '../composables/useConfirm'
 import { applyLegacySkinSelection } from '../utils/skinBridge'
 
 // Tab 与列表的映射：模板只关心「当前 Tab 的那一列」
@@ -177,6 +178,16 @@ const actionItem = async (item) => {
   const wasOwned = !!item.owned
   busy.value = true
   try {
+    // 购买是不可逆扣费，先二次确认；已拥有后的「切换」与 VIP 专属/免费项不弹，避免打扰
+    const price = Number(item.price) || 0
+    if (!wasOwned && !item.vipOnly && price > 0) {
+      const ok = await confirm({
+        title: '确认购买',
+        content: `「${item.name}」需 ${price} 金币\n余额 ${userBalance.value} → ${userBalance.value - price}`,
+        confirmText: `确认支付 ${price} 金币`
+      })
+      if (!ok) return
+    }
     const res = wasOwned
       ? await skinService.use(item.id)
       : await skinService.purchase(item.id)
@@ -202,6 +213,7 @@ const goBack = () => {
 
 <style scoped>
 .skin-shop-page {
+  min-height: 100vh;
   min-height: 100dvh;
   background-color: var(--surface-sunken, #f2f3f7);
   /* 与 BottomNav 共用高度变量（含实心底栏内边距与 iPhone 安全区） */
@@ -300,7 +312,7 @@ const goBack = () => {
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
-  padding: var(--space-sm) var(--page-gutter) 0;
+  padding: var(--space-sm) 0 0;
 }
 
 .skin-grid {
@@ -465,6 +477,7 @@ const goBack = () => {
 
 /* 旧版 App.vue 的 route-shell 会给所有非全屏页做 PC 居中；本页没有用 PageLayout，这里补上 */
 /* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .skin-shop-page {
     position: relative;
@@ -474,4 +487,5 @@ const goBack = () => {
     padding: 12px 0;
   }
 }
+/* #endif */
 </style>

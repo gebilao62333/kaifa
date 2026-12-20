@@ -152,6 +152,7 @@ defineExpose({ scrollTo, bodyRef })
 
 /* PC 端居中，与首页 /home 保持一致的宽度体验 */
 /* 宽度与 BottomNav 使用相同的 CSS 变量，确保缩放下尺寸完全对齐 */
+/* #ifdef H5 */
 @media (min-width: 768px) {
   .page-layout {
     max-width: var(--layout-max-width-pc, 650px);
@@ -188,12 +189,15 @@ defineExpose({ scrollTo, bodyRef })
     padding: 0 var(--page-gutter);
   }
 }
+/* #endif */
 
+/* #ifdef H5 */
 @media (min-width: 1024px) {
   .page-layout {
     max-width: var(--layout-max-width-pc-lg, 800px);
   }
 }
+/* #endif */
 
 /* 旧版 App.vue 把弹窗遮罩约束在 800px 列内；
    现由 styles/global.css 的统一「桌面端 fixed 元素收敛层」接管（含滚动条补偿），

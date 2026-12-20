@@ -457,7 +457,9 @@ const refreshToken = async (req, res) => {
   } catch (error) {
     logger.error('刷新token错误:', error);
     if (error.message === '无效的refresh token' || error.message === 'refresh token不能为空') {
-      response.unprocessableEntity(res, error.message);
+      // P3-02：与 POST /api/admin/refresh-token 口径统一——未登录/令牌失效一律 401，
+      // 前端据此清本地态并跳登录，不需要额外兼容 422。
+      response.unauthorized(res, '登录状态已失效，请重新登录');
     } else if (error.message === 'REFRESH_REVOKED') {
       // 审计 H-5：本人已在别处「全端下线」或这枚 refresh 已被登出，必须重新登录
       response.unauthorized(res, '登录状态已失效，请重新登录');
@@ -618,15 +620,19 @@ const attachFollowingState = async (list, currentUserId) => {
 // 点赞记录：谁赞过我的动态
 const getLikes = async (req, res) => {
   try {
+    // C-11：分页（page 1~100000 / pageSize 1~100，由全局 validateQuery 兜底）
+    const page = Math.max(1, parseInt(req.query.page) || 1);
+    const pageSize = Math.min(100, Math.max(1, parseInt(req.query.pageSize) || 20));
     const posts = await Post.findAll({ where: { user_id: req.userId }, attributes: ['id'] });
     const postIds = posts.map(p => p.id);
     if (!postIds.length) {
-      return response.success(res, { list: [], total: 0 });
+      return response.success(res, { list: [], total: 0, page, pageSize, hasMore: false });
     }
-    const likes = await PostLike.findAll({
+    const { rows: likes, count: total } = await PostLike.findAndCountAll({
       where: { post_id: { [Op.in]: postIds } },
       order: [['create_time', 'DESC']],
-      limit: 200
+      limit: pageSize,
+      offset: (page - 1) * pageSize
     });
     const userIds = [...new Set(likes.map(l => l.user_id))];
     const users = userIds.length
@@ -641,7 +647,7 @@ const getLikes = async (req, res) => {
       time: l.create_time
     }));
     const list = await attachFollowingState(rawList, req.userId);
-    response.success(res, { list, total: list.length });
+    response.success(res, { list, total, page, pageSize, hasMore: page * pageSize < total });
   } catch (error) {
     logger.error('获取点赞记录错误:', error);
     response.error(res, error.message);
@@ -651,10 +657,14 @@ const getLikes = async (req, res) => {
 // 访客记录：谁访问过我的主页
 const getVisitors = async (req, res) => {
   try {
-    const visits = await UserVisit.findAll({
+    // C-11：分页（page 1~100000 / pageSize 1~100，由全局 validateQuery 兜底）
+    const page = Math.max(1, parseInt(req.query.page) || 1);
+    const pageSize = Math.min(100, Math.max(1, parseInt(req.query.pageSize) || 20));
+    const { rows: visits, count: total } = await UserVisit.findAndCountAll({
       where: { user_id: req.userId },
       order: [['create_time', 'DESC']],
-      limit: 100
+      limit: pageSize,
+      offset: (page - 1) * pageSize
     });
     const visitorIds = [...new Set(visits.map(v => v.visitor_id))];
     const users = visitorIds.length
@@ -668,7 +678,7 @@ const getVisitors = async (req, res) => {
       time: v.create_time
     }));
     const list = await attachFollowingState(rawList, req.userId);
-    response.success(res, { list, total: list.length });
+    response.success(res, { list, total, page, pageSize, hasMore: page * pageSize < total });
   } catch (error) {
     logger.error('获取访客记录错误:', error);
     response.error(res, error.message);

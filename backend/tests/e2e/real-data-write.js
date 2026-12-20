@@ -12,6 +12,8 @@
 require('dotenv').config({ path: require('path').resolve(__dirname, '../../.env') });
 process.env.NODE_ENV = 'development';
 process.env.AUTO_MIGRATE = 'false';
+// T-2：脚本内自置限流开关，免去手工前置；须在 require('../../src/config') 之前
+process.env.RATE_LIMIT_DISABLED = 'true';
 
 const fs = require('fs');
 const path = require('path');

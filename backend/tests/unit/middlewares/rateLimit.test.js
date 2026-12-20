@@ -15,11 +15,16 @@ jest.mock('../../../src/config', () => {
       windowMs: 60000,
       maxRequests: 100,
       disabled: false,
-      smsMax: 1
+      smsMax: 1,
+      loginMax: 20,
+      adminLoginMax: 5
     },
     paths: { logs: path.join(os.tmpdir(), 'dsh-ratelimit-logs') }
   };
 });
+// B-19：限流器统一接共享 Redis store，这里隔离掉连接管理与日志，专注配置口径
+jest.mock('../../../src/config/redis', () => ({ getRedisClient: jest.fn(() => null) }));
+jest.mock('../../../src/utils/logger', () => ({ warn: jest.fn(), info: jest.fn(), error: jest.fn(), debug: jest.fn() }));
 
 const rateLimit = require('express-rate-limit');
 const config = require('../../../src/config');
@@ -85,5 +90,26 @@ describe('Middleware - RateLimit', () => {
     // 审计 M1：卡密校验防暴力猜解
     expect(limiters.cardLimiter.options.max).toBeLessThanOrEqual(10);
     expect(limiters.cardLimiter.options.windowMs).toBe(60000);
+  });
+
+  // 审计 B-19：登录/后台登录阈值收敛进 config（原先散在中间件里直接读 process.env）
+  it('登录类阈值由 config.rateLimit 统一供给', () => {
+    expect(limiters.loginLimiter.options.max).toBe(config.rateLimit.loginMax);
+    expect(limiters.adminLoginLimiter.options.max).toBe(config.rateLimit.adminLoginMax);
+  });
+
+  // 审计 B-19：六个限流器统一挂共享 Redis store（多实例同口径计数），
+  // 且各自带独立 key 前缀，避免不同限流器之间串账
+  it('all six limiters share-count via Redis store with isolated key prefixes', () => {
+    const prefixes = new Set();
+    NAMES.forEach((name) => {
+      const store = limiters[name].options.store;
+      expect(store).toBeDefined();
+      ['init', 'increment', 'decrement', 'resetKey'].forEach((m) => {
+        expect(typeof store[m]).toBe('function');
+      });
+      prefixes.add(store.prefix);
+    });
+    expect(prefixes.size).toBe(NAMES.length);
   });
 });

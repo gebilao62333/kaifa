@@ -209,9 +209,9 @@ const filteredUsers = computed(() => {
   return allUsers.value.filter(u => Array.isArray(u.slogans) && u.slogans.includes(tab))
 })
 
-// 交友列表 = 热榜推荐用户（/api/games/companions?scene=hot：选好「交友口号」的用户与
-// 审核通过的搭子合并，按粉丝数+获赞数综合热度取前 15）+ 虚拟人（/api/virtual-user）混合展示，
-// 两者归一成同一套卡片字段，界面上不做身份区分标记
+// 交友列表 = 管理端「推荐管理-交友推荐」配置用户（/api/games/companions?scene=friend，
+// 未配置时后端回落热榜：选好「交友口号」的用户与审核通过的搭子按热度取前 15）+ 虚拟人
+// （/api/virtual-user）混合展示，两者归一成同一套卡片字段，界面上不做身份区分标记
 const normalizeCompanion = (user) => ({
   key: `u-${user.userId || user.id}`,
   userId: user.userId || user.id,
@@ -274,10 +274,14 @@ const loadUsers = async (silent = false) => {
   try {
     // 两个接口互不阻塞：虚拟人接口失败时保留上次的虚拟人，不影响真实搭子渲染
     const [companionRes, virtualRes] = await Promise.allSettled([
-      homeService.getRecommendCompanions({ page: 1, pageSize: 15, scene: 'hot' }),
+      homeService.getRecommendCompanions({ page: 1, pageSize: 15, scene: 'friend' }),
       virtualUserService.getVirtualUsers({ pageSize: 100, status: 1 })
     ])
     const companionResult = companionRes.status === 'fulfilled' ? companionRes.value : null
+
+    // 请求被浏览器中止（页面跳转/刷新导致，common.js 的 silentAbort 返回 null）：
+    // 不是接口失败，保留上次列表、不写错误态，避免误显示「加载用户列表失败」
+    if (companionRes.status === 'fulfilled' && companionRes.value === null) return
 
     if (companionResult && companionResult.code === 200 && companionResult.data) {
       loadError.value = ''
@@ -350,15 +354,11 @@ onShow(() => {
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
-  padding: var(--space-sm) var(--page-gutter) 0;
-}
-
-/* 本页返回按钮缩小为 30×30（仅作用于交友页，不影响全局 .back-btn 44px 口径） */
-:deep(.back-btn) {
-  width: 30px !important;
-  height: 30px !important;
-  min-width: 30px !important;
-  min-height: 30px !important;
+  /* 与 global.css 的 .page-content 同口径：移动端内容通栏铺满（横向 0 留白），
+     卡片/标签条贴边显示，内部留白由各自 padding 承担；
+     此前用 var(--page-gutter) 会让交友页比首页/广场窄一圈 */
+  padding: var(--space-sm) 0 0;
+  box-sizing: border-box;
 }
 
 /* 类型 Tab：「推荐」固定 + 口号标签横向滑动 */
@@ -565,6 +565,13 @@ onShow(() => {
   width: 64px;
   /* 聊天是列表主操作，热区抬到 44px（原 32px 在触屏上极易点偏） */
   height: 44px;
+  /* uni-button 默认 line-height 约 2.56em，固定高度下文字会被顶到上沿；
+     改为 flex 居中 + 单倍行高，文字才会垂直居中 */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  padding: 0;
   background: var(--gradient-primary);
   border: none;
   border-radius: 22px;
@@ -594,12 +601,9 @@ onShow(() => {
 
 
 
-/* 桌面端跟随首页通栏基准：横向留白归零（移动端保持 12px） */
+/* 桌面端跟随首页通栏基准 */
+/* #ifdef H5 */
 @media (min-width: 768px) {
-  .chat-users-page {
-    padding: var(--space-sm) 0 0;
-  }
-
   .header {
     padding: 14px 20px;
   }
@@ -608,12 +612,15 @@ onShow(() => {
     padding: 12px 0;
   }
 }
+/* #endif */
 
+/* #ifdef H5 */
 @media (min-width: 1024px) {
   .header {
     padding: 14px 20px;
   }
 }
+/* #endif */
 
 /* 移动端列表文字：昵称收敛到正文 14px，与标签/状态 12px、动作按钮 13px 保持同一节奏 */
 @media (max-width: 767px) {

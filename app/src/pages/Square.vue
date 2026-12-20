@@ -335,8 +335,9 @@ onShow(() => {
 </script>
 
 <style scoped>
-/* 导航结构由 NavBar 提供，这里只保留「发布」主按钮的样式 */
-.publish-btn {
+/* 导航结构由 NavBar 提供，这里只保留「发布」主按钮的样式。
+   用 .nav-bar 前缀提高优先级，覆盖 global.css 移动端 44px 热区规则 */
+.nav-bar .publish-btn {
   display: grid;
   /* grid 默认单列会把图标与文字竖排，这里保持横向一排并居中 */
   grid-auto-flow: column;
@@ -347,10 +348,12 @@ onShow(() => {
   background: var(--gradient-primary) !important;
   color: #fff !important;
   border: none;
-  /* 固定 40px 宽：左右留白收到 0，图标与「发布」两字恰好排满 */
-  width: 40px;
-  min-width: 40px !important;
-  padding: 7px 0;
+  /* 固定 50px 宽：图标与「发布」两字恰好排成一排 */
+  width: 50px;
+  min-width: 50px !important;
+  height: 35px;
+  min-height: 35px !important;
+  padding: 0;
   /* 与首页「交友」统一的主按钮：渐变胶囊 + 白字 */
   border-radius: 8px;
   font-size: var(--font-sm);
@@ -391,11 +394,12 @@ onShow(() => {
   padding: var(--space-xs);
 }
 
-/* 广场页导航栏压缩为 30px（仅作用于本页，其他页面 NavBar 保持原高） */
+/* 广场页导航栏压缩为 30px（仅作用于本页，其他页面 NavBar 保持原高）。
+   宽度必须撑满导航内层，否则「发布」按钮只到 350px 处、无法贴右边缘 */
 .page-nav .nav-bar {
   height: 30px;
   min-height: 30px;
-  width: 350px;
+  width: 100%;
 }
 
 .list-footer {

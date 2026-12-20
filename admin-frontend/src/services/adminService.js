@@ -504,6 +504,10 @@ const adminService = {
     return request('/api/admin/dashboard', 'GET')
   },
 
+  async getDashboardTrend(days = 7) {
+    return request('/api/admin/dashboard/trend', 'GET', { days })
+  },
+
   async getFinanceStats() {
     return request('/api/admin/finance/stats', 'GET')
   }
